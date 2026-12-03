@@ -61,6 +61,9 @@ public class SmeltInFurnaceGoal extends Goal {
 
     @Override
     public void stop() {
+        if (timeoutTicks >= 1200) {
+            elara.setActiveSmeltJob(null);
+        }
         elara.getNavigation().stop();
         if (elara.getActiveSmeltJob() == null && elara.getTask() == null) {
             elara.setActivity("闲着");

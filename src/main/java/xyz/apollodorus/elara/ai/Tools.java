@@ -389,15 +389,19 @@ public final class Tools {
 
     private static String smeltNearby(ElaraEntity elara) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
-        // Auto-detect smeltable raw ore/food in Elara's inventory and run the full Furnace + Fuel + Smelt chain!
+        if (elara.getActiveSmeltJob() != null) {
+            return "{\"ok\":false,\"reason\":\"已经在熔炉旁烧制中了\"}";
+        }
+        // Auto-detect smeltable raw ore/food in Elara's inventory and run the Furnace + Fuel + Smelt chain (capped to 8 items per batch = 1 coal)!
         Item[] candidates = {
             Items.IRON_INGOT, Items.GOLD_INGOT, Items.COPPER_INGOT,
             Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.COOKED_MUTTON, Items.COOKED_CHICKEN, Items.GLASS
         };
         for (Item out : candidates) {
-            if (SmeltUtil.countMatchingRawInput(sw, elara, out) > 0) {
-                int rawCnt = SmeltUtil.countMatchingRawInput(sw, elara, out);
-                var plan = SurvivalTechPlanner.planForItem(sw, elara, out, elara.countItem(out) + rawCnt);
+            int rawCnt = SmeltUtil.countMatchingRawInput(sw, elara, out);
+            if (rawCnt > 0) {
+                int batch = Math.min(rawCnt, 8);
+                var plan = SurvivalTechPlanner.planForItem(sw, elara, out, elara.countItem(out) + batch);
                 return "{\"ok\":" + (plan.status() != SurvivalTechPlanner.Status.BLOCKED)
                     + ",\"detail\":\"" + plan.detail().replace('"', ' ') + "\"}";
             }

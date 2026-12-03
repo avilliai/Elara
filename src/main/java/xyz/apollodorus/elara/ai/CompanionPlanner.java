@@ -35,6 +35,8 @@ public final class CompanionPlanner {
     private static final Set<UUID> IN_FLIGHT = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Long> LAST_DECISION_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> LAST_SPEECH_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_AUTO_SMELT_TICK = new ConcurrentHashMap<>();
+    private static final long AUTO_SMELT_COOLDOWN_TICKS = 6000L; // 5 minutes between autonomous ambient smelts
 
     private static final String PLANNER_SYSTEM = String.join("\n",
         "你是 Minecraft 联机同伴 Elara 的快速协同决策器。根据当前玩家和你的状态，决定此刻最自然、最有帮助的一个小行动。",
@@ -46,7 +48,7 @@ public final class CompanionPlanner {
         "- share_torches: 处于较暗环境且你背包有火把时递给玩家",
         "- mine_nearby_ore: 玩家在地下拿着镐子且附近有矿石，你没在忙任务时顺手一起挖一点（4-6块）",
         "- chop_nearby_wood: 玩家拿着斧头且附近有原木，你没在忙任务时顺手一起砍几棵",
-        "- smelt_nearby: 附近有熔炉且你背包有生矿或生肉时顺手放进熔炉烧",
+        "- smelt_nearby: 仅限在家附近（nearHome=true）、完全空闲且背包有大量生矿/生肉时顺手烧一次（下矿探险途中禁止选此项）",
         "- board_boat: 玩家在船上且你不在船上时赶紧上船同行",
         "- leave_boat: 玩家已经下船但你还坐在船上时跟着下船",
         "- hunt_food: 玩家很饿且你们背包都没食物、附近有猪牛羊鸡时帮忙打猎",
@@ -62,7 +64,9 @@ public final class CompanionPlanner {
         ElaraConfig cfg = ConfigManager.get();
         if (!cfg.llm.fastDecisionEnabled || ElaraMod.BRAIN == null || !ElaraMod.BRAIN.llm().isConfigured()) return;
         if (elara.isRemoved() || !elara.isAlive() || elara.getTarget() != null || elara.isFormTwo() || elara.isSleeping()) return;
-        if (elara.getTask() != null || elara.isGuiding() || elara.isGarrisoned()) return;
+        if (elara.getTask() != null || elara.isIdleWorking() || elara.getActiveSmeltJob() != null
+                || elara.getActiveBuildJob() != null || elara.getExpedition() != null || elara.getStationDuty() != null
+                || elara.isGuiding() || elara.isGarrisoned()) return;
         if (ElaraMod.BRAIN.isPlayerBusy(owner.getUuid())) return;
 
         long interval = Math.max(8, cfg.llm.fastDecisionIntervalSeconds) * 20L;
@@ -135,7 +139,8 @@ public final class CompanionPlanner {
     }
 
     private static void executeDecision(MinecraftServer server, ElaraEntity elara, ServerPlayerEntity owner, Decision d, long tick) {
-        if (elara.isRemoved() || !elara.isAlive() || elara.getTarget() != null) return;
+        if (elara.isRemoved() || !elara.isAlive() || elara.getTarget() != null
+                || elara.getActiveSmeltJob() != null || elara.isIdleWorking() || elara.getTask() != null) return;
         boolean acted = false;
         JsonObject args = new JsonObject();
 
@@ -162,7 +167,15 @@ public final class CompanionPlanner {
                     if (!acted) elara.clearTask();
                 }
             }
-            case "smelt_nearby" -> acted = Tools.execute(server, elara, owner, "smelt_item", args).contains("\"ok\":true");
+            case "smelt_nearby" -> {
+                boolean nearHome = elara.getHomePos() != null
+                    && elara.getHomePos().getSquaredDistance(elara.getBlockPos()) < 400;
+                long lastSmelt = LAST_AUTO_SMELT_TICK.getOrDefault(elara.getUuid(), Long.MIN_VALUE / 2);
+                if (nearHome && tick - lastSmelt >= AUTO_SMELT_COOLDOWN_TICKS) {
+                    acted = Tools.execute(server, elara, owner, "smelt_item", args).contains("\"ok\":true");
+                    if (acted) LAST_AUTO_SMELT_TICK.put(elara.getUuid(), tick);
+                }
+            }
             case "board_boat"   -> acted = BoatUtil.boardNearest(elara, 8.0);
             case "leave_boat"   -> acted = BoatUtil.disembark(elara);
             case "hunt_food"    -> acted = Tools.execute(server, elara, owner, "hunt_food", args).contains("\"ok\":true");
