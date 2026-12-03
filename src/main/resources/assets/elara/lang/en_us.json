@@ -1,0 +1,16 @@
+{
+  "entity.elara.companion": "Elara",
+  "entity.elara.star_bolt": "Starlight Bolt",
+  "entity.elara.star_beacon": "Star Beacon",
+  "item.elara.astral_locket": "Astral Locket",
+  "item.elara.starbell_staff": "Starbell Scepter",
+  "item.elara.star_beacon": "Star Beacon",
+  "block.elara.starlight_block": "Starlight Crystal",
+  "commands.elara.summoned": "%s is now by your side~",
+  "commands.elara.come": "Coming over~",
+  "commands.elara.follow": "Alright, right behind you~",
+  "commands.elara.stop": "Okay, I'll hang out here.",
+  "commands.elara.none": "No companion nearby. Use /elara summon or right-click your Astral Locket.",
+  "commands.elara.reloaded": "Configuration reloaded.",
+  "commands.elara.reload_failed": "Failed to reload config/elara.json."
+}

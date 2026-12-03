@@ -1,0 +1,1032 @@
+package xyz.apollodorus.elara.entity;
+
+import net.minecraft.block.BedBlock;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.enums.BedPart;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.EquippableComponent;
+import net.minecraft.component.type.FoodComponent;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityPose;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.ai.goal.LookAroundGoal;
+import net.minecraft.entity.ai.goal.LookAtEntityGoal;
+import net.minecraft.entity.ai.goal.SwimGoal;
+import net.minecraft.entity.ai.pathing.EntityNavigation;
+import net.minecraft.entity.ai.pathing.LandPathNodeMaker;
+import net.minecraft.entity.ai.pathing.MobNavigation;
+import net.minecraft.entity.attribute.DefaultAttributeContainer;
+import net.minecraft.entity.attribute.EntityAttribute;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.data.DataTracker;
+import net.minecraft.entity.data.TrackedData;
+import net.minecraft.entity.data.TrackedDataHandlerRegistry;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.mob.HostileEntity;
+import net.minecraft.entity.mob.PathAwareEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.ProjectileEntity;
+import net.minecraft.entity.vehicle.AbstractBoatEntity;
+import net.minecraft.inventory.SimpleInventory;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.registry.tag.DamageTypeTags;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.state.property.Properties;
+import net.minecraft.storage.ReadView;
+import net.minecraft.storage.WriteView;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+import xyz.apollodorus.elara.ElaraMod;
+import xyz.apollodorus.elara.ai.MoodManager;
+import xyz.apollodorus.elara.ai.SpeechBus;
+import xyz.apollodorus.elara.bridge.EridanusBridge;
+import xyz.apollodorus.elara.combat.AbilityManager;
+import xyz.apollodorus.elara.combat.ElaraCombatEngine;
+import xyz.apollodorus.elara.config.ConfigManager;
+import xyz.apollodorus.elara.config.ElaraConfig;
+import xyz.apollodorus.elara.entity.goal.*;
+import xyz.apollodorus.elara.entity.work.ItemAppraiser;
+import xyz.apollodorus.elara.entity.work.WorkUtil;
+import xyz.apollodorus.elara.item.ModItems;
+import xyz.apollodorus.elara.screen.ModScreens;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+
+/**
+ * Elara — standalone AI Minecraft Companion companion entity.
+ * Supports customizable persona &amp; skins, dual-form original Starlight combat,
+ * choreographed skeletal animations, autonomous play-together skills, and Eridanus QQ bridge hooks.
+ */
+public class ElaraEntity extends PathAwareEntity {
+
+    public static final Set<ElaraEntity> ACTIVE = ConcurrentHashMap.newKeySet();
+
+    private static final TrackedData<Boolean> FORM_TWO =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Integer> ANIM_ID =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Integer> ANIM_START_AGE =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Integer> ANIM_DURATION =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Integer> STAR_SIGILS =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+
+    public static final int ANIM_NONE       = 0;
+    public static final int ANIM_F1_1A      = 1;
+    public static final int ANIM_F1_2A      = 2;
+    public static final int ANIM_F1_3A      = 3;
+    public static final int ANIM_F1_4A      = 4;
+    public static final int ANIM_F1_SKILL   = 5;
+    public static final int ANIM_ULT_AWAKEN = 6;
+    public static final int ANIM_F2_1A      = 7;
+    public static final int ANIM_F2_2A      = 8;
+    public static final int ANIM_F2_3A      = 9;
+    public static final int ANIM_F2_4A      = 10;
+    public static final int ANIM_F2_SKILL   = 11;
+    public static final int ANIM_DODGE_DASH = 12;
+    public static final int MAX_STAR_SIGILS = 3;
+
+    private UUID ownerUuid;
+    private boolean following;
+    private boolean combatEnabled;
+    private boolean gatherEnabled;
+    private BlockPos homePos;
+    private BlockPos garrisonPos;
+
+    private final SimpleInventory inventory = new SimpleInventory(27);
+    private final Map<Item, Integer> needs = new LinkedHashMap<>();
+    private final Set<Item> gatherBlacklist = new HashSet<>();
+    private final List<Task> tasks = new ArrayList<>();
+    private Task activeTask;
+    private String activity = "闲着";
+    private int affection;
+    private int energy;
+    private boolean inStarShield;
+
+    private Vec3d lastOwnerPos;
+    private int ownerStillTicks;
+    private Vec3d ownerAnchor;
+    private long ownerAnchorTick;
+    private long selfBusyUntil;
+    private long freeRoamUntil;
+
+    private int regenTimer;
+    private int eatCooldown;
+    private int gearCooldown;
+    private long lastProjectileWallTick = Long.MIN_VALUE / 2;
+
+    private final Set<BlockPos> remarkedChests = new HashSet<>();
+    private final Set<BlockPos> openedChests = new HashSet<>();
+    private int chestScanCd;
+    private long lastChestRemarkTick = Long.MIN_VALUE / 2;
+
+    private LivingEntity assistTarget;
+    private long assistExpireTime;
+    private boolean leadingChest;
+    private boolean idleWorking;
+    private long rushUntilTime;
+
+    private BlockPos guideTarget;
+    private boolean guideArrived;
+    private long guideLoiterDeadline;
+
+    public ElaraEntity(EntityType<? extends PathAwareEntity> type, World world) {
+        super(type, world);
+        ElaraConfig.Behavior b = ConfigManager.get().behavior;
+        this.following = b.followByDefault;
+        this.combatEnabled = b.combatByDefault;
+        this.gatherEnabled = b.gatherByDefault;
+        this.affection = b.affectionDefault;
+        this.setCanPickUpLoot(false);
+    }
+
+    public static DefaultAttributeContainer.Builder createAttributes() {
+        return PathAwareEntity.createMobAttributes()
+            .add(EntityAttributes.MAX_HEALTH, 24.0)
+            .add(EntityAttributes.MOVEMENT_SPEED, 0.25)
+            .add(EntityAttributes.FOLLOW_RANGE, 48.0)
+            .add(EntityAttributes.ATTACK_DAMAGE, 5.0)
+            .add(EntityAttributes.ATTACK_SPEED, 4.0)
+            .add(EntityAttributes.STEP_HEIGHT, 1.0);
+    }
+
+    @Override
+    protected void initDataTracker(DataTracker.Builder builder) {
+        super.initDataTracker(builder);
+        builder.add(FORM_TWO, false);
+        builder.add(ANIM_ID, ANIM_NONE);
+        builder.add(ANIM_START_AGE, 0);
+        builder.add(ANIM_DURATION, 0);
+        builder.add(STAR_SIGILS, 0);
+    }
+
+    @Override
+    protected void initGoals() {
+        this.goalSelector.add(0, new SwimGoal(this));
+        this.goalSelector.add(1, new RushToOwnerGoal(this));
+        this.goalSelector.add(2, new StarShieldGoal(this));
+        this.goalSelector.add(3, new ElaraAttackGoal(this));
+        this.goalSelector.add(3, new GuideToBeaconGoal(this));
+        this.goalSelector.add(4, new GarrisonGoal(this));
+        this.goalSelector.add(4, new FollowOwnerGoal(this));
+        this.goalSelector.add(5, new PerceiveChestGoal(this));
+        this.goalSelector.add(6, new WorkGoal(this));
+        this.goalSelector.add(7, new AutoStorageGoal(this));
+        this.goalSelector.add(7, new PickupItemsGoal(this));
+        this.goalSelector.add(7, new AutoLightGoal(this));
+        this.goalSelector.add(8, new SleepAtHomeGoal(this));
+        this.goalSelector.add(8, new FishingGoal(this));
+        this.goalSelector.add(8, new TendFarmGoal(this));
+        this.goalSelector.add(9, new WanderNearOwnerGoal(this));
+        this.goalSelector.add(10, new LookAtEntityGoal(this, PlayerEntity.class, 8.0f));
+        this.goalSelector.add(11, new LookAroundGoal(this));
+        this.goalSelector.add(12, new QuietIdleGoal(this));
+
+        this.targetSelector.add(1, new ProtectOwnerGoal(this));
+    }
+
+    @Override
+    protected EntityNavigation createNavigation(World world) {
+        MobNavigation nav = new MobNavigation(this, world);
+        nav.setCanOpenDoors(true);
+        if (nav.getNodeMaker() instanceof LandPathNodeMaker maker) {
+            maker.setCanEnterOpenDoors(true);
+        }
+        return nav;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        this.tickHandSwing();
+        if (!(this.getEntityWorld() instanceof ServerWorld sw)) return;
+        ACTIVE.add(this);
+
+        ElaraConfig.Behavior b = ConfigManager.get().behavior;
+        enforceAttribute(EntityAttributes.ATTACK_DAMAGE, b.attackDamage);
+        enforceAttribute(EntityAttributes.MOVEMENT_SPEED, b.baseSpeed);
+
+        PlayerEntity owner = getOwner();
+        if (owner != null) {
+            Vec3d p = owner.getEntityPos();
+            if (lastOwnerPos != null && p.squaredDistanceTo(lastOwnerPos) < 0.02) {
+                if (ownerStillTicks < 6000) ownerStillTicks++;
+            } else {
+                ownerStillTicks = 0;
+            }
+            lastOwnerPos = p;
+
+            double roam = b.idleRoamRadius;
+            if (ownerAnchor == null || p.squaredDistanceTo(ownerAnchor) > roam * roam) {
+                ownerAnchor = p;
+                ownerAnchorTick = sw.getTime();
+            }
+        } else {
+            ownerAnchor = null;
+        }
+
+        if (--gearCooldown <= 0) {
+            gearCooldown = 40;
+            gearUp();
+            if (!isFormTwo() && !isSelfBusy() && getTarget() == null && getTask() == null
+                    && getEquippedStack(EquipmentSlot.MAINHAND).isEmpty()) {
+                equipSignatureWeapon();
+            }
+        }
+        survival(sw, b);
+        tickChestPerception(sw, b);
+        if (isFormTwo() && !AbilityManager.hasDomain(this)) {
+            setFormTwo(false);
+            setNoGravity(false);
+        }
+        tickDomainDeploy(sw, b);
+        tickFloat();
+        tickStarlightAura(sw);
+        tickStarSigilOrbs(sw);
+        tickAnimationExpiry();
+    }
+
+    private void tickAnimationExpiry() {
+        int id = getAnimId();
+        if (id != ANIM_NONE && this.age - getAnimStartAge() >= getAnimDuration()) {
+            this.getDataTracker().set(ANIM_ID, ANIM_NONE);
+            this.getDataTracker().set(ANIM_DURATION, 0);
+        }
+    }
+
+    public void playAnim(int animId, int durationTicks) {
+        this.getDataTracker().set(ANIM_ID, animId);
+        this.getDataTracker().set(ANIM_START_AGE, this.age);
+        this.getDataTracker().set(ANIM_DURATION, Math.max(4, durationTicks));
+    }
+
+    public int getAnimId()       { return this.getDataTracker().get(ANIM_ID); }
+    public int getAnimStartAge() { return this.getDataTracker().get(ANIM_START_AGE); }
+    public int getAnimDuration() { return this.getDataTracker().get(ANIM_DURATION); }
+
+    public int getStarSigils() { return this.getDataTracker().get(STAR_SIGILS); }
+    public void addStarSigil(int delta) {
+        this.getDataTracker().set(STAR_SIGILS, MathHelper.clamp(getStarSigils() + delta, 0, MAX_STAR_SIGILS));
+    }
+    public int consumeAllStarSigils() {
+        int held = getStarSigils();
+        if (held > 0) this.getDataTracker().set(STAR_SIGILS, 0);
+        return held;
+    }
+
+    /** Gentle ice-blue & gold celestial aura while in Form 2 (星穹觉醒). */
+    private void tickStarlightAura(ServerWorld sw) {
+        if (!isFormTwo() || sw.getTime() % 3 != 0) return;
+        double cx = getX(), cz = getZ(), baseY = getY() + getHeight() * 0.48;
+        double spin = (sw.getTime() % 50) / 50.0 * Math.PI * 2;
+        DustParticleEffect ice  = new DustParticleEffect(0x82D4FF, 0.9f);
+        DustParticleEffect gold = new DustParticleEffect(0xFFE082, 0.85f);
+        for (int i = 0; i < 4; i++) {
+            double a = spin + (Math.PI * 2 / 4) * i;
+            double px = cx + Math.cos(a) * 0.65;
+            double pz = cz + Math.sin(a) * 0.65;
+            double py = baseY + Math.sin(a * 1.5 + spin * 2) * (getHeight() * 0.32);
+            sw.spawnParticles((i & 1) == 0 ? ice : gold, px, py, pz, 1, 0, 0, 0, 0);
+        }
+        if (sw.getTime() % 6 == 0) {
+            sw.spawnParticles(ParticleTypes.END_ROD, cx, baseY + 0.1, cz, 1, 0.35, 0.35, 0.35, 0.01);
+        }
+    }
+
+    /** Orbiting golden starlight embers representing held 星辉印记 (Star Sigils). */
+    private void tickStarSigilOrbs(ServerWorld sw) {
+        int sigils = getStarSigils();
+        if (sigils <= 0 || sw.getTime() % 4 != 0) return;
+        double base = (sw.getTime() * 0.085) % (Math.PI * 2);
+        double cy = getY() + getHeight() * 0.72;
+        DustParticleEffect gold = new DustParticleEffect(0xFFE082, 0.85f);
+        DustParticleEffect cyan = new DustParticleEffect(0x8CE2FF, 0.65f);
+        for (int i = 0; i < sigils; i++) {
+            double a = base + (Math.PI * 2 / sigils) * i;
+            double ox = getX() + Math.cos(a) * 0.72;
+            double oz = getZ() + Math.sin(a) * 0.72;
+            double oy = cy + Math.sin(a * 2.0) * 0.14;
+            sw.spawnParticles(gold, ox, oy, oz, 1, 0, 0, 0, 0);
+            if (sw.getTime() % 8 == 0) sw.spawnParticles(cyan, ox, oy, oz, 1, 0.02, 0.02, 0.02, 0);
+        }
+    }
+
+    private static final double FLOAT_HOVER = 3.2;
+
+    private void tickFloat() {
+        if (!isFormTwo() || inStarShield) return;
+        World w = getEntityWorld();
+        BlockPos base = getBlockPos();
+        double groundTop = Double.NaN;
+        for (int dy = 0; dy <= 24; dy++) {
+            BlockPos p = base.down(dy);
+            if (w.getBlockState(p).isSolidBlock(w, p)) { groundTop = p.getY() + 1.0; break; }
+        }
+        double cur = getY();
+        double hoverY = Double.isNaN(groundTop) ? cur : groundTop + FLOAT_HOVER;
+        Vec3d v = getVelocity();
+        double vy;
+        if (cur < hoverY - 0.05) vy = Math.min(0.18, (hoverY - cur) * 0.3 + 0.05);
+        else if (cur > hoverY + 0.5) vy = -0.08;
+        else vy = Math.sin(w.getTime() * 0.14) * 0.012;
+        setVelocity(v.x, vy, v.z);
+        this.fallDistance = 0.0f;
+    }
+
+    private void tickDomainDeploy(ServerWorld sw, ElaraConfig.Behavior b) {
+        if (!combatEnabled || !b.domainAutoDeploy) return;
+        if (energy < b.domainEnergyCost || AbilityManager.hasDomain(this)) return;
+        if (!shouldAutoDeploy(sw, b)) return;
+        if (AbilityManager.deployDomain(this)) {
+            energy = 0;
+            announceDomainEnter();
+        }
+    }
+
+    private boolean shouldAutoDeploy(ServerWorld sw, ElaraConfig.Behavior b) {
+        List<Entity> hostiles = sw.getOtherEntities(this, getBoundingBox().expand(10.0),
+            e -> e instanceof HostileEntity && e.isAlive());
+        if (hostiles.isEmpty()) return false;
+        if (hostiles.size() >= b.domainMinHostiles) return true;
+        for (Entity e : hostiles) {
+            if (e instanceof LivingEntity le && le.getMaxHealth() > b.domainStrongHostileHealth) return true;
+        }
+        PlayerEntity owner = getOwner();
+        if (owner != null && owner.getHealth() <= 8.0f) return true;
+        return getHealth() <= getMaxHealth() * 0.4f;
+    }
+
+    private void announceDomainEnter() {
+        MoodManager.tryEventProactive(this, ElaraConfig.pickOne(ConfigManager.get().prompts.domainEnter));
+        EridanusBridge.notifyEvent("form_awakened", getOwner(), "Elara 展开了星穹圣域（二形态觉醒）");
+    }
+
+    public boolean tryDeployDomain() {
+        if (AbilityManager.hasDomain(this)) return false;
+        if (AbilityManager.deployDomain(this)) {
+            energy = 0;
+            announceDomainEnter();
+            return true;
+        }
+        return false;
+    }
+
+    private static final int CHEST_REMARK_GAP = 600;
+    private static final int CHEST_CLUSTER_RADIUS = 10;
+    private static final Predicate<BlockState> IS_CONTAINER =
+        st -> st.isOf(Blocks.CHEST) || st.isOf(Blocks.TRAPPED_CHEST) || st.isOf(Blocks.BARREL);
+
+    private void tickChestPerception(ServerWorld sw, ElaraConfig.Behavior b) {
+        if (!b.autoPerceiveChests || getTarget() != null) return;
+        if (--chestScanCd > 0) return;
+        chestScanCd = 20;
+        long now = sw.getTime();
+        if (now - lastChestRemarkTick < CHEST_REMARK_GAP) return;
+
+        BlockPos home = getHomePos();
+        double hr2 = b.homePerceiveRadius * b.homePerceiveRadius;
+        if (home != null && home.getSquaredDistance(getBlockPos()) <= hr2) return;
+
+        BlockPos found = WorkUtil.findNearestBlock(sw, getBlockPos(), b.perceiveRadius, IS_CONTAINER, remarkedChests);
+        if (found == null) return;
+        if (home != null && home.getSquaredDistance(found) <= hr2) return;
+
+        remarkedChests.add(found.toImmutable());
+        suppressChestCluster(sw, found);
+        lastChestRemarkTick = now;
+        if (ElaraMod.BRAIN != null) {
+            ElaraMod.BRAIN.proactive(this, ElaraConfig.pickOne(ConfigManager.get().prompts.foundChest));
+        }
+    }
+
+    private void suppressChestCluster(ServerWorld sw, BlockPos center) {
+        int r = CHEST_CLUSTER_RADIUS, ry = Math.min(r, 5);
+        for (BlockPos p : BlockPos.iterate(
+                center.getX() - r, center.getY() - ry, center.getZ() - r,
+                center.getX() + r, center.getY() + ry, center.getZ() + r)) {
+            if (IS_CONTAINER.test(sw.getBlockState(p))) remarkedChests.add(p.toImmutable());
+        }
+    }
+
+    public void ignoreChest(BlockPos pos) {
+        if (pos == null) return;
+        BlockPos p = pos.toImmutable();
+        openedChests.add(p);
+        remarkedChests.add(p);
+    }
+
+    public boolean isChestIgnored(BlockPos pos) { return openedChests.contains(pos); }
+
+    private void enforceAttribute(RegistryEntry<EntityAttribute> attr, double want) {
+        EntityAttributeInstance inst = getAttributeInstance(attr);
+        if (inst != null && Math.abs(inst.getBaseValue() - want) > 1e-4) inst.setBaseValue(want);
+    }
+
+    private void survival(ServerWorld sw, ElaraConfig.Behavior b) {
+        if (getHealth() >= getMaxHealth()) { regenTimer = 0; return; }
+        boolean fighting = getTarget() != null;
+        if (!fighting && ++regenTimer >= Math.max(1, b.naturalRegenSeconds) * 20) {
+            regenTimer = 0;
+            heal(1.0f);
+        }
+        if (eatCooldown > 0) { eatCooldown--; return; }
+        if (getHealth() <= getMaxHealth() * b.eatBelowPercent && tryEat()) {
+            eatCooldown = 60;
+        }
+    }
+
+    private boolean tryEat() {
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack s = inventory.getStack(i);
+            if (s.isEmpty()) continue;
+            FoodComponent food = s.get(DataComponentTypes.FOOD);
+            if (food == null) continue;
+            if (s.isOf(Items.ROTTEN_FLESH) || s.isOf(Items.PUFFERFISH)
+                || s.isOf(Items.SPIDER_EYE) || s.isOf(Items.POISONOUS_POTATO)) continue;
+            int nutrition = food.nutrition();
+            float bite = Math.min(getMaxHealth() - getHealth(), nutrition * 0.5f);
+            heal(Math.max(1.0f, bite));
+            int secs = MathHelper.clamp(nutrition * Math.max(1, ConfigManager.get().behavior.eatRegenSecondsPerNutrition), 3, 12);
+            addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, secs * 20, nutrition >= 6 ? 2 : 1));
+            s.decrement(1);
+            if (s.isEmpty()) inventory.setStack(i, ItemStack.EMPTY);
+            getEntityWorld().playSound(null, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_EAT.value(), SoundCategory.NEUTRAL, 0.7f, 1.0f);
+            return true;
+        }
+        return false;
+    }
+
+    public int evaluateAndEquipBest() { gearUp(); return 1; }
+
+    private void gearUp() {
+        if (getEquippedStack(EquipmentSlot.OFFHAND).isEmpty()) {
+            for (int i = 0; i < inventory.size(); i++) {
+                ItemStack s = inventory.getStack(i);
+                if (!s.isEmpty() && s.isOf(Items.TOTEM_OF_UNDYING)) {
+                    equipStack(EquipmentSlot.OFFHAND, inventory.removeStack(i, 1));
+                    break;
+                }
+            }
+        }
+        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            ItemStack current = getEquippedStack(slot);
+            double bestScore = ItemAppraiser.evaluateItemScore(current);
+            int bestIdx = -1;
+            for (int i = 0; i < inventory.size(); i++) {
+                ItemStack invStack = inventory.getStack(i);
+                if (invStack.isEmpty()) continue;
+                EquippableComponent eq = invStack.get(DataComponentTypes.EQUIPPABLE);
+                if (eq != null && eq.slot() == slot) {
+                    double s = ItemAppraiser.evaluateItemScore(invStack);
+                    if (s > bestScore) { bestScore = s; bestIdx = i; }
+                }
+            }
+            if (bestIdx != -1) {
+                ItemStack upgrade = inventory.removeStack(bestIdx, 1);
+                if (!current.isEmpty()) inventory.addStack(current);
+                equipStack(slot, upgrade);
+            }
+        }
+    }
+
+    public boolean isLowHealth() {
+        return getHealth() <= getMaxHealth() * ConfigManager.get().behavior.selfPreserveBelowPercent;
+    }
+
+    @Override
+    public boolean damage(ServerWorld world, DamageSource source, float amount) {
+        if (source.getAttacker() instanceof LivingEntity attacker) {
+            if (ElaraCombatEngine.tryCelestialDodge(this, attacker)) {
+                return false;
+            }
+        }
+        float dealt = amount;
+        boolean shielded = false;
+        if (isFormTwo() && AbilityManager.hasDomain(this) && isProjectileDamage(source)) {
+            double resist = ConfigManager.get().behavior.form2ProjectileResist;
+            if (resist > 0) { dealt = (float) (amount * (1.0 - Math.min(1.0, resist))); shielded = true; }
+        }
+        boolean applied = super.damage(world, source, dealt);
+        if (shielded) {
+            world.spawnParticles(new DustParticleEffect(0x82D4FF, 1.1f), getX(), getY() + getHeight() * 0.6, getZ(), 10, 0.4, 0.5, 0.4, 0.03);
+        }
+        if (applied && !isFormTwo()) maybeRaiseStarlightWall(world, source);
+        return applied;
+    }
+
+    private static boolean isProjectileDamage(DamageSource source) {
+        return source.isIn(DamageTypeTags.IS_PROJECTILE) || source.getSource() instanceof ProjectileEntity;
+    }
+
+    private void maybeRaiseStarlightWall(ServerWorld world, DamageSource source) {
+        ElaraConfig.Behavior b = ConfigManager.get().behavior;
+        if (!b.projectileWallEnabled || !(source.getSource() instanceof ProjectileEntity proj)) return;
+        long cd = (long) Math.max(1, b.projectileWallCooldownSeconds) * 20L;
+        if (world.getTime() - lastProjectileWallTick < cd) return;
+
+        Entity attacker = source.getAttacker();
+        Vec3d from;
+        if (attacker != null && attacker != this) {
+            from = attacker.getEntityPos();
+        } else {
+            Vec3d v = proj.getVelocity();
+            if (v.lengthSquared() < 1e-4) return;
+            from = getEntityPos().subtract(v.normalize().multiply(5.0));
+        }
+        double dx = from.x - getX(), dz = from.z - getZ();
+        Direction toward = Math.abs(dx) >= Math.abs(dz)
+            ? (dx >= 0 ? Direction.EAST : Direction.WEST)
+            : (dz >= 0 ? Direction.SOUTH : Direction.NORTH);
+        Direction perp = toward.rotateYClockwise();
+
+        BlockPos base = getBlockPos().offset(toward, 3);
+        long expiry = world.getTime() + 140L;
+        int placed = 0;
+        for (int side = -1; side <= 1; side++) {
+            BlockPos col = base.offset(perp, side);
+            for (int h = 0; h <= 1; h++) {
+                BlockPos pos = col.up(h);
+                BlockState st = world.getBlockState(pos);
+                if (st.isAir() || st.isReplaceable()) {
+                    AbilityManager.blocks().place(world, pos, expiry, null);
+                    placed++;
+                }
+            }
+        }
+        if (placed > 0) {
+            lastProjectileWallTick = world.getTime();
+            world.spawnParticles(ParticleTypes.END_ROD, base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5, 16, 0.6, 0.6, 0.6, 0.04);
+        }
+    }
+
+    @Override
+    protected ActionResult interactMob(PlayerEntity player, Hand hand) {
+        if (ownerUuid == null) ownerUuid = player.getUuid();
+        if (!isOwner(player)) return ActionResult.PASS;
+        if (player instanceof ServerPlayerEntity sp) ModScreens.open(sp, this);
+        return ActionResult.SUCCESS;
+    }
+
+    @Override
+    public void onDeath(DamageSource source) {
+        if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);
+        if (getEntityWorld() instanceof ServerWorld && ownerUuid != null) {
+            DownedManager.Snapshot snap = new DownedManager.Snapshot();
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                ItemStack worn = getEquippedStack(slot);
+                if (!worn.isEmpty()) {
+                    snap.equipment.put(slot.getName(), Registries.ITEM.getId(worn.getItem()) + " " + worn.getCount());
+                    equipStack(slot, ItemStack.EMPTY);
+                }
+            }
+            snap.inventory = exportInventory();
+            snap.affection = affection;
+            snap.x = getX(); snap.y = getY(); snap.z = getZ();
+            if (homePos != null) {
+                snap.hasHome = true;
+                snap.homeX = homePos.getX(); snap.homeY = homePos.getY(); snap.homeZ = homePos.getZ();
+            }
+            DownedManager.setDowned(ownerUuid, snap);
+
+            PlayerEntity owner = getOwner();
+            if (ConfigManager.get().behavior.giveLocketOnDeath
+                && owner instanceof ServerPlayerEntity sp && !hasAstralLocket(sp)) {
+                sp.giveItemStack(new ItemStack(ModItems.ASTRAL_LOCKET));
+            }
+            SpeechBus.speak(this, DEATH_LINES[getRandom().nextInt(DEATH_LINES.length)]);
+            EridanusBridge.notifyEvent("companion_downed", owner, "Elara 倒下了，等待用星契棱晶唤回");
+        }
+        super.onDeath(source);
+    }
+
+    private static boolean hasAstralLocket(ServerPlayerEntity sp) {
+        var inv = sp.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            if (inv.getStack(i).isOf(ModItems.ASTRAL_LOCKET)) return true;
+        }
+        return false;
+    }
+
+    private static final String[] DEATH_LINES = {
+        "唔，不小心翻车了…记得拿星契棱晶叫我回来呀",
+        "哎呀大意了，我先回棱晶里缓口气…",
+        "痛痛痛…下次一定注意走位，别丢下我不管哦"
+    };
+
+    @Override
+    public void remove(RemovalReason reason) {
+        ACTIVE.remove(this);
+        if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);
+        super.remove(reason);
+    }
+
+    // --- State accessors ---
+    public int getAffection() { return affection; }
+    public void setAffection(int v) { this.affection = MathHelper.clamp(v, 0, 100); }
+    public void addAffection(int delta) { setAffection(affection + delta); }
+
+    public int getEnergy() { return energy; }
+    public void setEnergy(int v) { this.energy = MathHelper.clamp(v, 0, ConfigManager.get().behavior.domainEnergyCost); }
+    public void gainEnergy(int delta) {
+        if (delta > 0 && AbilityManager.hasDomain(this)) return;
+        if (delta > 0) setEnergy(energy + delta);
+    }
+
+    public boolean isFormTwo() { return this.getDataTracker().get(FORM_TWO); }
+    public void setFormTwo(boolean v) { this.getDataTracker().set(FORM_TWO, v); }
+    public boolean isInStarShield() { return inStarShield; }
+    public void setInStarShield(boolean v) { this.inStarShield = v; }
+
+    public void equipSignatureWeapon() {
+        ItemStack held = getEquippedStack(EquipmentSlot.MAINHAND);
+        if (held.isOf(ModItems.STARBELL_STAFF)) return;
+        for (int i = 0; i < inventory.size(); i++) {
+            if (inventory.getStack(i).isOf(ModItems.STARBELL_STAFF)) {
+                ItemStack staff = inventory.removeStack(i);
+                equipStack(EquipmentSlot.MAINHAND, staff);
+                if (!held.isEmpty()) inventory.addStack(held);
+                return;
+            }
+        }
+        if (!held.isEmpty()) inventory.addStack(held);
+        equipStack(EquipmentSlot.MAINHAND, new ItemStack(ModItems.STARBELL_STAFF));
+    }
+
+    public void emptyMainHand() {
+        ItemStack held = getEquippedStack(EquipmentSlot.MAINHAND);
+        if (!held.isEmpty()) {
+            equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            inventory.addStack(held);
+        }
+    }
+
+    public String affectionTier() { return tierFor(affection); }
+    public static String tierFor(int affection) {
+        if (affection <= 20) return "初识";
+        if (affection <= 40) return "熟络";
+        if (affection <= 60) return "亲近";
+        if (affection <= 80) return "偏爱";
+        return "黏人";
+    }
+
+    public UUID getOwnerUuid() { return ownerUuid; }
+    public void setOwnerUuid(UUID uuid) { this.ownerUuid = uuid; }
+    public PlayerEntity getOwner() { return ownerUuid == null ? null : this.getEntityWorld().getPlayerByUuid(ownerUuid); }
+    public boolean isOwner(PlayerEntity player) { return player != null && ownerUuid != null && ownerUuid.equals(player.getUuid()); }
+
+    public boolean isFollowing() { return following; }
+    public void setFollowing(boolean v) { this.following = v; }
+    public boolean isCombatEnabled() { return combatEnabled; }
+    public void setCombatEnabled(boolean v) { this.combatEnabled = v; }
+    public boolean isGatherEnabled() { return gatherEnabled; }
+    public void setGatherEnabled(boolean v) { this.gatherEnabled = v; }
+
+    public void markAssistTarget(LivingEntity target) {
+        if (target == null || target == this || target instanceof PlayerEntity) return;
+        this.assistTarget = target;
+        this.assistExpireTime = getEntityWorld().getTime() + 200L;
+    }
+
+    public LivingEntity getAssistTarget() {
+        if (assistTarget == null) return null;
+        if (!assistTarget.isAlive() || getEntityWorld().getTime() > assistExpireTime) {
+            assistTarget = null;
+            return null;
+        }
+        return assistTarget;
+    }
+
+    public void markOwnerAttacked(LivingEntity attacker) {
+        this.rushUntilTime = getEntityWorld().getTime() + 200L;
+        if (attacker instanceof HostileEntity) markAssistTarget(attacker);
+    }
+    public boolean isRushingToOwner() { return getEntityWorld().getTime() < rushUntilTime; }
+
+    public boolean isLeadingChest() { return leadingChest; }
+    public void setLeadingChest(boolean v) { this.leadingChest = v; }
+    public boolean isIdleWorking() { return idleWorking; }
+    public void setIdleWorking(boolean v) { this.idleWorking = v; }
+
+    public void setGuideTarget(BlockPos pos) {
+        this.guideTarget = pos == null ? null : pos.toImmutable();
+        this.guideArrived = false;
+        this.guideLoiterDeadline = 0L;
+    }
+    public BlockPos getGuideTarget() { return guideTarget; }
+    public boolean isGuiding() { return guideTarget != null; }
+    public void markGuideArrived() {
+        if (!guideArrived) { guideArrived = true; guideLoiterDeadline = getEntityWorld().getTime() + 600L; }
+    }
+    public boolean isGuideArrived() { return guideArrived; }
+    public boolean guideLoiterExpired() {
+        return guideArrived && guideLoiterDeadline > 0 && getEntityWorld().getTime() > guideLoiterDeadline;
+    }
+    public void clearGuide() { this.guideTarget = null; this.guideArrived = false; this.guideLoiterDeadline = 0L; }
+
+    public BlockPos getHomePos() { return homePos; }
+    public void setHomePos(BlockPos pos) { this.homePos = pos; }
+    public BlockPos getGarrisonPos() { return garrisonPos; }
+    public boolean isGarrisoned() { return garrisonPos != null; }
+    public void setGarrison(BlockPos pos) { this.garrisonPos = pos == null ? null : pos.toImmutable(); }
+    public void clearGarrison() { this.garrisonPos = null; }
+
+    public void sleep(BlockPos bedPos) {
+        this.setSleepingPosition(bedPos);
+        this.setPose(EntityPose.SLEEPING);
+        World w = this.getEntityWorld();
+        BlockState bs = w.getBlockState(bedPos);
+        double cx = bedPos.getX() + 0.5, cz = bedPos.getZ() + 0.5;
+        if (bs.contains(Properties.HORIZONTAL_FACING)) {
+            Direction face = bs.get(Properties.HORIZONTAL_FACING);
+            BedPart part = bs.contains(BedBlock.PART) ? bs.get(BedBlock.PART) : BedPart.FOOT;
+            BlockPos foot = part == BedPart.HEAD ? bedPos.offset(face.getOpposite()) : bedPos;
+            BlockPos head = part == BedPart.HEAD ? bedPos : bedPos.offset(face);
+            cx = (foot.getX() + head.getX()) / 2.0 + 0.5 + face.getOffsetX() * 0.4;
+            cz = (foot.getZ() + head.getZ()) / 2.0 + 0.5 + face.getOffsetZ() * 0.4;
+            float yaw = (float) Math.toDegrees(Math.atan2(-face.getOffsetX(), face.getOffsetZ()));
+            this.setYaw(yaw); this.setBodyYaw(yaw); this.setHeadYaw(yaw);
+        }
+        this.setPosition(cx, bedPos.getY() + 0.6875, cz);
+        this.setVelocity(Vec3d.ZERO);
+        this.getNavigation().stop();
+    }
+
+    public void wakeUp() {
+        this.setPose(EntityPose.STANDING);
+        this.clearSleepingPosition();
+        this.setVelocity(Vec3d.ZERO);
+    }
+
+    public boolean isOwnerStationary() { return ownerStillTicks > 40; }
+    public boolean isOwnerLoitering() { return ownerAnchor != null && getEntityWorld().getTime() - ownerAnchorTick > 30L; }
+    public void markSelfBusy(int ticks) {
+        long until = getEntityWorld().getTime() + ticks;
+        if (until > selfBusyUntil) selfBusyUntil = until;
+    }
+    public boolean isSelfBusy() { return getEntityWorld().getTime() < selfBusyUntil; }
+    public void clearSelfBusy() { selfBusyUntil = 0L; }
+    public void setFreeRoam(int ticks) { this.freeRoamUntil = getEntityWorld().getTime() + ticks; }
+    public boolean isFreeRoam() { return getEntityWorld().getTime() < freeRoamUntil; }
+
+    public double effectiveFollowStartDistance() {
+        ElaraConfig.Behavior b = ConfigManager.get().behavior;
+        if (isFollowing() && isOwnerLoitering()) return Math.max(b.followStartDistance, b.idleRoamRadius);
+        return b.followStartDistance;
+    }
+
+    public SimpleInventory getInventory() { return inventory; }
+    public Map<Item, Integer> getNeeds() { return needs; }
+    public void addNeed(Item item, int count) { if (item != null && count > 0) needs.merge(item, count, Integer::sum); }
+    public Set<Item> getGatherBlacklist() { return gatherBlacklist; }
+    public boolean isGatherBlacklisted(Item item) { return item != null && gatherBlacklist.contains(item); }
+    public void addGatherBlacklist(Item item) { if (item != null) gatherBlacklist.add(item); }
+    public boolean removeGatherBlacklist(Item item) { return item != null && gatherBlacklist.remove(item); }
+
+    public boolean noteCollected(Item item, int count) {
+        Integer want = needs.get(item);
+        if (want == null) return false;
+        int left = want - count;
+        if (left <= 0) { needs.remove(item); return true; }
+        needs.put(item, left);
+        return false;
+    }
+
+    public Task getTask() { return activeTask; }
+    public void setActiveTask(Task t) { this.activeTask = t; }
+    public List<Task> getTasks() { return tasks; }
+    public void enqueueTask(Task t) { if (t != null) tasks.add(t); }
+    public void completeActiveTask() { if (activeTask != null) tasks.remove(activeTask); activeTask = null; }
+    public boolean cancelTask(int index) {
+        if (index < 0 || index >= tasks.size()) return false;
+        Task removed = tasks.remove(index);
+        if (removed == activeTask) activeTask = null;
+        return true;
+    }
+    public void clearTask() { tasks.clear(); activeTask = null; clearGuide(); this.activity = "闲着"; }
+    public List<String> taskLabels() {
+        List<String> out = new ArrayList<>();
+        for (Task t : tasks) out.add(t.label() + (t == activeTask ? " ·进行中" : ""));
+        return out;
+    }
+    public String getActivity() { return activity; }
+    public void setActivity(String a) { this.activity = a; }
+
+    public int countItem(Item item) {
+        int n = 0;
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack s = inventory.getStack(i);
+            if (!s.isEmpty() && s.isOf(item)) n += s.getCount();
+        }
+        return n;
+    }
+
+    public ItemStack addToInventory(ItemStack stack) { return inventory.addStack(stack); }
+
+    public int giveToOwner(Item item, int count) {
+        PlayerEntity owner = getOwner();
+        if (owner == null) return 0;
+        int given = 0;
+        for (int i = 0; i < inventory.size() && given < count; i++) {
+            ItemStack s = inventory.getStack(i);
+            if (s.isEmpty() || !s.isOf(item)) continue;
+            int take = Math.min(s.getCount(), count - given);
+            owner.giveItemStack(s.copyWithCount(take));
+            s.decrement(take);
+            if (s.isEmpty()) inventory.setStack(i, ItemStack.EMPTY);
+            given += take;
+        }
+        return given;
+    }
+
+    @Override
+    public void writeData(WriteView view) {
+        super.writeData(view);
+        if (ownerUuid != null) view.putString("Owner", ownerUuid.toString());
+        view.putBoolean("Following", following);
+        view.putBoolean("Combat", combatEnabled);
+        view.putBoolean("Gather", gatherEnabled);
+        view.putInt("Affection", affection);
+        view.putInt("Energy", energy);
+        if (homePos != null) {
+            view.putBoolean("HasHome", true);
+            view.putInt("HomeX", homePos.getX()); view.putInt("HomeY", homePos.getY()); view.putInt("HomeZ", homePos.getZ());
+        }
+        if (garrisonPos != null) {
+            view.putBoolean("HasGarrison", true);
+            view.putInt("GarrisonX", garrisonPos.getX()); view.putInt("GarrisonY", garrisonPos.getY()); view.putInt("GarrisonZ", garrisonPos.getZ());
+        }
+        view.putString("Inv", serializeInventory());
+        view.putString("Needs", serializeNeeds());
+        view.putString("GatherBlacklist", serializeBlacklist());
+        view.putString("Tasks", serializeTasks());
+    }
+
+    @Override
+    public void readData(ReadView view) {
+        super.readData(view);
+        view.getOptionalString("Owner").ifPresent(s -> { try { ownerUuid = UUID.fromString(s); } catch (IllegalArgumentException ignored) {} });
+        following = view.getBoolean("Following", following);
+        combatEnabled = view.getBoolean("Combat", combatEnabled);
+        gatherEnabled = view.getBoolean("Gather", gatherEnabled);
+        affection = view.getInt("Affection", affection);
+        energy = MathHelper.clamp(view.getInt("Energy", 0), 0, ConfigManager.get().behavior.domainEnergyCost);
+        if (view.getBoolean("HasHome", false)) homePos = new BlockPos(view.getInt("HomeX", 0), view.getInt("HomeY", 0), view.getInt("HomeZ", 0));
+        if (view.getBoolean("HasGarrison", false)) garrisonPos = new BlockPos(view.getInt("GarrisonX", 0), view.getInt("GarrisonY", 0), view.getInt("GarrisonZ", 0));
+        view.getOptionalString("Inv").ifPresent(this::deserializeInventory);
+        view.getOptionalString("Needs").ifPresent(this::deserializeNeeds);
+        view.getOptionalString("GatherBlacklist").ifPresent(this::deserializeBlacklist);
+        view.getOptionalString("Tasks").ifPresent(this::deserializeTasks);
+    }
+
+    public String exportInventory() { return serializeInventory(); }
+    public void importInventory(String data) { deserializeInventory(data); }
+
+    private String serializeInventory() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack s = inventory.getStack(i);
+            if (s.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(';');
+            sb.append(Registries.ITEM.getId(s.getItem())).append(' ').append(s.getCount());
+        }
+        return sb.toString();
+    }
+
+    private void deserializeInventory(String data) {
+        inventory.clear();
+        if (data == null || data.isBlank()) return;
+        for (String part : data.split(";")) {
+            String[] kv = part.trim().split(" ");
+            if (kv.length != 2) continue;
+            Item item = Registries.ITEM.get(Identifier.tryParse(kv[0]));
+            if (item == Items.AIR) continue;
+            try { inventory.addStack(new ItemStack(item, Integer.parseInt(kv[1]))); } catch (NumberFormatException ignored) {}
+        }
+    }
+
+    private String serializeNeeds() {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Item, Integer> e : needs.entrySet()) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(Registries.ITEM.getId(e.getKey())).append(' ').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    private void deserializeNeeds(String data) {
+        needs.clear();
+        if (data == null || data.isBlank()) return;
+        for (String part : data.split(";")) {
+            String[] kv = part.trim().split(" ");
+            if (kv.length != 2) continue;
+            Item item = Registries.ITEM.get(Identifier.tryParse(kv[0]));
+            if (item == Items.AIR) continue;
+            try { needs.put(item, Integer.parseInt(kv[1])); } catch (NumberFormatException ignored) {}
+        }
+    }
+
+    private String serializeBlacklist() {
+        StringBuilder sb = new StringBuilder();
+        for (Item it : gatherBlacklist) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(Registries.ITEM.getId(it));
+        }
+        return sb.toString();
+    }
+
+    private void deserializeBlacklist(String data) {
+        gatherBlacklist.clear();
+        if (data == null || data.isBlank()) return;
+        for (String part : data.split(";")) {
+            Item item = Registries.ITEM.get(Identifier.tryParse(part.trim()));
+            if (item != Items.AIR) gatherBlacklist.add(item);
+        }
+    }
+
+    private String serializeTasks() {
+        StringBuilder sb = new StringBuilder();
+        for (Task t : tasks) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(t.kind.name()).append(' ').append(t.item == null ? "-" : Registries.ITEM.getId(t.item)).append(' ').append(t.remaining);
+        }
+        return sb.toString();
+    }
+
+    private void deserializeTasks(String data) {
+        tasks.clear(); activeTask = null;
+        if (data == null || data.isBlank()) return;
+        for (String part : data.split(";")) {
+            String[] kv = part.trim().split(" ");
+            if (kv.length != 3) continue;
+            try {
+                Task.Kind kind = Task.Kind.valueOf(kv[0]);
+                int count = Integer.parseInt(kv[2]);
+                Item item = "-".equals(kv[1]) ? null : Registries.ITEM.get(Identifier.tryParse(kv[1]));
+                Task t = switch (kind) {
+                    case MINE -> Task.mine(count);
+                    case CHOP -> Task.chop(count);
+                    case HARVEST -> Task.harvest();
+                    case OBTAIN -> (item == null || item == Items.AIR) ? null : Task.obtain(item, count);
+                };
+                if (t != null) tasks.add(t);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override public boolean cannotDespawn() { return true; }
+    @Override public boolean canImmediatelyDespawn(double distanceSquared) { return false; }
+
+    @Override
+    public Vec3d getVehicleAttachmentPos(Entity vehicle) {
+        if (vehicle instanceof AbstractBoatEntity) return new Vec3d(0.0, 0.5, 0.0);
+        return super.getVehicleAttachmentPos(vehicle);
+    }
+
+    public static final class Task {
+        public enum Kind { OBTAIN, MINE, CHOP, HARVEST }
+        public final Kind kind;
+        public final Item item;
+        public int remaining;
+
+        private Task(Kind kind, Item item, int remaining) {
+            this.kind = kind; this.item = item; this.remaining = remaining;
+        }
+        public static Task mine(int count) { return new Task(Kind.MINE, null, count); }
+        public static Task chop(int count) { return new Task(Kind.CHOP, null, count); }
+        public static Task harvest() { return new Task(Kind.HARVEST, null, Integer.MAX_VALUE); }
+        public static Task obtain(Item item, int count) { return new Task(Kind.OBTAIN, item, count); }
+
+        public String label() {
+            return switch (kind) {
+                case MINE -> "挖矿 ×" + remaining;
+                case CHOP -> "砍树 ×" + remaining;
+                case HARVEST -> "收庄稼";
+                case OBTAIN -> "收集 " + WorkUtil.displayName(item) + " ×" + remaining;
+            };
+        }
+    }
+}

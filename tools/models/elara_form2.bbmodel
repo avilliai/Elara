@@ -1,0 +1,429 @@
+{
+  "meta": {
+    "format_version": "4.10",
+    "model_format": "modded_entity",
+    "box_uv": true
+  },
+  "name": "elara_form2",
+  "model_identifier": "elara_form2",
+  "resolution": {
+    "width": 64,
+    "height": 64
+  },
+  "elements": [
+    {
+      "name": "head",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -4,
+        24,
+        -4
+      ],
+      "to": [
+        4,
+        32,
+        4
+      ],
+      "inflate": 0.0,
+      "uv_offset": [
+        0,
+        0
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-head"
+    },
+    {
+      "name": "hat",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -4,
+        24,
+        -4
+      ],
+      "to": [
+        4,
+        32,
+        4
+      ],
+      "inflate": 0.5,
+      "uv_offset": [
+        32,
+        0
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-hat"
+    },
+    {
+      "name": "body",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -4,
+        12,
+        -2
+      ],
+      "to": [
+        4,
+        24,
+        2
+      ],
+      "inflate": 0.0,
+      "uv_offset": [
+        16,
+        16
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-body"
+    },
+    {
+      "name": "jacket",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -4,
+        12,
+        -2
+      ],
+      "to": [
+        4,
+        24,
+        2
+      ],
+      "inflate": 0.25,
+      "uv_offset": [
+        16,
+        32
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-jacket"
+    },
+    {
+      "name": "right_arm",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -7,
+        12,
+        -2
+      ],
+      "to": [
+        -4,
+        24,
+        2
+      ],
+      "inflate": 0.0,
+      "uv_offset": [
+        40,
+        16
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-right_arm"
+    },
+    {
+      "name": "right_sleeve",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -7,
+        12,
+        -2
+      ],
+      "to": [
+        -4,
+        24,
+        2
+      ],
+      "inflate": 0.25,
+      "uv_offset": [
+        40,
+        32
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-right_sleeve"
+    },
+    {
+      "name": "left_arm",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        4,
+        12,
+        -2
+      ],
+      "to": [
+        7,
+        24,
+        2
+      ],
+      "inflate": 0.0,
+      "uv_offset": [
+        32,
+        48
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-left_arm"
+    },
+    {
+      "name": "left_sleeve",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        4,
+        12,
+        -2
+      ],
+      "to": [
+        7,
+        24,
+        2
+      ],
+      "inflate": 0.25,
+      "uv_offset": [
+        48,
+        48
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-left_sleeve"
+    },
+    {
+      "name": "right_leg",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -4,
+        0,
+        -2
+      ],
+      "to": [
+        0,
+        12,
+        2
+      ],
+      "inflate": 0.0,
+      "uv_offset": [
+        0,
+        16
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-right_leg"
+    },
+    {
+      "name": "right_pants",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        -4,
+        0,
+        -2
+      ],
+      "to": [
+        0,
+        12,
+        2
+      ],
+      "inflate": 0.25,
+      "uv_offset": [
+        0,
+        32
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-right_pants"
+    },
+    {
+      "name": "left_leg",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        0,
+        0,
+        -2
+      ],
+      "to": [
+        4,
+        12,
+        2
+      ],
+      "inflate": 0.0,
+      "uv_offset": [
+        16,
+        48
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-left_leg"
+    },
+    {
+      "name": "left_pants",
+      "box_uv": true,
+      "rescale": false,
+      "locked": false,
+      "from": [
+        0,
+        0,
+        -2
+      ],
+      "to": [
+        4,
+        12,
+        2
+      ],
+      "inflate": 0.25,
+      "uv_offset": [
+        0,
+        48
+      ],
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "uuid": "cube-left_pants"
+    }
+  ],
+  "outliner": [
+    {
+      "name": "head",
+      "origin": [
+        0,
+        24,
+        0
+      ],
+      "uuid": "grp-head",
+      "children": [
+        "cube-head",
+        "cube-hat"
+      ]
+    },
+    {
+      "name": "body",
+      "origin": [
+        0,
+        24,
+        0
+      ],
+      "uuid": "grp-body",
+      "children": [
+        "cube-body",
+        "cube-jacket"
+      ]
+    },
+    {
+      "name": "right_arm",
+      "origin": [
+        -5,
+        22,
+        0
+      ],
+      "uuid": "grp-rarm",
+      "children": [
+        "cube-right_arm",
+        "cube-right_sleeve"
+      ]
+    },
+    {
+      "name": "left_arm",
+      "origin": [
+        5,
+        22,
+        0
+      ],
+      "uuid": "grp-larm",
+      "children": [
+        "cube-left_arm",
+        "cube-left_sleeve"
+      ]
+    },
+    {
+      "name": "right_leg",
+      "origin": [
+        -2,
+        12,
+        0
+      ],
+      "uuid": "grp-rleg",
+      "children": [
+        "cube-right_leg",
+        "cube-right_pants"
+      ]
+    },
+    {
+      "name": "left_leg",
+      "origin": [
+        2,
+        12,
+        0
+      ],
+      "uuid": "grp-lleg",
+      "children": [
+        "cube-left_leg",
+        "cube-left_pants"
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "name": "elara_form2.png",
+      "id": "0",
+      "uuid": "tex-0",
+      "source": "data:image/png;base64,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",
+      "mode": "bitmap",
+      "visible": true
+    }
+  ]
+}

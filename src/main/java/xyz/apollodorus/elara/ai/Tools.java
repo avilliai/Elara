@@ -1,0 +1,499 @@
+package xyz.apollodorus.elara.ai;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import net.minecraft.block.BedBlock;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.enums.BedPart;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.mob.HostileEntity;
+import net.minecraft.entity.passive.AnimalEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.registry.tag.FluidTags;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import xyz.apollodorus.elara.config.ConfigManager;
+import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.entity.ElaraEntity.Task;
+import xyz.apollodorus.elara.entity.goal.WorkGoal;
+import xyz.apollodorus.elara.entity.work.ActionExecutor;
+import xyz.apollodorus.elara.entity.work.BoatUtil;
+import xyz.apollodorus.elara.entity.work.ContainerInteractUtil;
+import xyz.apollodorus.elara.entity.work.CraftUtil;
+import xyz.apollodorus.elara.entity.work.ItemAppraiser;
+import xyz.apollodorus.elara.entity.work.WorkUtil;
+
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+/**
+ * Full "Play Together" tool surface exposed to Elara's LLM brain.
+ * Every call executes safely on the server thread and returns compact JSON.
+ */
+public final class Tools {
+    private Tools() {}
+
+    public static JsonArray definitions() {
+        JsonArray arr = new JsonArray();
+        arr.add(fn("follow_player", "跟着玩家一起走、过来汇合时使用。", emptyParams()));
+        arr.add(fn("stop_moving", "停在原地等待、取消当前采集任务时使用。", emptyParams()));
+        arr.add(fn("guard_area", "留守在当前位置约15格内看家/守点（优先于跟随；让你跟上时自动解除）。", emptyParams()));
+        arr.add(fn("mine_ore", "去附近挖矿石。", countParam("数量，不填默认16")));
+        arr.add(fn("chop_logs", "去附近砍树收集原木。", countParam("数量，不填默认16")));
+        arr.add(fn("harvest_crops", "收割附近成熟农作物并自动补种。", emptyParams()));
+        arr.add(fn("hunt_food", "锁定附近可食用的被动动物（猪/牛/羊/鸡）协助狩猎获取食材。", emptyParams()));
+        arr.add(fn("obtain_item", "帮玩家弄某样东西：背包有就直接给，没有就去附近采集或推导前置原料合成。",
+            itemCountParams("物品名（中/英），如 铁、煤、钻石、木头、小麦、圆石", "数量，不填自动默认")));
+        arr.add(fn("craft_item", "用背包材料合成工具/方块/装备（自动补木板木棍等中间料）。",
+            itemCountParams("要合成的物品名，如 铁镐、火把、工作台、箱子、鱼竿", "数量，默认1")));
+        arr.add(fn("smelt_item", "使用附近熔炉自动放入原料与燃料进行烧炼，并取出已烧好的成品。", emptyParams()));
+        arr.add(fn("share_supplies", "主动检查背包，把玩家当前需要的实用补给（食物、火把、工具或方块）递给他。",
+            categoryParams("补给类别：food(食物), torch(火把), tool(工具), any(自动选)")));
+        arr.add(fn("give_items_to_player", "把背包里指定的某样物品递给玩家。",
+            itemCountParams("物品名（中/英）", "数量")));
+        arr.add(fn("remember_need", "记住玩家要找的东西，之后逛图遇到就顺手收。",
+            itemCountParams("物品名", "想要的数量")));
+        arr.add(fn("inspect_surroundings", "仔细侦察周围环境：列出附近可见矿石、箱子、熔炉、床、村庄、动物与威胁。", emptyParams()));
+        arr.add(fn("set_home", "把当前位置记为家/基地。", emptyParams()));
+        arr.add(fn("set_combat", "开启或关闭战斗护卫。", enabledParam()));
+        arr.add(fn("set_gather", "开启或关闭空闲顺手采集。", enabledParam()));
+        arr.add(fn("board_boat", "坐上附近最近的船，和玩家一起乘船赶路。", emptyParams()));
+        arr.add(fn("leave_boat", "从船上下来。", emptyParams()));
+        arr.add(fn("go_fishing", "去附近水边钓会儿鱼（没鱼竿够料会自动现做）。", emptyParams()));
+        arr.add(fn("tend_farm", "去打理自家菜地补种种子。", emptyParams()));
+        arr.add(fn("sleep_now", "找附近的一张空床躺下打个盹。", emptyParams()));
+        arr.add(fn("unleash_astral_form", "主动展开星穹圣域、切换至星穹觉醒二形态（危险或玩家想看时用）。", emptyParams()));
+        arr.add(fn("avoid_item", "把某物品加入采集黑名单，以后不再顺手采集。", itemOnlyParams("物品名")));
+        arr.add(fn("allow_item", "把某物品移出采集黑名单。", itemOnlyParams("物品名")));
+
+        JsonObject useItemProps = new JsonObject();
+        useItemProps.add("item", prop("string", "物品名（食物、药水、牛奶桶、水桶）"));
+        arr.add(fn("use_item", "使用背包里的食物/药水/水桶自救或恢复。", object(useItemProps)));
+
+        JsonObject pillarProps = new JsonObject();
+        pillarProps.add("height", prop("integer", "垫高格数（1-5）"));
+        arr.add(fn("build_pillar", "原地垫方块登高或脱困。", object(pillarProps)));
+
+        JsonObject placeProps = new JsonObject();
+        placeProps.add("item", prop("string", "方块或设施名（如 火把、工作台、圆石）"));
+        placeProps.add("x", prop("integer", "可选目标X"));
+        placeProps.add("y", prop("integer", "可选目标Y"));
+        placeProps.add("z", prop("integer", "可选目标Z"));
+        arr.add(fn("place_block", "在身边或指定坐标放置方块、火把或工作台。", object(placeProps)));
+
+        arr.add(fn("emergency_shelter", "危急时就地迅速搭一个3x3临时避难小棚。", emptyParams()));
+
+        JsonObject chestProps = new JsonObject();
+        chestProps.add("action", prop("string", "deposit(存入杂物) 或 withdraw(取出指定物品)"));
+        chestProps.add("item", prop("string", "物品名（withdraw必填）"));
+        chestProps.add("count", prop("integer", "数量"));
+        arr.add(fn("interact_chest", "和身旁的箱子存取物资。", object(chestProps)));
+
+        arr.add(fn("evaluate_inventory", "检查并自动换上背包里最好的护甲/装备，并返回背包摘要。", emptyParams()));
+        return arr;
+    }
+
+    public static String execute(MinecraftServer server, ElaraEntity elara, ServerPlayerEntity owner,
+                                 String name, JsonObject args) {
+        return onServer(server, () -> {
+            if (owner != null && elara.getOwnerUuid() == null) elara.setOwnerUuid(owner.getUuid());
+            switch (name) {
+                case "follow_player":
+                case "come_to_player":
+                    if (owner != null) elara.setOwnerUuid(owner.getUuid());
+                    elara.setFollowing(true);
+                    elara.clearGarrison();
+                    return ok();
+                case "stop_moving":
+                    elara.setFollowing(false);
+                    elara.clearTask();
+                    elara.getNavigation().stop();
+                    return ok();
+                case "guard_area":
+                    elara.setGarrison(elara.getBlockPos());
+                    elara.setFollowing(false);
+                    elara.getNavigation().stop();
+                    return ok();
+                case "mine_ore": {
+                    Task t = Task.mine(count(args, ConfigManager.get().behavior.defaultGatherCount));
+                    elara.enqueueTask(t);
+                    return queued(elara, t);
+                }
+                case "chop_logs": {
+                    Task t = Task.chop(count(args, ConfigManager.get().behavior.defaultGatherCount));
+                    elara.enqueueTask(t);
+                    return queued(elara, t);
+                }
+                case "harvest_crops": {
+                    Task t = Task.harvest();
+                    elara.enqueueTask(t);
+                    return queued(elara, t);
+                }
+                case "hunt_food":
+                    return huntFood(elara);
+                case "obtain_item":
+                    return obtain(elara, args);
+                case "craft_item":
+                    return craft(elara, args);
+                case "smelt_item":
+                case "interact_furnace":
+                    return smeltNearby(elara);
+                case "share_supplies":
+                    return shareSupplies(elara, owner, str(args, "category"));
+                case "remember_need":
+                    return remember(elara, args);
+                case "give_items_to_player":
+                    return give(elara, args);
+                case "inspect_surroundings":
+                    return inspectSurroundings(elara);
+                case "set_home":
+                    elara.setHomePos(elara.getBlockPos());
+                    return ok();
+                case "set_combat":
+                    elara.setCombatEnabled(enabled(args, true));
+                    return "{\"ok\":true,\"combat\":" + elara.isCombatEnabled() + "}";
+                case "set_gather":
+                    elara.setGatherEnabled(enabled(args, true));
+                    return "{\"ok\":true,\"gather\":" + elara.isGatherEnabled() + "}";
+                case "board_boat":
+                    return "{\"ok\":true,\"boarded\":" + BoatUtil.boardNearest(elara, 8.0) + "}";
+                case "leave_boat":
+                    return "{\"ok\":true,\"left\":" + BoatUtil.disembark(elara) + "}";
+                case "go_fishing":
+                    return goFishing(elara);
+                case "tend_farm":
+                    elara.setFreeRoam(1200);
+                    return "{\"ok\":true,\"hasHome\":" + (elara.getHomePos() != null) + ",\"hasSeeds\":" + hasSeeds(elara) + "}";
+                case "sleep_now":
+                    return sleepNow(elara);
+                case "unleash_astral_form":
+                    return "{\"ok\":" + elara.tryDeployDomain() + ",\"formTwo\":" + elara.isFormTwo() + "}";
+                case "avoid_item": {
+                    Item item = WorkUtil.resolveItem(str(args, "item"));
+                    if (item == null) return err("不认识这个物品");
+                    elara.addGatherBlacklist(item);
+                    elara.getNeeds().remove(item);
+                    return "{\"ok\":true,\"avoided\":\"" + WorkUtil.displayName(item) + "\"}";
+                }
+                case "allow_item": {
+                    Item item = WorkUtil.resolveItem(str(args, "item"));
+                    if (item == null) return err("不认识这个物品");
+                    return "{\"ok\":true,\"wasAvoided\":" + elara.removeGatherBlacklist(item) + "}";
+                }
+                case "use_item": {
+                    Item item = WorkUtil.resolveItem(str(args, "item"));
+                    if (item == null) return err("找不到指定物品");
+                    return "{\"ok\":" + ActionExecutor.useItem(elara, item) + "}";
+                }
+                case "build_pillar": {
+                    int h = args != null && args.has("height") ? Math.max(1, Math.min(5, args.get("height").getAsInt())) : 2;
+                    return "{\"ok\":" + ActionExecutor.scaffoldPillar(elara, h) + "}";
+                }
+                case "place_block": {
+                    Item item = WorkUtil.resolveItem(str(args, "item"));
+                    if (item == null) return err("找不到指定物品");
+                    BlockPos p = (args != null && args.has("x") && args.has("y") && args.has("z"))
+                        ? new BlockPos(args.get("x").getAsInt(), args.get("y").getAsInt(), args.get("z").getAsInt())
+                        : elara.getBlockPos().offset(elara.getHorizontalFacing());
+                    return "{\"ok\":" + ActionExecutor.placeBlockAt(elara, p, item) + "}";
+                }
+                case "emergency_shelter":
+                    return "{\"ok\":" + ActionExecutor.buildSimpleShelter(elara) + "}";
+                case "interact_chest":
+                    return interactChest(elara, args);
+                case "evaluate_inventory": {
+                    int up = elara.evaluateAndEquipBest();
+                    return "{\"ok\":true,\"upgraded\":" + up + ",\"summary\":\"" + ItemAppraiser.summarizeInventory(elara).replace('"', ' ') + "\"}";
+                }
+                default:
+                    return "{\"ok\":false,\"error\":\"unknown tool\"}";
+            }
+        });
+    }
+
+    // --- Play-Together Tool Implementations ---
+
+    private static String huntFood(ElaraEntity elara) {
+        List<AnimalEntity> animals = elara.getEntityWorld().getEntitiesByClass(
+            AnimalEntity.class, elara.getBoundingBox().expand(18.0),
+            a -> a.isAlive() && !a.isBaby() && (a instanceof net.minecraft.entity.passive.PigEntity
+                || a instanceof net.minecraft.entity.passive.CowEntity
+                || a instanceof net.minecraft.entity.passive.SheepEntity
+                || a instanceof net.minecraft.entity.passive.ChickenEntity));
+        if (animals.isEmpty()) return "{\"ok\":false,\"reason\":\"附近没有可狩猎的动物\"}";
+        AnimalEntity nearest = animals.get(0);
+        double best = elara.squaredDistanceTo(nearest);
+        for (AnimalEntity a : animals) {
+            double d = elara.squaredDistanceTo(a);
+            if (d < best) { best = d; nearest = a; }
+        }
+        elara.markAssistTarget(nearest);
+        elara.setTarget(nearest);
+        return "{\"ok\":true,\"target\":\"" + nearest.getName().getString() + "\"}";
+    }
+
+    private static String shareSupplies(ElaraEntity elara, ServerPlayerEntity owner, String category) {
+        if (owner == null) return err("找不到玩家");
+        String cat = category == null ? "any" : category.toLowerCase();
+        var inv = elara.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            ItemStack st = inv.getStack(i);
+            if (st.isEmpty()) continue;
+            boolean isFood = st.contains(DataComponentTypes.FOOD)
+                && !st.isOf(Items.ROTTEN_FLESH) && !st.isOf(Items.SPIDER_EYE) && !st.isOf(Items.PUFFERFISH);
+            boolean isTorch = st.isOf(Items.TORCH) || st.isOf(Items.SOUL_TORCH);
+            boolean isTool = ItemAppraiser.isWeaponLike(st, "") || st.isOf(Items.IRON_PICKAXE) || st.isOf(Items.DIAMOND_PICKAXE) || st.isOf(Items.STONE_PICKAXE);
+
+            boolean match = switch (cat) {
+                case "food" -> isFood;
+                case "torch" -> isTorch;
+                case "tool" -> isTool;
+                default -> (owner.getHungerManager().getFoodLevel() <= 14 && isFood) || isTorch || isFood;
+            };
+            if (match) {
+                int giveCnt = isTool ? 1 : Math.min(st.getCount(), isTorch ? 8 : 4);
+                int given = elara.giveToOwner(st.getItem(), giveCnt);
+                if (given > 0) {
+                    return "{\"ok\":true,\"item\":\"" + WorkUtil.displayName(st.getItem()) + "\",\"given\":" + given + "}";
+                }
+            }
+        }
+        return "{\"ok\":false,\"reason\":\"背包里暂时没有合适的补给\"}";
+    }
+
+    private static String smeltNearby(ElaraEntity elara) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+        List<BlockPos> furnaces = ContainerInteractUtil.findNearbyFurnaces(sw, elara.getBlockPos(), 10);
+        if (furnaces.isEmpty()) return err("附近10格内没有熔炉");
+        String res = ContainerInteractUtil.interactWithFurnace(sw, furnaces.get(0), elara);
+        return "{\"ok\":true,\"result\":\"" + res.replace('"', ' ') + "\"}";
+    }
+
+    private static String sleepNow(ElaraEntity elara) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+        BlockPos bed = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, st -> st.isIn(BlockTags.BEDS), null);
+        if (bed == null) return "{\"ok\":false,\"reason\":\"附近16格内没看到床\"}";
+        BlockState st = sw.getBlockState(bed);
+        if (st.contains(BedBlock.PART) && st.contains(BedBlock.FACING) && st.get(BedBlock.PART) == BedPart.FOOT) {
+            bed = bed.offset(st.get(BedBlock.FACING));
+        }
+        elara.clearTask();
+        elara.setFollowing(false);
+        elara.sleep(bed);
+        elara.setActivity("在床上打盹");
+        return "{\"ok\":true,\"sleeping\":true}";
+    }
+
+    public static String inspectSurroundings(ElaraEntity elara) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return "{}";
+        BlockPos pos = elara.getBlockPos();
+        int ores = 0, logs = 0, chests = 0, furnaces = 0, beds = 0, crops = 0;
+        for (BlockPos p : BlockPos.iterate(pos.add(-12, -5, -12), pos.add(12, 6, 12))) {
+            BlockState st = sw.getBlockState(p);
+            if (st.isAir()) continue;
+            if (st.isIn(BlockTags.COAL_ORES) || st.isIn(BlockTags.IRON_ORES) || st.isIn(BlockTags.GOLD_ORES)
+                || st.isIn(BlockTags.DIAMOND_ORES) || st.isIn(BlockTags.REDSTONE_ORES) || st.isIn(BlockTags.LAPIS_ORES)) ores++;
+            else if (st.isIn(BlockTags.LOGS)) logs++;
+            else if (st.isOf(Blocks.CHEST) || st.isOf(Blocks.BARREL)) chests++;
+            else if (st.isOf(Blocks.FURNACE) || st.isOf(Blocks.BLAST_FURNACE) || st.isOf(Blocks.SMOKER)) furnaces++;
+            else if (st.isIn(BlockTags.BEDS)) beds++;
+            else if (st.isIn(BlockTags.CROPS)) crops++;
+        }
+        int hostiles = sw.getOtherEntities(elara, elara.getBoundingBox().expand(16), e -> e instanceof HostileEntity && e.isAlive()).size();
+        int animals = sw.getEntitiesByClass(AnimalEntity.class, elara.getBoundingBox().expand(16), Entity::isAlive).size();
+        int light = sw.getLightLevel(pos);
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("lightLevel", light);
+        o.addProperty("oresNearby", ores);
+        o.addProperty("logsNearby", logs);
+        o.addProperty("cropsNearby", crops);
+        o.addProperty("chestsNearby", chests);
+        o.addProperty("furnacesNearby", furnaces);
+        o.addProperty("bedsNearby", beds);
+        o.addProperty("hostilesNearby", hostiles);
+        o.addProperty("animalsNearby", animals);
+        return o.toString();
+    }
+
+    private static String goFishing(ElaraEntity elara) {
+        elara.setFreeRoam(1200);
+        boolean hasRod = elara.countItem(Items.FISHING_ROD) > 0;
+        boolean crafted = false;
+        if (!hasRod && ConfigManager.get().behavior.autoCraft) {
+            CraftUtil.Result r = CraftUtil.craft(elara, Items.FISHING_ROD, 1);
+            if (r.ok()) { hasRod = true; crafted = true; craftFx(elara); }
+        }
+        return "{\"ok\":true,\"hasRod\":" + hasRod + ",\"craftedRod\":" + crafted + ",\"waterNearby\":" + hasNearbyWater(elara) + "}";
+    }
+
+    private static String interactChest(ElaraEntity elara, JsonObject args) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("操作失败");
+        List<BlockPos> containers = ContainerInteractUtil.findNearbyContainers(sw, elara.getBlockPos(), 8);
+        if (containers.isEmpty()) return err("附近没有箱子");
+        BlockPos cPos = containers.get(0);
+        String action = str(args, "action");
+        if ("withdraw".equalsIgnoreCase(action)) {
+            Item item = WorkUtil.resolveItem(str(args, "item"));
+            if (item == null) return err("找不到指定物品");
+            int cnt = args != null && args.has("count") ? args.get("count").getAsInt() : 1;
+            return "{\"ok\":true,\"taken\":" + ContainerInteractUtil.takeItemFromContainer(sw, cPos, elara, item, cnt) + "}";
+        }
+        Item item = str(args, "item") != null ? WorkUtil.resolveItem(str(args, "item")) : null;
+        int cnt = args != null && args.has("count") ? args.get("count").getAsInt() : 64;
+        return "{\"ok\":true,\"deposited\":" + ContainerInteractUtil.depositItemToContainer(sw, cPos, elara, item, cnt) + "}";
+    }
+
+    private static String obtain(ElaraEntity elara, JsonObject args) {
+        Item item = WorkUtil.resolveItem(str(args, "item"));
+        if (item == null) return err("不认识这个物品");
+        elara.removeGatherBlacklist(item);
+        int fallback = WorkGoal.isGettable(Task.obtain(item, 1)) ? ConfigManager.get().behavior.defaultGatherCount : 1;
+        int want = count(args, fallback);
+        int given = elara.countItem(item) > 0 ? elara.giveToOwner(item, Math.min(elara.countItem(item), want)) : 0;
+        int remaining = want - given;
+        if (remaining <= 0) return "{\"ok\":true,\"gave\":" + given + "}";
+        Task t = Task.obtain(item, remaining);
+        if (!WorkGoal.isGettable(t)) {
+            CraftUtil.Result cr = CraftUtil.craft(elara, item, remaining);
+            if (cr.ok() && cr.crafted() > 0) {
+                int more = elara.giveToOwner(item, cr.crafted());
+                return "{\"ok\":true,\"gave\":" + (given + more) + ",\"crafted\":true}";
+            }
+            List<Item> missing = CraftUtil.getMissingRawMaterials(elara, item);
+            if (missing != null && !missing.isEmpty()) {
+                Task rawTask = Task.obtain(missing.get(0), Math.max(1, remaining));
+                if (WorkGoal.isGettable(rawTask)) {
+                    elara.enqueueTask(rawTask);
+                    elara.enqueueTask(t);
+                    return "{\"ok\":true,\"gave\":" + given + ",\"needRaw\":\"" + WorkUtil.displayName(missing.get(0)) + "\"}";
+                }
+            }
+            return "{\"ok\":true,\"gave\":" + given + ",\"canSource\":false}";
+        }
+        boolean nearby = WorkGoal.hasNearbyTarget(elara, t);
+        elara.enqueueTask(t);
+        return "{\"ok\":true,\"gave\":" + given + ",\"willGather\":" + remaining + ",\"nearby\":" + nearby + "}";
+    }
+
+    private static String craft(ElaraEntity elara, JsonObject args) {
+        Item item = WorkUtil.resolveItem(str(args, "item"));
+        if (item == null) return err("不认识这个物品");
+        if (!ConfigManager.get().behavior.autoCraft) return err("合成未开启");
+        CraftUtil.Result r = CraftUtil.craft(elara, item, count(args, 1));
+        if (r.ok()) { craftFx(elara); MemoryStore.record(elara, "一起做了" + WorkUtil.displayName(item) + "。"); }
+        StringBuilder sb = new StringBuilder("{\"ok\":").append(r.ok())
+            .append(",\"crafted\":").append(r.crafted())
+            .append(",\"item\":\"").append(WorkUtil.displayName(item)).append('"');
+        if (r.missing() != null) sb.append(",\"missing\":\"").append(r.missing().replace('"', ' ')).append('"');
+        return sb.append('}').toString();
+    }
+
+    private static void craftFx(ElaraEntity elara) {
+        elara.swingHand(Hand.MAIN_HAND);
+        if (elara.getEntityWorld() instanceof ServerWorld sw) {
+            sw.spawnParticles(ParticleTypes.END_ROD, elara.getX(), elara.getY() + 1.0, elara.getZ(), 10, 0.35, 0.45, 0.35, 0.03);
+            sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.NEUTRAL, 0.7f, 1.45f);
+        }
+    }
+
+    private static String remember(ElaraEntity elara, JsonObject args) {
+        Item item = WorkUtil.resolveItem(str(args, "item"));
+        if (item == null) return err("不认识这个物品");
+        elara.removeGatherBlacklist(item);
+        elara.addNeed(item, count(args, 1));
+        return ok();
+    }
+
+    private static String give(ElaraEntity elara, JsonObject args) {
+        Item item = WorkUtil.resolveItem(str(args, "item"));
+        if (item == null) return err("不认识这个物品");
+        return "{\"ok\":true,\"gave\":" + elara.giveToOwner(item, count(args, elara.countItem(item))) + "}";
+    }
+
+    private static String queued(ElaraEntity elara, Task t) {
+        return "{\"ok\":true,\"nearby\":" + WorkGoal.hasNearbyTarget(elara, t) + "}";
+    }
+
+    private static final Predicate<BlockState> IS_WATER = st -> st.getFluidState().isIn(FluidTags.WATER);
+    private static boolean hasNearbyWater(ElaraEntity elara) {
+        return WorkUtil.findNearestBlock(elara.getEntityWorld(), elara.getBlockPos(), ConfigManager.get().behavior.idleGatherRadius, IS_WATER, null) != null;
+    }
+    private static boolean hasSeeds(ElaraEntity elara) {
+        return elara.countItem(Items.WHEAT_SEEDS) > 0 || elara.countItem(Items.CARROT) > 0
+            || elara.countItem(Items.POTATO) > 0 || elara.countItem(Items.BEETROOT_SEEDS) > 0;
+    }
+
+    private static String str(JsonObject o, String key) {
+        return o != null && o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsString() : null;
+    }
+    private static int count(JsonObject o, int fallback) {
+        try {
+            if (o != null && o.has("count") && o.get("count").isJsonPrimitive()) {
+                int c = o.get("count").getAsInt();
+                if (c > 0) return Math.min(c, 256);
+            }
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+    private static boolean enabled(JsonObject o, boolean fallback) {
+        try {
+            if (o != null && o.has("enabled") && o.get("enabled").isJsonPrimitive()) return o.get("enabled").getAsBoolean();
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+    private static String ok() { return "{\"ok\":true}"; }
+    private static String err(String m) { return "{\"ok\":false,\"error\":\"" + m + "\"}"; }
+
+    private static JsonObject fn(String name, String desc, JsonObject params) {
+        JsonObject f = new JsonObject();
+        f.addProperty("name", name); f.addProperty("description", desc); f.add("parameters", params);
+        JsonObject t = new JsonObject();
+        t.addProperty("type", "function"); t.add("function", f);
+        return t;
+    }
+    private static JsonObject emptyParams() {
+        JsonObject p = new JsonObject(); p.addProperty("type", "object"); p.add("properties", new JsonObject()); return p;
+    }
+    private static JsonObject countParam(String desc) {
+        JsonObject props = new JsonObject(); props.add("count", prop("integer", desc)); return object(props);
+    }
+    private static JsonObject categoryParams(String desc) {
+        JsonObject props = new JsonObject(); props.add("category", prop("string", desc)); return object(props);
+    }
+    private static JsonObject enabledParam() {
+        JsonObject props = new JsonObject(); props.add("enabled", prop("boolean", "true 开启，false 关闭"));
+        JsonObject p = object(props); JsonArray req = new JsonArray(); req.add("enabled"); p.add("required", req); return p;
+    }
+    private static JsonObject itemCountParams(String itemDesc, String countDesc) {
+        JsonObject props = new JsonObject();
+        props.add("item", prop("string", itemDesc)); props.add("count", prop("integer", countDesc));
+        JsonObject p = object(props); JsonArray req = new JsonArray(); req.add("item"); p.add("required", req); return p;
+    }
+    private static JsonObject itemOnlyParams(String desc) {
+        JsonObject props = new JsonObject(); props.add("item", prop("string", desc));
+        JsonObject p = object(props); JsonArray req = new JsonArray(); req.add("item"); p.add("required", req); return p;
+    }
+    private static JsonObject object(JsonObject props) {
+        JsonObject p = new JsonObject(); p.addProperty("type", "object"); p.add("properties", props); return p;
+    }
+    private static JsonObject prop(String type, String desc) {
+        JsonObject o = new JsonObject(); o.addProperty("type", type); o.addProperty("description", desc); return o;
+    }
+    private static String onServer(MinecraftServer server, Supplier<String> action) {
+        if (server.isOnThread()) return action.get();
+        try { return server.submit(action::get).get(); } catch (Exception e) { return err("执行异常"); }
+    }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "elara",
+  "version": "${version}",
+  "name": "Elara",
+  "description": "独立的 AI Minecraft 伴随少女模组「Elara」：原创双形态星辉战斗与动作、双模型自主陪伴游玩、Breeze TTS 语音、支持自定义皮肤与人设，并预留 Eridanus QQ 机器人联动桥接接口。",
+  "authors": [
+    "avilliai"
+  ],
+  "contact": {
+    "homepage": "https://eridanus.netlify.app"
+  },
+  "license": "MIT",
+  "icon": "assets/elara/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "xyz.apollodorus.elara.ElaraMod"
+    ],
+    "client": [
+      "xyz.apollodorus.elara.client.ElaraClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {},
+  "mixins": [
+    {
+      "config": "elara.client.mixins.json",
+      "environment": "client"
+    }
+  ]
+}

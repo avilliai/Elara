@@ -1,0 +1,15 @@
+# Gradle / Loom
+.gradle/
+build/
+run/
+lib/
+# Bundled toolchain (downloaded locally, not committed)
+.jdks/
+# Generator scratch
+tools/out/
+# IDE
+.idea/
+*.iml
+
+*.class
+.claude/
