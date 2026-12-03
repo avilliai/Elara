@@ -30,25 +30,28 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
         float age = state.renderAge;
 
-        // Form 2: graceful celestial mid-air levitation posture
+        // Form 2: serene, upright mid-air levitation (zero forward hunch while hovering still!)
         if (state.formTwo) {
             float hover = MathHelper.sin(age * 0.10f);
             float sway  = MathHelper.sin(age * 0.06f);
-            this.body.pitch += 0.06f + hover * 0.025f;
-            this.body.roll   = sway * 0.028f;
+            float moveTilt = MathHelper.clamp((state.limbSwingAmplitude - 0.16f) * 0.20f, 0.0f, 0.11f);
+            this.body.pitch = -0.015f + moveTilt + hover * 0.014f;
+            this.body.roll  = sway * 0.022f;
 
-            this.rightLeg.pitch = 0.12f + hover * 0.045f;
-            this.rightLeg.roll  = 0.045f;
-            this.leftLeg.pitch  = 0.34f - hover * 0.055f;
-            this.leftLeg.roll   = -0.055f;
+            // Graceful natural airborne legs: one gently trailing, one lightly poised
+            this.rightLeg.pitch = 0.05f + moveTilt * 0.6f + hover * 0.03f;
+            this.rightLeg.roll  = 0.035f;
+            this.leftLeg.pitch  = 0.19f + moveTilt * 0.6f - hover * 0.035f;
+            this.leftLeg.roll   = -0.04f;
 
-            this.rightArm.pitch = -0.26f + hover * 0.07f;
-            this.rightArm.roll  =  0.22f + sway * 0.045f;
-            this.rightArm.yaw   = -0.08f;
+            // Light, poised outward arms (relaxed & airy, never cramped in front)
+            this.rightArm.pitch = -0.10f + hover * 0.05f;
+            this.rightArm.roll  =  0.22f + sway * 0.04f;
+            this.rightArm.yaw   = -0.06f;
 
-            this.leftArm.pitch  = -0.22f - hover * 0.07f;
-            this.leftArm.roll   = -0.24f - sway * 0.045f;
-            this.leftArm.yaw    =  0.08f;
+            this.leftArm.pitch  = -0.08f - hover * 0.05f;
+            this.leftArm.roll   = -0.22f - sway * 0.04f;
+            this.leftArm.yaw    =  0.06f;
         } else if (state.limbSwingAmplitude < 0.08f) {
             float breath = MathHelper.sin(age * 0.08f);
             this.rightArm.roll += 0.04f + breath * 0.02f;
@@ -72,6 +75,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_F2_4A -> animF2StarfallPillar(t, env);
                     case ElaraEntity.ANIM_F2_SKILL -> animF2AstralJudgment(t, env);
                     case ElaraEntity.ANIM_DODGE_DASH -> animCelestialBlink(t, env);
+                    case ElaraEntity.ANIM_F2_TELEPORT_CAST -> animF2TeleportCast(t, env);
                     default -> {}
                 }
             }
@@ -172,59 +176,82 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.body.yaw += MathHelper.cos(spin) * 28f * DEG * env;
     }
 
+    /** In-place serene Form 2 ascent: unfurls arms outward like weightless wings while rising straight up. */
     private void animAstralAscension(float t, float env) {
-        float open = easeOutCubic(MathHelper.clamp(t * 1.4f, 0f, 1f));
-        blendRightArm(-108f * DEG, -36f * DEG, 60f * open * DEG, env);
-        blendLeftArm(-108f * DEG,   36f * DEG, -60f * open * DEG, env);
-        this.body.pitch -= 10f * DEG * open * env;
-        this.head.pitch -= 16f * DEG * open * env;
+        float open = easeOutCubic(MathHelper.clamp(t * 1.25f, 0f, 1f));
+        blendRightArm(-24f * open * DEG, -18f * open * DEG, 52f * open * DEG, env);
+        blendLeftArm(-24f * open * DEG,   18f * open * DEG, -52f * open * DEG, env);
+        this.body.pitch -= 4f * DEG * open * env;
+        this.head.pitch -= 10f * DEG * open * env;
     }
 
+    /** Dedicated Form 2 Teleport Cast: looks straight at destination and gracefully raises right arm to project the beacon. */
+    private void animF2TeleportCast(float t, float env) {
+        float raise = easeOutCubic(MathHelper.clamp(t * 2.0f, 0f, 1f));
+        float pulse = MathHelper.sin(t * (float) Math.PI * 2.0f) * 3.0f;
+        blendRightArm((-96f + pulse) * raise * DEG, -8f * raise * DEG, 10f * raise * DEG, env);
+        blendLeftArm(14f * raise * DEG, 10f * raise * DEG, -20f * raise * DEG, env);
+        this.body.yaw -= 14f * DEG * raise * env;
+    }
+
+    /** 1A (星芒齐射): Effortless single-hand fan flick (right arm sweeps outward, left arm poised gracefully back). */
     private void animF2DaggerFan(float t, float env) {
-        float s = easeOutCubic(MathHelper.clamp(t * 1.5f, 0f, 1f));
-        blendRightArm(MathHelper.lerp(s, -62f, -110f) * DEG, MathHelper.lerp(s, 42f, -48f) * DEG, 24f * DEG, env);
-        blendLeftArm(-42f * DEG, 18f * DEG, -32f * DEG, env * 0.8f);
-        this.body.yaw += MathHelper.lerp(s, -16f, 18f) * DEG * env;
+        float s = easeOutCubic(MathHelper.clamp(t * 1.45f, 0f, 1f));
+        blendRightArm(MathHelper.lerp(s, -68f, -82f) * DEG, MathHelper.lerp(s, 24f, -48f) * DEG, MathHelper.lerp(s, 6f, 34f) * DEG, env);
+        blendLeftArm(16f * DEG, 12f * DEG, -24f * DEG, env * 0.85f);
+        this.body.yaw += MathHelper.lerp(s, -14f, 18f) * DEG * env;
     }
 
+    /** 2A (星轨交叉): Crisp asymmetric diagonal saber-slash (left arm flares wide for balance, right arm slices high-to-low). */
     private void animF2CrossSlash(float t, float env) {
         float s = easeOutCubic(MathHelper.clamp(t * 1.35f, 0f, 1f));
-        blendRightArm(-92f * DEG, MathHelper.lerp(s, 48f, -52f) * DEG, MathHelper.lerp(s, -14f, 44f) * DEG, env);
-        blendLeftArm(-92f * DEG,  MathHelper.lerp(s, -48f, 52f) * DEG, MathHelper.lerp(s, 14f, -44f) * DEG, env);
-        this.body.pitch += 8f * DEG * MathHelper.sin(t * (float) Math.PI) * env;
+        blendRightArm(MathHelper.lerp(s, -138f, -26f) * DEG, MathHelper.lerp(s, -28f, 36f) * DEG, MathHelper.lerp(s, 30f, -12f) * DEG, env);
+        blendLeftArm(-14f * DEG, -18f * DEG, -54f * DEG, env);
+        this.body.yaw += MathHelper.lerp(s, -22f, 24f) * DEG * env;
+        this.body.roll += MathHelper.sin(t * (float) Math.PI) * 5f * DEG * env;
     }
 
+    /** 3A (星阵聚光): Conductor's asymmetric constellation summon — right hand circles overhead, left hand steadies low-front. */
     private void animF2StarArray(float t, float env) {
-        float lift = easeInOutSine(MathHelper.clamp(t * 1.25f, 0f, 1f));
-        blendRightArm(-148f * DEG * lift - 40f * DEG * (1 - lift), -22f * DEG, 34f * DEG, env);
-        blendLeftArm(-148f * DEG * lift - 40f * DEG * (1 - lift),   22f * DEG, -34f * DEG, env);
+        float lift = easeInOutSine(MathHelper.clamp(t * 1.3f, 0f, 1f));
+        float orbit = t * (float) Math.PI * 2.0f;
+        blendRightArm((-134f + MathHelper.sin(orbit) * 9f) * DEG * lift, (-16f + MathHelper.cos(orbit) * 14f) * DEG, 26f * DEG, env);
+        blendLeftArm(-42f * DEG * lift, 14f * DEG, -18f * DEG, env);
+        this.body.yaw -= 12f * DEG * lift * env;
         this.head.pitch -= 12f * DEG * lift * env;
     }
 
+    /** 4A (天穹星陨): Sky-call point -> commanding vertical downward drop with right hand (zero hand clapping!). */
     private void animF2StarfallPillar(float t, float env) {
-        if (t < 0.45f) {
-            float c = easeOutCubic(t / 0.45f);
-            blendRightArm(-86f * DEG, 36f * DEG * c, -8f * DEG, env);
-            blendLeftArm(-86f * DEG, -36f * DEG * c,  8f * DEG, env);
+        if (t < 0.44f) {
+            float c = easeOutCubic(t / 0.44f);
+            blendRightArm(MathHelper.lerp(c, -60f, -154f) * DEG, -10f * c * DEG, 18f * c * DEG, env);
+            blendLeftArm(20f * c * DEG, 8f * c * DEG, -30f * c * DEG, env);
+            this.body.yaw -= 14f * c * DEG * env;
+            this.head.pitch -= 8f * c * DEG * env;
         } else {
-            float b = easeOutCubic((t - 0.45f) / 0.55f);
-            blendRightArm(MathHelper.lerp(b, -86f, -118f) * DEG, MathHelper.lerp(b, 36f, -54f) * DEG, 56f * b * DEG, env);
-            blendLeftArm(MathHelper.lerp(b, -86f, -118f) * DEG,  MathHelper.lerp(b, -36f, 54f) * DEG, -56f * b * DEG, env);
-            this.body.pitch -= 9f * DEG * b * env;
+            float drop = easeOutCubic((t - 0.44f) / 0.56f);
+            blendRightArm(MathHelper.lerp(drop, -154f, -26f) * DEG, MathHelper.lerp(drop, -10f, 16f) * DEG, MathHelper.lerp(drop, 18f, 8f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(drop, 20f, -34f) * DEG, -12f * drop * DEG, -48f * drop * DEG, env);
+            this.body.yaw += MathHelper.lerp(drop, -14f, 16f) * DEG * env;
+            this.body.pitch += 5f * drop * DEG * env;
         }
     }
 
+    /** Skill E (星河审判): Sweeping asymmetric waltz flourish — contrasting high/low wide arcs conducting the orbital barrage! */
     private void animF2AstralJudgment(float t, float env) {
-        if (t < 0.45f) {
-            float r = easeOutCubic(t / 0.45f);
-            blendRightArm(-150f * DEG * r - 45f * DEG * (1 - r), -30f * DEG * r, 48f * DEG * r, env);
-            blendLeftArm(-150f * DEG * r - 45f * DEG * (1 - r),   30f * DEG * r, -48f * DEG * r, env);
-            this.body.pitch -= 11f * DEG * r * env;
+        if (t < 0.42f) {
+            float r = easeOutCubic(t / 0.42f);
+            blendRightArm(MathHelper.lerp(r, -40f, -134f) * DEG, -24f * r * DEG, 46f * r * DEG, env);
+            blendLeftArm(MathHelper.lerp(r, -10f, -34f) * DEG, 18f * r * DEG, -54f * r * DEG, env);
+            this.body.yaw -= 24f * r * DEG * env;
+            this.body.pitch -= 5f * r * DEG * env;
         } else {
-            float s = easeOutCubic((t - 0.45f) / 0.55f);
-            blendRightArm(MathHelper.lerp(s, -150f, -38f) * DEG, MathHelper.lerp(s, -30f, 34f) * DEG, MathHelper.lerp(s, 48f, -10f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s, -150f, -38f) * DEG,  MathHelper.lerp(s, 30f, -34f) * DEG, MathHelper.lerp(s, -48f, 10f) * DEG, env);
-            this.body.pitch += MathHelper.lerp(s, -11f, 18f) * DEG * env;
+            float s = easeOutCubic((t - 0.42f) / 0.58f);
+            blendRightArm(MathHelper.lerp(s, -134f, -52f) * DEG, MathHelper.lerp(s, -24f, -46f) * DEG, MathHelper.lerp(s, 46f, 62f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s, -34f, -118f) * DEG, MathHelper.lerp(s, 18f, 34f) * DEG, MathHelper.lerp(s, -54f, -48f) * DEG, env);
+            this.body.yaw += MathHelper.lerp(s, -24f, 26f) * DEG * env;
+            this.body.pitch += MathHelper.lerp(s, -5f, 4f) * DEG * env;
         }
     }
 

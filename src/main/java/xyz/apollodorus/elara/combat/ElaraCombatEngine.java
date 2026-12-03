@@ -40,69 +40,104 @@ public final class ElaraCombatEngine {
     private static final Map<UUID, Long> LAST_DODGE = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> LAST_SKILL = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> LAST_DASH  = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> ASCENSION_GRACE_UNTIL = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> TELEPORT_WINDUP_UNTIL = new ConcurrentHashMap<>();
 
-    /** Celestial Blink Dodge: leaves a sparkling ice-blue & gold star afterimage and fires a riposte beam. */
+    /** Prevents instant teleporting right as Elara ascends in-place into Form 2. */
+    public static void markFormTwoAscensionGrace(ElaraEntity elara, long now, long durationTicks) {
+        if (elara != null) ASCENSION_GRACE_UNTIL.put(elara.getUuid(), now + Math.max(10L, durationTicks));
+    }
+
+    public static boolean isTeleportWindingUp(ElaraEntity elara, long now) {
+        return elara != null && now < TELEPORT_WINDUP_UNTIL.getOrDefault(elara.getUuid(), 0L);
+    }
+
+    /**
+     * Probabilistic Blink Dodge + Starlight Riposte:
+     * <ul>
+     *   <li><b>Form 2</b>: 40% dodge chance (1.5s cooldown) -> safe blink teleport with starlight afterimage + beacon bloom + counter-beam dealing real weapon-scaled damage!</li>
+     *   <li><b>Form 1</b>: 18% agile sidestep dodge (4.5s cooldown) + riposte beam.</li>
+     * </ul>
+     */
     public static boolean tryCelestialDodge(ElaraEntity elara, LivingEntity attacker) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return false;
         long now = sw.getTime();
-        long cd = elara.isFormTwo() ? 55L : 100L;
+        boolean formTwo = elara.isFormTwo();
+        long cd = formTwo ? 30L : 90L;
         if (now - LAST_DODGE.getOrDefault(elara.getUuid(), 0L) < cd) return false;
 
-        float chance = elara.isFormTwo() ? 0.65f : 0.32f;
+        float chance = formTwo ? 0.40f : 0.18f;
         if (elara.getRandom().nextFloat() > chance) return false;
+
+        Vec3d origin = elara.getEntityPos();
+        Vec3d away = attacker != null
+            ? origin.subtract(attacker.getEntityPos()).multiply(1.0, 0.0, 1.0)
+            : elara.getRotationVector().negate().multiply(1.0, 0.0, 1.0);
+        if (away.lengthSquared() < 1e-3) away = new Vec3d(1, 0, 0);
+        away = away.normalize();
+
+        double dist = formTwo ? 4.4 : 3.2;
+        Vec3d dest = findSafeDodgeDest(sw, elara, origin, away, dist, formTwo ? 0.35 : 0.15);
+        if (dest == null) return false;
 
         LAST_DODGE.put(elara.getUuid(), now);
         elara.playAnim(ElaraEntity.ANIM_DODGE_DASH, 10);
 
-        Vec3d origin = elara.getEntityPos();
-        Vec3d away = attacker != null
-            ? origin.subtract(attacker.getEntityPos()).normalize()
-            : elara.getRotationVector().negate().normalize();
-        if (away.lengthSquared() < 1e-3) away = new Vec3d(1, 0, 0);
-
-        spawnStarAfterimage(sw, origin, elara.isFormTwo());
-
-        double dist = elara.isFormTwo() ? 4.2 : 3.4;
-        Vec3d dest = origin.add(away.x * dist, 0.25, away.z * dist);
+        spawnStarAfterimage(sw, origin, formTwo);
+        elara.getNavigation().stop();
         elara.requestTeleport(dest.x, dest.y, dest.z);
+        StarlightAbilities.drawStarBeam(sw, origin.add(0, 1.0, 0), dest.add(0, 1.0, 0),
+            formTwo ? AstralAbilities.CYAN_GLOW : StarlightAbilities.ICE_BLUE);
+        spawnBeaconTelegraph(sw, dest, 1.0);
 
         sw.playSound(null, dest.x, dest.y, dest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.75f);
         elara.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 40, 1, false, false));
-        elara.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 20, 4, false, false));
+        elara.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 15, 4, false, false));
 
-        AbilityManager.delay(sw, now + 5L, () -> {
+        if (attacker != null && attacker.isAlive()) {
+            facePoint(elara, attacker.getEntityPos());
+        }
+
+        AbilityManager.delay(sw, now + 4L, () -> {
             if (!elara.isAlive()) return;
             LivingEntity tgt = (attacker != null && attacker.isAlive()) ? attacker : elara.getTarget();
             if (tgt != null && tgt.isAlive()) {
+                facePoint(elara, tgt.getEntityPos());
                 executeStarRiposte(sw, elara, tgt);
             }
         });
         return true;
     }
 
-    /** Form 2 Aerial Star-Step: gracefully glides to an optimal elevated firing vantage. */
+    /**
+     * Form 2 Aerial Star-Step with dedicated Cast Animation + Waystone Beacon Telegraph:
+     * <ol>
+     *   <li>Turns to look at the chosen destination and raises her arm ({@link ElaraEntity#ANIM_F2_TELEPORT_CAST});</li>
+     *   <li>Projects our Waystone-style glowing ice-blue &amp; gold beacon ring + rising END_ROD light pillar at {@code dest};</li>
+     *   <li>Short distance-scaled windup (5–13 ticks, ~0.25–0.65s) so farther teleports feel deliberate without losing combat snappiness;</li>
+     *   <li>Blinks cleanly to {@code dest} with afterimage &amp; star trail.</li>
+     * </ol>
+     */
     public static boolean tryFormTwoStarStep(ElaraEntity elara, LivingEntity target) {
         if (!elara.isFormTwo() || !(elara.getEntityWorld() instanceof ServerWorld sw) || target == null || !target.isAlive()) {
             return false;
         }
         long now = sw.getTime();
-        if (now - LAST_DASH.getOrDefault(elara.getUuid(), 0L) < 70L) return false;
+        if (now < ASCENSION_GRACE_UNTIL.getOrDefault(elara.getUuid(), 0L)) return false;
+        if (now < TELEPORT_WINDUP_UNTIL.getOrDefault(elara.getUuid(), 0L)) return false;
+        if (now - LAST_DASH.getOrDefault(elara.getUuid(), 0L) < 75L) return false;
 
-        double dist = elara.distanceTo(target);
+        double distToTarget = elara.distanceTo(target);
         boolean canSee = elara.canSee(target);
-        if (dist <= 7.5 && canSee) return false;
-        if (dist > 30.0) return false;
-
-        LAST_DASH.put(elara.getUuid(), now);
-        elara.playAnim(ElaraEntity.ANIM_DODGE_DASH, 10);
+        if (distToTarget <= 7.5 && canSee) return false;
+        if (distToTarget > 32.0) return false;
 
         Vec3d from = elara.getEntityPos();
         Vec3d to = target.getEntityPos();
         Vec3d dir = to.subtract(from).normalize();
-        spawnStarAfterimage(sw, from, true);
 
-        Vec3d dest = to.subtract(dir.multiply(4.2)).add(0, 2.5, 0);
-        // Clamp aerial dash destination downward if cave ceiling blocks headroom!
+        Vec3d dest = to.subtract(dir.multiply(4.8)).add(0, 2.3, 0);
+        // Clamp aerial destination downward if cave ceiling blocks headroom!
         for (int step = 0; step < 6; step++) {
             if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(dest))) break;
             dest = dest.subtract(0, 0.5, 0);
@@ -110,11 +145,99 @@ public final class ElaraCombatEngine {
         if (!sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(dest))) {
             return false;
         }
-        elara.requestTeleport(dest.x, dest.y, dest.z);
 
-        StarlightAbilities.drawStarBeam(sw, from.add(0, 1.0, 0), dest.add(0, 1.0, 0), AstralAbilities.STAR_GOLD);
-        sw.playSound(null, dest.x, dest.y, dest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.9f, 1.6f);
+        double blinkDist = from.distanceTo(dest);
+        if (blinkDist < 3.5) return false;
+
+        // Distance-scaled brief windup: 5 ticks (~0.25s) up close -> up to 13 ticks (~0.65s) at ~26+ blocks
+        int windupTicks = (int) Math.max(5, Math.min(13, Math.round(4.0 + blinkDist * 0.34)));
+
+        LAST_DASH.put(elara.getUuid(), now + windupTicks);
+        TELEPORT_WINDUP_UNTIL.put(elara.getUuid(), now + windupTicks);
+
+        final Vec3d finalDest = dest;
+        elara.getNavigation().stop();
+        elara.setVelocity(0.0, 0.0, 0.0);
+        facePoint(elara, finalDest);
+        elara.playAnim(ElaraEntity.ANIM_F2_TELEPORT_CAST, windupTicks + 5);
+        sw.playSound(null, finalDest.x, finalDest.y, finalDest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.95f, 1.5f);
+
+        // Telegraph phase: Waystone-style beacon ring + rising starlight pillar at target spot!
+        final long t0 = now;
+        AbilityManager.schedule(sw, t0 + windupTicks - 1L, () -> {
+            if (!elara.isAlive() || !elara.isFormTwo()) return;
+            double progress = Math.min(1.0, (sw.getTime() - t0) / (double) Math.max(1, windupTicks));
+            facePoint(elara, finalDest);
+            spawnBeaconTelegraph(sw, finalDest, progress);
+            // Subtle guiding star motes from Elara's raised hand toward the beacon!
+            if ((sw.getTime() - t0) % 2 == 0) {
+                Vec3d handPt = elara.getEyePos().add(elara.getRotationVector().multiply(0.75));
+                Vec3d mid = handPt.lerp(finalDest.add(0, 0.7, 0), 0.25 + progress * 0.55);
+                sw.spawnParticles(ParticleTypes.END_ROD, mid.x, mid.y, mid.z, 1, 0.04, 0.04, 0.04, 0.01);
+            }
+        });
+
+        // Execute the blink at end of windup!
+        AbilityManager.delay(sw, t0 + windupTicks, () -> {
+            TELEPORT_WINDUP_UNTIL.remove(elara.getUuid());
+            if (!elara.isAlive() || !elara.isFormTwo()) return;
+            if (!sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(finalDest))) return;
+
+            Vec3d depart = elara.getEntityPos();
+            spawnStarAfterimage(sw, depart, true);
+            elara.requestTeleport(finalDest.x, finalDest.y, finalDest.z);
+            elara.setVelocity(0.0, 0.0, 0.0);
+            StarlightAbilities.drawStarBeam(sw, depart.add(0, 1.0, 0), finalDest.add(0, 1.0, 0), AstralAbilities.STAR_GOLD);
+            sw.spawnParticles(new DustParticleEffect(0x88D0FF, 1.3f), finalDest.x, finalDest.y + 0.8, finalDest.z, 16, 0.35, 0.45, 0.35, 0.03);
+            sw.spawnParticles(ParticleTypes.END_ROD, finalDest.x, finalDest.y + 0.9, finalDest.z, 10, 0.3, 0.4, 0.3, 0.05);
+            sw.playSound(null, finalDest.x, finalDest.y, finalDest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.95f, 1.6f);
+            if (target.isAlive()) facePoint(elara, target.getEntityPos());
+        });
         return true;
+    }
+
+    /** Waystone-style glowing ice-blue &amp; star-gold beacon ring + rising END_ROD pillar at teleport destination. */
+    private static void spawnBeaconTelegraph(ServerWorld sw, Vec3d dest, double progress) {
+        double radius = Math.max(0.45, 1.25 - progress * 0.65);
+        double spin = progress * Math.PI * 2.4;
+        DustParticleEffect beaconBlue = new DustParticleEffect(0x88D0FF, 1.2f);
+        DustParticleEffect beaconGold = new DustParticleEffect(AstralAbilities.STAR_GOLD, 1.05f);
+        for (int i = 0; i < 10; i++) {
+            double a = spin + i * (Math.PI * 2 / 10);
+            double px = dest.x + Math.cos(a) * radius;
+            double pz = dest.z + Math.sin(a) * radius;
+            sw.spawnParticles((i & 1) == 0 ? beaconBlue : beaconGold, px, dest.y + 0.15, pz, 1, 0, 0, 0, 0);
+        }
+        // Rising Waystone light motes
+        sw.spawnParticles(ParticleTypes.END_ROD, dest.x, dest.y + 0.35 + progress * 1.1, dest.z, 2, 0.18, 0.25, 0.18, 0.03);
+    }
+
+    private static Vec3d findSafeDodgeDest(ServerWorld sw, ElaraEntity elara, Vec3d origin, Vec3d away, double dist, double lift) {
+        double[] angleOffsets = {0.0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI * 0.75, -Math.PI * 0.75};
+        double[] scales = {1.0, 0.65};
+        for (double scale : scales) {
+            for (double ang : angleOffsets) {
+                double cos = Math.cos(ang), sin = Math.sin(ang);
+                double rx = away.x * cos - away.z * sin;
+                double rz = away.x * sin + away.z * cos;
+                Vec3d candidate = origin.add(rx * dist * scale, lift, rz * dist * scale);
+                if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(candidate))) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void facePoint(ElaraEntity elara, Vec3d target) {
+        double dx = target.x - elara.getX();
+        double dz = target.z - elara.getZ();
+        if (dx * dx + dz * dz < 1e-4) return;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        elara.setYaw(yaw);
+        elara.setBodyYaw(yaw);
+        elara.setHeadYaw(yaw);
+        elara.getLookControl().lookAt(target.x, target.y + 0.8, target.z, 60f, 60f);
     }
 
     /** Dual-form Skill E dispatcher (10s per-entity cooldown). */

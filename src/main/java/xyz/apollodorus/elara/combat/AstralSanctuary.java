@@ -69,12 +69,16 @@ public final class AstralSanctuary {
     private void deploy(ElaraConfig.Behavior b) {
         elara.setFormTwo(true);
         elara.setNoGravity(true);
-        elara.playAnim(ElaraEntity.ANIM_ULT_AWAKEN, 24);
+        elara.getNavigation().stop();
+        elara.setVelocity(0.0, 0.13, 0.0);
+        elara.velocityDirty = true;
+        elara.playAnim(ElaraEntity.ANIM_ULT_AWAKEN, 26);
+        ElaraCombatEngine.markFormTwoAscensionGrace(elara, startTick, 30L);
         addDamageBonus(elara, b.domainDamageBonus);
 
         world.playSound(null, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
         world.playSound(null, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.1f, 1.2f);
-        // Opening Starlight Crown Burst
+        // Opening Starlight Crown Burst + smooth in-place ascending star ring!
         for (int i = 0; i < 36; i++) {
             double a = i * (Math.PI * 2 / 36);
             double px = centerVec.x + Math.cos(a) * (radius * 0.55);
@@ -82,6 +86,21 @@ public final class AstralSanctuary {
             world.spawnParticles(new DustParticleEffect(i % 2 == 0 ? GOLD : ICE_BLUE, 1.5f), px, centerVec.y + 0.5, pz, 1, 0, 0.15, 0, 0.02);
         }
         world.spawnParticles(ParticleTypes.FIREWORK, centerVec.x, centerVec.y + 1.5, centerVec.z, 24, 1.5, 1.0, 1.5, 0.1);
+
+        AbilityManager.schedule(world, startTick + 18L, () -> {
+            if (!elara.isAlive() || !elara.isFormTwo()) return;
+            long age = world.getTime() - startTick;
+            double spin = age * 0.35;
+            double r = 0.85 + Math.sin(age * 0.18) * 0.2;
+            for (int k = 0; k < 8; k++) {
+                double a = spin + k * (Math.PI * 2 / 8);
+                world.spawnParticles(new DustParticleEffect((k & 1) == 0 ? GOLD : ICE_BLUE, 1.15f),
+                    elara.getX() + Math.cos(a) * r, elara.getY() + 0.15, elara.getZ() + Math.sin(a) * r, 1, 0, 0.04, 0, 0.01);
+            }
+            if (age % 2 == 0) {
+                world.spawnParticles(ParticleTypes.END_ROD, elara.getX(), elara.getY() + 0.2, elara.getZ(), 2, 0.35, 0.1, 0.35, 0.04);
+            }
+        });
     }
 
     public boolean tick() {

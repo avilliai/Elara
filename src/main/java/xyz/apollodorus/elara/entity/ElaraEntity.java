@@ -109,6 +109,7 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_F2_4A      = 10;
     public static final int ANIM_F2_SKILL   = 11;
     public static final int ANIM_DODGE_DASH = 12;
+    public static final int ANIM_F2_TELEPORT_CAST = 13;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;

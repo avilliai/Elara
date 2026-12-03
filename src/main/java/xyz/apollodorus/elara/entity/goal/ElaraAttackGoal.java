@@ -98,6 +98,11 @@ public class ElaraAttackGoal extends Goal {
     @Override
     public void tick() {
         if (target == null || !(elara.getEntityWorld() instanceof ServerWorld sw)) return;
+        // Hold posture and gaze toward the beacon spot while winding up a Form 2 Star-Step teleport!
+        if (ElaraCombatEngine.isTeleportWindingUp(elara, sw.getTime())) {
+            elara.getNavigation().stop();
+            return;
+        }
         elara.getLookControl().lookAt(target, 30f, 30f);
 
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
