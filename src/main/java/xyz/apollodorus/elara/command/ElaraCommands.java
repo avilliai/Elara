@@ -116,6 +116,13 @@ public final class ElaraCommands {
                 .then(CommandManager.literal("allow")
                     .then(CommandManager.argument("item", StringArgumentType.greedyString())
                         .executes(ctx -> blacklistCmd(ctx, false))))
+                .then(CommandManager.literal("rag")
+                    .executes(ElaraCommands::ragStatus)
+                    .then(CommandManager.literal("status").executes(ElaraCommands::ragStatus))
+                    .then(CommandManager.literal("extract").executes(ElaraCommands::ragExtract))
+                    .then(CommandManager.literal("search")
+                        .then(CommandManager.argument("query", StringArgumentType.greedyString())
+                            .executes(ElaraCommands::ragSearch))))
                 .then(CommandManager.literal("say")
                     .then(CommandManager.argument("text", StringArgumentType.greedyString())
                         .executes(ElaraCommands::say))));
@@ -299,11 +306,53 @@ public final class ElaraCommands {
     private static int status(CommandContext<ServerCommandSource> ctx) {
         ElaraEntity comp = require(ctx);
         if (comp == null) return 0;
-        String msg = String.format("%s | HP %.0f/%.0f | 状态:%s | 充能:%d | 连段:%d/3 | 好感:%d(%s) | 正在:%s",
-            ConfigManager.get().persona.displayName, comp.getHealth(), comp.getMaxHealth(),
-            comp.isFormTwo() ? "认真模式" : "日常", comp.getEnergy(), comp.getStarSigils(),
-            comp.getAffection(), comp.affectionTier(), comp.getActivity());
+        var cfg = ConfigManager.get();
+        String msg = String.format("%s | HP %.0f/%.0f | 状态:%s | 终结:%d/%d | 技能:%d/%d | 印记:%d/3 | 好感:%d(%s) | 语音%.0f%%/音效%.0f%% | 正在:%s",
+            cfg.persona.displayName, comp.getHealth(), comp.getMaxHealth(),
+            comp.isFormTwo() ? "认真模式" : "日常",
+            comp.getEnergy(), cfg.behavior.domainEnergyCost,
+            comp.getSkillEnergy(), cfg.behavior.skillEnergyCost,
+            comp.getStarSigils(), comp.getAffection(), comp.affectionTier(),
+            cfg.tts.volume * 100.0, cfg.behavior.sfxVolume * 100.0,
+            comp.getActivity());
         ctx.getSource().sendFeedback(() -> Text.literal(msg), false);
+        return 1;
+    }
+
+    private static int ragStatus(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity p = ctx.getSource().getPlayer();
+        if (p == null) return 0;
+        String summary = xyz.apollodorus.elara.ai.RagMemoryEngine.statusSummary(p.getUuid());
+        ctx.getSource().sendFeedback(() -> Text.literal("[RAG 记忆] " + summary), false);
+        return 1;
+    }
+
+    private static int ragExtract(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity p = ctx.getSource().getPlayer();
+        if (p == null) return 0;
+        int n = xyz.apollodorus.elara.ai.RagMemoryEngine.forceExtractNow(p.getUuid());
+        ctx.getSource().sendFeedback(() -> Text.literal(n > 0
+            ? "[RAG 记忆] 已触发决策模型提炼 " + n + " 轮对话记忆~"
+            : "[RAG 记忆] 当前没有待提炼的新对话缓冲。"), false);
+        return 1;
+    }
+
+    private static int ragSearch(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity p = ctx.getSource().getPlayer();
+        if (p == null) return 0;
+        String query = StringArgumentType.getString(ctx, "query");
+        var hits = xyz.apollodorus.elara.ai.RagMemoryEngine.search(p.getUuid(), query, 5, 0.15);
+        if (hits.isEmpty()) {
+            ctx.getSource().sendFeedback(() -> Text.literal("[RAG 检索] 没有找到与「" + query + "」相关的长期记忆。"), false);
+            return 1;
+        }
+        StringBuilder sb = new StringBuilder("[RAG 检索] 「").append(query).append("」命中 ").append(hits.size()).append(" 条：");
+        for (var sf : hits) {
+            sb.append("\n- (").append(String.format("%.2f", sf.score())).append(") [")
+              .append(sf.fact().category).append("] ").append(sf.fact().content);
+        }
+        String out = sb.toString();
+        ctx.getSource().sendFeedback(() -> Text.literal(out), false);
         return 1;
     }
 

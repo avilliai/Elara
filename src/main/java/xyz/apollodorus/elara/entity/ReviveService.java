@@ -16,6 +16,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import xyz.apollodorus.elara.ElaraMod;
 import xyz.apollodorus.elara.combat.AbilityManager;
+import xyz.apollodorus.elara.combat.ElaraCombatEngine;
 import xyz.apollodorus.elara.item.ModItems;
 
 import java.util.HashMap;
@@ -94,7 +95,7 @@ public final class ReviveService {
         sw.spawnParticles(new DustParticleEffect(0x82D4FF, 1.3f), x, y, z, 22, 0.45, 0.7, 0.45, 0.08);
         sw.spawnParticles(new DustParticleEffect(0xFFE082, 1.1f), x, y, z, 14, 0.4, 0.6, 0.4, 0.06);
         sw.spawnParticles(ParticleTypes.END_ROD, x, y, z, 12, 0.35, 0.6, 0.35, 0.05);
-        sw.playSound(null, x, y, z,
+        ElaraCombatEngine.playSfx(sw, x, y, z,
             fold ? SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME : SoundEvents.BLOCK_BEACON_ACTIVATE,
             SoundCategory.PLAYERS, 0.75f, fold ? 1.45f : 1.25f);
     }
@@ -105,7 +106,6 @@ public final class ReviveService {
             AbilityManager.endDomainFor(elara);
             elara.setFormTwo(false);
             elara.setNoGravity(false);
-            elara.setEnergy(0);
         }
         return elara;
     }
@@ -118,6 +118,9 @@ public final class ReviveService {
         }
         snap.inventory = elara.exportInventory();
         snap.affection = elara.getAffection();
+        snap.energy = elara.getEnergy();
+        snap.skillEnergy = elara.getSkillEnergy();
+        snap.starSigils = elara.getStarSigils();
         snap.health = elara.getHealth();
         snap.x = elara.getX(); snap.y = elara.getY(); snap.z = elara.getZ();
         BlockPos home = elara.getHomePos();
@@ -130,7 +133,9 @@ public final class ReviveService {
         elara.setFollowing(true);
         elara.setFormTwo(false);
         elara.setNoGravity(false);
-        elara.setEnergy(0);
+        elara.setEnergy(snap.energy);
+        elara.setSkillEnergy(snap.skillEnergy);
+        elara.setStarSigils(snap.starSigils);
         elara.importInventory(snap.inventory);
         elara.setAffection(snap.affection);
         if (snap.hasHome) elara.setHomePos(new BlockPos(snap.homeX, snap.homeY, snap.homeZ));

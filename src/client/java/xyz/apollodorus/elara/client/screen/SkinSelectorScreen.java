@@ -242,14 +242,7 @@ public class SkinSelectorScreen extends Screen {
         ConfigManager.save(cfg);
         ElaraClient.reloadSkins();
 
-        ElaraPlatform.sendToServer(new ConfigUpdatePayload(
-            cfg.persona.displayName, cfg.persona.skinTexture, cfg.persona.skinTextureForm2,
-            cfg.llm.baseURL, cfg.llm.apiKey, cfg.llm.model, cfg.llm.fastModel,
-            cfg.tts.url, cfg.tts.speaker, cfg.tts.instruction,
-            cfg.tts.enabled, cfg.llm.fastDecisionEnabled,
-            cfg.behavior.autoGatherWood, cfg.behavior.autoPickup, cfg.behavior.autoGatherCrops,
-            cfg.behavior.autoStorage, cfg.behavior.autoLight, cfg.behavior.autoFish, cfg.behavior.autoFarm
-        ));
+        ElaraPlatform.sendToServer(ConfigUpdatePayload.fromConfig(cfg));
         if (this.client != null) this.client.setScreen(parent);
     }
 

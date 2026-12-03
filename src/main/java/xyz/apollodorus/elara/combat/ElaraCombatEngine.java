@@ -15,6 +15,7 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.Vec3d;
 import xyz.apollodorus.elara.config.ConfigManager;
@@ -52,22 +53,35 @@ public final class ElaraCombatEngine {
         return elara != null && now < TELEPORT_WINDUP_UNTIL.getOrDefault(elara.getUuid(), 0L);
     }
 
+    /** Plays an Elara ability/combat/interaction sound scaled by independent {@code behavior.sfxVolume} (0..2). */
+    public static void playSfx(ServerWorld sw, double x, double y, double z,
+                               SoundEvent sound, SoundCategory category, float baseVolume, float pitch) {
+        if (sw == null || sound == null) return;
+        double scale = ConfigManager.get().behavior.sfxVolume;
+        if (scale <= 0.001) return;
+        float vol = (float) Math.max(0.0, Math.min(4.0, baseVolume * scale));
+        if (vol > 0.001f) {
+            sw.playSound(null, x, y, z, sound, category, vol, pitch);
+        }
+    }
+
     /**
      * Probabilistic Blink Dodge + Starlight Riposte:
      * <ul>
      *   <li><b>Form 2</b>: 40% dodge chance (1.5s cooldown) -> safe blink teleport with starlight afterimage + beacon bloom + counter-beam dealing real weapon-scaled damage!</li>
-     *   <li><b>Form 1</b>: 18% agile sidestep dodge (4.5s cooldown) + riposte beam.</li>
+     *   <li><b>Form 1</b>: 20% agile sidestep dodge (4.0s cooldown) + riposte beam.</li>
      * </ul>
      */
     public static boolean tryCelestialDodge(ElaraEntity elara, LivingEntity attacker) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return false;
         long now = sw.getTime();
+        var b = ConfigManager.get().behavior;
         boolean formTwo = elara.isFormTwo();
-        long cd = formTwo ? 30L : 90L;
+        long cd = formTwo ? 30L : 80L;
         if (now - LAST_DODGE.getOrDefault(elara.getUuid(), 0L) < cd) return false;
 
-        float chance = formTwo ? 0.40f : 0.18f;
-        if (elara.getRandom().nextFloat() > chance) return false;
+        float chance = (float) (formTwo ? b.form2DodgeChance : b.form1DodgeChance);
+        if (elara.getRandom().nextFloat() >= chance) return false;
 
         Vec3d origin = elara.getEntityPos();
         Vec3d away = attacker != null
@@ -81,6 +95,7 @@ public final class ElaraCombatEngine {
         if (dest == null) return false;
 
         LAST_DODGE.put(elara.getUuid(), now);
+        elara.gainSkillEnergy(b.skillEnergyPerDodge);
         elara.playAnim(ElaraEntity.ANIM_DODGE_DASH, 10);
 
         spawnStarAfterimage(sw, origin, formTwo);
@@ -90,7 +105,7 @@ public final class ElaraCombatEngine {
             formTwo ? AstralAbilities.CYAN_GLOW : StarlightAbilities.ICE_BLUE);
         spawnBeaconTelegraph(sw, dest, 1.0);
 
-        sw.playSound(null, dest.x, dest.y, dest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.75f);
+        playSfx(sw, dest.x, dest.y, dest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.75f);
         elara.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 40, 1, false, false));
         elara.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 15, 4, false, false));
 
@@ -160,7 +175,7 @@ public final class ElaraCombatEngine {
         elara.setVelocity(0.0, 0.0, 0.0);
         facePoint(elara, finalDest);
         elara.playAnim(ElaraEntity.ANIM_F2_TELEPORT_CAST, windupTicks + 5);
-        sw.playSound(null, finalDest.x, finalDest.y, finalDest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.95f, 1.5f);
+        playSfx(sw, finalDest.x, finalDest.y, finalDest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.95f, 1.5f);
 
         // Telegraph phase: Waystone-style beacon ring + rising starlight pillar at target spot!
         final long t0 = now;
@@ -190,7 +205,7 @@ public final class ElaraCombatEngine {
             StarlightAbilities.drawStarBeam(sw, depart.add(0, 1.0, 0), finalDest.add(0, 1.0, 0), AstralAbilities.STAR_GOLD);
             sw.spawnParticles(new DustParticleEffect(0x88D0FF, 1.3f), finalDest.x, finalDest.y + 0.8, finalDest.z, 16, 0.35, 0.45, 0.35, 0.03);
             sw.spawnParticles(ParticleTypes.END_ROD, finalDest.x, finalDest.y + 0.9, finalDest.z, 10, 0.3, 0.4, 0.3, 0.05);
-            sw.playSound(null, finalDest.x, finalDest.y, finalDest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.95f, 1.6f);
+            playSfx(sw, finalDest.x, finalDest.y, finalDest.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.95f, 1.6f);
             if (target.isAlive()) facePoint(elara, target.getEntityPos());
         });
         return true;
@@ -240,10 +255,15 @@ public final class ElaraCombatEngine {
         elara.getLookControl().lookAt(target.x, target.y + 0.8, target.z, 60f, 60f);
     }
 
-    /** Dual-form Skill E dispatcher (10s per-entity cooldown). */
+    /**
+     * Autonomous Dual-Form Skill Dispatcher (Form 1: 星纱庇护 / Form 2: 星河审判):
+     * Powered by Elara's dedicated {@code skillEnergy} bar (persisted across death &amp; pocket-watch capture)
+     * so she casts automatically once full without conflicting with Minecraft's vanilla {@code E} inventory key!
+     */
     public static boolean tryCastSkill(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         long now = sw.getTime();
-        if (now - LAST_SKILL.getOrDefault(elara.getUuid(), 0L) < 200L) return false;
+        if (now - LAST_SKILL.getOrDefault(elara.getUuid(), 0L) < 40L) return false;
+        if (!elara.consumeSkillEnergy()) return false;
         LAST_SKILL.put(elara.getUuid(), now);
         if (elara.isFormTwo()) {
             AstralAbilities.castAstralJudgment(sw, elara, target);
@@ -258,7 +278,7 @@ public final class ElaraCombatEngine {
         Vec3d to = target.getEyePos();
         StarlightAbilities.drawStarBeam(sw, from, to, elara.isFormTwo() ? AstralAbilities.STAR_GOLD : StarlightAbilities.ICE_BLUE);
         sw.spawnParticles(ParticleTypes.FIREWORK, to.x, to.y, to.z, 12, 0.25, 0.25, 0.25, 0.08);
-        sw.playSound(null, to.x, to.y, to.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 1.0f, 1.5f);
+        playSfx(sw, to.x, to.y, to.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 1.0f, 1.5f);
 
         dealAbilityDamage(sw, elara, target, 2.0f, null);
         Vec3d kb = to.subtract(from).normalize().multiply(0.95).add(0, 0.22, 0);

@@ -16,6 +16,7 @@ public class ElaraConfig {
 
     public Persona persona = new Persona();
     public Llm llm = new Llm();
+    public Rag rag = new Rag();
     public Tts tts = new Tts();
     public Bridge bridge = new Bridge();
     public Behavior behavior = new Behavior();
@@ -61,6 +62,13 @@ public class ElaraConfig {
         public double temperature = 0.78;
         public boolean toolsEnabled = true;
         public int requestTimeoutSeconds = 45;
+        /**
+         * Degraded fallback model names returned in HTTP 200 {@code "model"} responses that should be
+         * treated as failures and automatically retried (e.g. gateway routing fallback {@code ministral-3-3b}).
+         */
+        public List<String> rejectedResponseModels = List.of("ministral-3-3b");
+        /** Maximum automatic retry attempts when the response reports a rejected degraded model. */
+        public int rejectedModelMaxRetries = 3;
 
         public String effectiveFastModel() {
             return (fastModel != null && !fastModel.isBlank()) ? fastModel.trim() : (model == null ? "" : model.trim());
@@ -130,6 +138,49 @@ public class ElaraConfig {
         );
     }
 
+    /**
+     * Mem0-architecture long-term semantic RAG memory settings.
+     * Supports two embedding providers: {@code "cloudflare"} (Workers AI) and {@code "openai"} (standard /embeddings).
+     * Fact extraction &amp; ADD/UPDATE/DELETE consolidation uses {@link Llm#effectiveFastModel()}.
+     */
+    public static class Rag {
+        /** Master switch for Mem0 RAG long-term semantic memory. */
+        public boolean enabled = false;
+        /** Embedding provider: {@code "cloudflare"} or {@code "openai"}. */
+        public String provider = "cloudflare";
+
+        // OpenAI-compatible embedding provider
+        /** OpenAI-compatible base URL (e.g. "https://api.openai.com/v1"). Blank falls back to llm.baseURL. */
+        public String openaiBaseUrl = "";
+        /** OpenAI-compatible API key. Blank falls back to llm.apiKey. */
+        public String openaiApiKey = "";
+        /** OpenAI-compatible embedding model (e.g. "text-embedding-3-small" or "BAAI/bge-m3"). */
+        public String openaiModel = "text-embedding-3-small";
+        /** Optional query-only instruction prefix (leave empty for BGE-M3 / OpenAI text-embedding-3). */
+        public String openaiQueryInstruction = "";
+
+        // Cloudflare Workers AI embedding provider
+        /** Cloudflare Account ID used for Workers AI endpoint &amp; vector namespace. Must be provided by user. */
+        public String cloudflareAccountId = "";
+        /** Cloudflare API Token (Bearer). Must be provided by user. */
+        public String cloudflareApiToken = "";
+        /** Cloudflare Workers AI embedding model (default "@cf/baai/bge-m3"). */
+        public String cloudflareModel = "@cf/baai/bge-m3";
+        /** Optional query-only instruction prefix for Cloudflare embeddings. */
+        public String cloudflareQueryInstruction = "";
+
+        /** Number of top semantic memories injected per conversation turn. */
+        public int topK = 5;
+        /** Minimum hybrid score (0..1) required to inject a recalled memory. */
+        public double minScore = 0.34;
+        /** Run Mem0 fact extraction via fastModel every N conversation turns. */
+        public int extractEveryTurns = 2;
+        /** HTTP timeout (seconds) for embedding calls. */
+        public int timeoutSeconds = 25;
+        /** Maximum stored atomic facts per player per world. */
+        public int maxFactsPerOwner = 300;
+    }
+
     /** Breeze TTS settings (POST /tts JSON returning WAV). Empty url = disabled. */
     public static class Tts {
         public boolean enabled = true;
@@ -137,11 +188,14 @@ public class ElaraConfig {
         public String url = "";
         /** Optional API key (sent as Authorization Bearer & X-API-Key when non-empty). */
         public String apiKey = "";
-        /** Breeze TTS speaker name (user-configured). */
+        /** Breeze TTS custom speaker name/ID (passed verbatim to the server, no whitelist restriction). */
         public String speaker = "";
+        /** Optional separate Breeze TTS speaker name/ID when in Form 2 (blank = reuse {@link #speaker}). */
+        public String speakerForm2 = "";
         /** Audio output format — "wav" plays directly via Java Sound with zero extra dependencies. */
         public String outputFormat = "wav";
         public double speed = 1.0;
+        /** Independent TTS voice playback volume (0.0 = mute, 1.0 = 100%, up to 2.0 = 200%). */
         public double volume = 1.0;
         /** Optional emotion/style instruction passed to Breeze TTS. */
         public String instruction = "";
@@ -213,9 +267,16 @@ public class ElaraConfig {
         public int rangedIntervalTicks = 28;
         public double rangedDamage = 5.0;
 
-        // Starlight Energy & Astral Sanctuary (Form 2)
+        // Starlight Energy & Astral Sanctuary (Form 2) + Autonomous Skill Energy & Dodge
         public int energyPerHit = 12;
         public int domainEnergyCost = 100;
+        public int skillEnergyCost = 100;
+        public int skillEnergyPerHit = 18;
+        public int skillEnergyPerDodge = 22;
+        public double form1DodgeChance = 0.20;
+        public double form2DodgeChance = 0.40;
+        /** Independent Elara combat/skill/ability SFX volume multiplier (0.0 = mute, 1.0 = 100%, up to 2.0 = 200%). */
+        public double sfxVolume = 1.0;
         public boolean domainAutoDeploy = true;
         public int domainMinHostiles = 4;
         public double domainStrongHostileHealth = 24.0;

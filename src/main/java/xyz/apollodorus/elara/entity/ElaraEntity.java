@@ -95,6 +95,10 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Integer> STAR_SIGILS =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Integer> ULT_ENERGY =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Integer> SKILL_ENERGY =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
 
     public static final int ANIM_NONE       = 0;
     public static final int ANIM_F1_1A      = 1;
@@ -136,6 +140,7 @@ public class ElaraEntity extends PathAwareEntity {
     private String activity = "闲着";
     private int affection;
     private int energy;
+    private int skillEnergy;
     private boolean inStarShield;
 
     private Vec3d lastOwnerPos;
@@ -212,6 +217,8 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(ANIM_START_AGE, 0);
         builder.add(ANIM_DURATION, 0);
         builder.add(STAR_SIGILS, 0);
+        builder.add(ULT_ENERGY, 0);
+        builder.add(SKILL_ENERGY, 0);
     }
 
     @Override
@@ -302,6 +309,9 @@ public class ElaraEntity extends PathAwareEntity {
             setNoGravity(false);
         }
         tickDomainDeploy(sw, b);
+        if (combatEnabled && getTarget() != null && sw.getTime() % 20 == 0) {
+            gainSkillEnergy(2);
+        }
         tickFloat();
         tickStarlightAura(sw);
         tickStarSigilOrbs(sw);
@@ -327,8 +337,11 @@ public class ElaraEntity extends PathAwareEntity {
     public int getAnimDuration() { return this.getDataTracker().get(ANIM_DURATION); }
 
     public int getStarSigils() { return this.getDataTracker().get(STAR_SIGILS); }
+    public void setStarSigils(int v) {
+        this.getDataTracker().set(STAR_SIGILS, MathHelper.clamp(v, 0, MAX_STAR_SIGILS));
+    }
     public void addStarSigil(int delta) {
-        this.getDataTracker().set(STAR_SIGILS, MathHelper.clamp(getStarSigils() + delta, 0, MAX_STAR_SIGILS));
+        setStarSigils(getStarSigils() + delta);
     }
     public int consumeAllStarSigils() {
         int held = getStarSigils();
@@ -569,7 +582,7 @@ public class ElaraEntity extends PathAwareEntity {
         if (energy < b.domainEnergyCost || AbilityManager.hasDomain(this)) return;
         if (!shouldAutoDeploy(sw, b)) return;
         if (AbilityManager.deployDomain(this)) {
-            energy = 0;
+            setEnergy(0);
             announceDomainEnter();
         }
     }
@@ -595,7 +608,7 @@ public class ElaraEntity extends PathAwareEntity {
     public boolean tryDeployDomain() {
         if (AbilityManager.hasDomain(this)) return false;
         if (AbilityManager.deployDomain(this)) {
-            energy = 0;
+            setEnergy(0);
             announceDomainEnter();
             return true;
         }
@@ -731,10 +744,10 @@ public class ElaraEntity extends PathAwareEntity {
             }
         } else if (single.isOf(Items.MILK_BUCKET)) {
             clearStatusEffects();
-            sw.playSound(null, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_DRINK.value(), SoundCategory.NEUTRAL, 0.8f, 1.0f);
+            ElaraCombatEngine.playSfx(sw, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_DRINK.value(), SoundCategory.NEUTRAL, 0.8f, 1.0f);
             inventory.addStack(new ItemStack(Items.BUCKET));
         } else {
-            sw.playSound(null, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_EAT.value(), SoundCategory.NEUTRAL, 0.8f, 1.0f);
+            ElaraCombatEngine.playSfx(sw, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_EAT.value(), SoundCategory.NEUTRAL, 0.8f, 1.0f);
         }
         this.swingHand(Hand.OFF_HAND);
         return true;
@@ -848,7 +861,7 @@ public class ElaraEntity extends PathAwareEntity {
                 if (toSrc.lengthSquared() > 1e-4 && look.lengthSquared() > 1e-4
                         && toSrc.normalize().dotProduct(look.normalize()) > 0.0) {
                     dealt *= 0.35f;
-                    world.playSound(null, getX(), getY(), getZ(), SoundEvents.ITEM_SHIELD_BLOCK.value(), SoundCategory.PLAYERS, 0.9f, 1.0f);
+                    ElaraCombatEngine.playSfx(world, getX(), getY(), getZ(), SoundEvents.ITEM_SHIELD_BLOCK.value(), SoundCategory.PLAYERS, 0.9f, 1.0f);
                 }
             }
         }
@@ -927,6 +940,9 @@ public class ElaraEntity extends PathAwareEntity {
             }
             snap.inventory = exportInventory();
             snap.affection = affection;
+            snap.energy = energy;
+            snap.skillEnergy = skillEnergy;
+            snap.starSigils = getStarSigils();
             snap.x = getX(); snap.y = getY(); snap.z = getZ();
             if (homePos != null) {
                 snap.hasHome = true;
@@ -971,11 +987,33 @@ public class ElaraEntity extends PathAwareEntity {
     public void setAffection(int v) { this.affection = MathHelper.clamp(v, 0, 100); }
     public void addAffection(int delta) { setAffection(affection + delta); }
 
-    public int getEnergy() { return energy; }
-    public void setEnergy(int v) { this.energy = MathHelper.clamp(v, 0, ConfigManager.get().behavior.domainEnergyCost); }
+    public int getEnergy() {
+        return this.getEntityWorld().isClient() ? this.getDataTracker().get(ULT_ENERGY) : energy;
+    }
+    public void setEnergy(int v) {
+        this.energy = MathHelper.clamp(v, 0, Math.max(1, ConfigManager.get().behavior.domainEnergyCost));
+        this.getDataTracker().set(ULT_ENERGY, this.energy);
+    }
     public void gainEnergy(int delta) {
         if (delta > 0 && AbilityManager.hasDomain(this)) return;
         if (delta > 0) setEnergy(energy + delta);
+    }
+
+    public int getSkillEnergy() {
+        return this.getEntityWorld().isClient() ? this.getDataTracker().get(SKILL_ENERGY) : skillEnergy;
+    }
+    public void setSkillEnergy(int v) {
+        this.skillEnergy = MathHelper.clamp(v, 0, Math.max(1, ConfigManager.get().behavior.skillEnergyCost));
+        this.getDataTracker().set(SKILL_ENERGY, this.skillEnergy);
+    }
+    public void gainSkillEnergy(int delta) {
+        if (delta > 0) setSkillEnergy(skillEnergy + delta);
+    }
+    public boolean consumeSkillEnergy() {
+        int cost = Math.max(1, ConfigManager.get().behavior.skillEnergyCost);
+        if (skillEnergy < cost) return false;
+        setSkillEnergy(0);
+        return true;
     }
 
     public boolean isFormTwo() { return this.getDataTracker().get(FORM_TWO); }
@@ -1238,6 +1276,8 @@ public class ElaraEntity extends PathAwareEntity {
         view.putBoolean("Gather", gatherEnabled);
         view.putInt("Affection", affection);
         view.putInt("Energy", energy);
+        view.putInt("SkillEnergy", skillEnergy);
+        view.putInt("StarSigils", getStarSigils());
         if (homePos != null) {
             view.putBoolean("HasHome", true);
             view.putInt("HomeX", homePos.getX()); view.putInt("HomeY", homePos.getY()); view.putInt("HomeZ", homePos.getZ());
@@ -1261,7 +1301,9 @@ public class ElaraEntity extends PathAwareEntity {
         combatEnabled = view.getBoolean("Combat", combatEnabled);
         gatherEnabled = view.getBoolean("Gather", gatherEnabled);
         affection = view.getInt("Affection", affection);
-        energy = MathHelper.clamp(view.getInt("Energy", 0), 0, ConfigManager.get().behavior.domainEnergyCost);
+        setEnergy(view.getInt("Energy", 0));
+        setSkillEnergy(view.getInt("SkillEnergy", 0));
+        setStarSigils(view.getInt("StarSigils", 0));
         if (view.getBoolean("HasHome", false)) homePos = new BlockPos(view.getInt("HomeX", 0), view.getInt("HomeY", 0), view.getInt("HomeZ", 0));
         if (view.getBoolean("HasGarrison", false)) garrisonPos = new BlockPos(view.getInt("GarrisonX", 0), view.getInt("GarrisonY", 0), view.getInt("GarrisonZ", 0));
         view.getOptionalString("Inv").ifPresent(this::deserializeInventory);

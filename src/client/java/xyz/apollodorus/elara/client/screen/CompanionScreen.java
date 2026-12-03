@@ -79,12 +79,31 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
             ctx.drawText(this.textRenderer, Text.literal(hp), px + this.backgroundWidth - 8 - w, py + 5, hpColor, false);
         }
 
-        int barX = px + 8, barY = py + 15, barW = 184, barH = 3;
-        ctx.fill(barX, barY, barX + barW, barY + barH, BAR_BG);
-        int filled = MathHelper.clamp(aff * barW / 100, 0, barW);
-        ctx.fill(barX, barY, barX + filled, barY + barH, HEART);
+        int barX = px + 8, barY = py + 15, barH = 3;
+        int affW = 54, ultW = 60, sklW = 60, gapW = 5;
+        // Affection bar (pink)
+        ctx.fill(barX, barY, barX + affW, barY + barH, BAR_BG);
+        ctx.fill(barX, barY, barX + MathHelper.clamp(aff * affW / 100, 0, affW), barY + barH, HEART);
 
-        String info = "♥" + aff + " " + ElaraEntity.tierFor(aff);
+        int ultPct = 0, sklPct = 0;
+        if (elara != null) {
+            var b = xyz.apollodorus.elara.config.ConfigManager.get().behavior;
+            int ultMax = Math.max(1, b.domainEnergyCost);
+            int sklMax = Math.max(1, b.skillEnergyCost);
+            ultPct = MathHelper.clamp(elara.getEnergy() * 100 / ultMax, 0, 100);
+            sklPct = MathHelper.clamp(elara.getSkillEnergy() * 100 / sklMax, 0, 100);
+        }
+        // Ultimate energy bar (gold)
+        int ultX = barX + affW + gapW;
+        ctx.fill(ultX, barY, ultX + ultW, barY + barH, BAR_BG);
+        ctx.fill(ultX, barY, ultX + MathHelper.clamp(ultPct * ultW / 100, 0, ultW), barY + barH, 0xFFFFD86B);
+
+        // Dedicated Skill energy bar (cyan-blue)
+        int sklX = ultX + ultW + gapW;
+        ctx.fill(sklX, barY, sklX + sklW, barY + barH, BAR_BG);
+        ctx.fill(sklX, barY, sklX + MathHelper.clamp(sklPct * sklW / 100, 0, sklW), barY + barH, 0xFF66D8FF);
+
+        String info = "♥" + aff + " 终" + ultPct + "% 技" + sklPct + "%";
         if (d != null && d.activity() != null && !d.activity().isBlank()) info += " · " + d.activity();
         ctx.drawText(this.textRenderer, Text.literal(info), barX, py + 19, TEXT_DIM, false);
     }

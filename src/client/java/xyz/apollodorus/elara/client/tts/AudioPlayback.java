@@ -29,12 +29,12 @@ public final class AudioPlayback {
     }
 
     /**
-     * Play a WAV with a 0..1 {@code gain} and a -1..1 stereo {@code pan} (negative = left). The gain/pan
-     * controls degrade silently if the line doesn't support them (e.g. a mono device), so the clip still
-     * plays at full volume rather than failing.
+     * Play a WAV with a {@code 0..2} linear {@code gain} (0 = mute, 1 = 100%, 2 = 200% / +6 dB) and
+     * a -1..1 stereo {@code pan} (negative = left). The gain/pan controls degrade silently if the
+     * audio line doesn't support them.
      */
     public static void play(byte[] wav, float gain, float pan) {
-        if (wav == null || wav.length == 0) return;
+        if (wav == null || wav.length == 0 || gain <= 0.001f) return;
         AudioInputStream in = null;
         try {
             in = toPcm16(AudioSystem.getAudioInputStream(new ByteArrayInputStream(wav)));
@@ -65,8 +65,8 @@ public final class AudioPlayback {
 
     private static void applyGain(Clip clip, float gain) {
         try {
-            if (gain >= 1.0f) return;
-            float g = Math.max(0.0f, Math.min(1.0f, gain));
+            if (Math.abs(gain - 1.0f) < 0.005f) return;
+            float g = Math.max(0.0f, Math.min(2.0f, gain));
             FloatControl ctl = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
             float dB = g <= 0.0001f ? ctl.getMinimum() : (float) (20.0 * Math.log10(g));
             ctl.setValue(Math.max(ctl.getMinimum(), Math.min(ctl.getMaximum(), dB)));

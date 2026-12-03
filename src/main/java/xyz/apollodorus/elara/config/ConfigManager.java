@@ -39,7 +39,7 @@ public final class ConfigManager {
         .create();
 
     private static volatile ElaraConfig config = new ElaraConfig();
-    public static final int CURRENT_CONFIG_VERSION = 1;
+    public static final int CURRENT_CONFIG_VERSION = 2;
 
     private ConfigManager() {}
 
@@ -88,6 +88,7 @@ public final class ConfigManager {
     private static void sanitizeDefaults(ElaraConfig c) {
         if (c.persona == null) c.persona = new ElaraConfig.Persona();
         if (c.llm == null) c.llm = new ElaraConfig.Llm();
+        if (c.rag == null) c.rag = new ElaraConfig.Rag();
         if (c.tts == null) c.tts = new ElaraConfig.Tts();
         if (c.bridge == null) c.bridge = new ElaraConfig.Bridge();
         if (c.behavior == null) c.behavior = new ElaraConfig.Behavior();
@@ -97,12 +98,41 @@ public final class ConfigManager {
         if (c.persona.skinTextureForm2 == null) c.persona.skinTextureForm2 = "";
         if (c.llm.fastModel == null) c.llm.fastModel = "";
         if (c.llm.fastDecisionIntervalSeconds < 6) c.llm.fastDecisionIntervalSeconds = 18;
+        if (c.llm.rejectedResponseModels == null) c.llm.rejectedResponseModels = List.of("ministral-3-3b");
+        if (c.llm.rejectedModelMaxRetries < 0) c.llm.rejectedModelMaxRetries = 3;
+
+        if (c.rag.provider == null || c.rag.provider.isBlank()) c.rag.provider = "cloudflare";
+        if (c.rag.openaiBaseUrl == null) c.rag.openaiBaseUrl = "";
+        if (c.rag.openaiApiKey == null) c.rag.openaiApiKey = "";
+        if (c.rag.openaiModel == null || c.rag.openaiModel.isBlank()) c.rag.openaiModel = "text-embedding-3-small";
+        if (c.rag.openaiQueryInstruction == null) c.rag.openaiQueryInstruction = "";
+        if (c.rag.cloudflareAccountId == null) c.rag.cloudflareAccountId = "";
+        if (c.rag.cloudflareApiToken == null) c.rag.cloudflareApiToken = "";
+        if (c.rag.cloudflareModel == null || c.rag.cloudflareModel.isBlank()) c.rag.cloudflareModel = "@cf/baai/bge-m3";
+        if (c.rag.cloudflareQueryInstruction == null) c.rag.cloudflareQueryInstruction = "";
+        if (c.rag.topK <= 0) c.rag.topK = 5;
+        if (c.rag.minScore < 0.0 || c.rag.minScore > 1.0) c.rag.minScore = 0.34;
+        if (c.rag.extractEveryTurns <= 0) c.rag.extractEveryTurns = 2;
+        if (c.rag.timeoutSeconds < 5) c.rag.timeoutSeconds = 25;
+        if (c.rag.maxFactsPerOwner < 20) c.rag.maxFactsPerOwner = 300;
+
         if (c.tts.outputFormat == null || c.tts.outputFormat.isBlank()) c.tts.outputFormat = "wav";
         if (c.tts.speed <= 0.0) c.tts.speed = 1.0;
-        if (c.tts.volume <= 0.0) c.tts.volume = 1.0;
+        if (Double.isNaN(c.tts.volume) || c.tts.volume < 0.0) c.tts.volume = 1.0;
+        if (c.tts.volume > 2.0) c.tts.volume = 2.0;
         if (c.tts.instruction == null) c.tts.instruction = "";
         if (c.tts.apiKey == null) c.tts.apiKey = "";
         if (c.tts.speaker == null) c.tts.speaker = "";
+        if (c.tts.speakerForm2 == null) c.tts.speakerForm2 = "";
+
+        if (c.behavior.skillEnergyCost <= 0) c.behavior.skillEnergyCost = 100;
+        if (c.behavior.skillEnergyPerHit <= 0) c.behavior.skillEnergyPerHit = 18;
+        if (c.behavior.skillEnergyPerDodge <= 0) c.behavior.skillEnergyPerDodge = 22;
+        if (c.behavior.form1DodgeChance <= 0.0 || c.behavior.form1DodgeChance > 1.0) c.behavior.form1DodgeChance = 0.20;
+        if (c.behavior.form2DodgeChance <= 0.0 || c.behavior.form2DodgeChance > 1.0) c.behavior.form2DodgeChance = 0.40;
+        if (Double.isNaN(c.behavior.sfxVolume) || c.behavior.sfxVolume < 0.0) c.behavior.sfxVolume = 1.0;
+        if (c.behavior.sfxVolume > 2.0) c.behavior.sfxVolume = 2.0;
+
         if (c.bridge.adapterSource == null || c.bridge.adapterSource.isBlank()) c.bridge.adapterSource = "minecraft";
         if (c.bridge.httpHost == null || c.bridge.httpHost.isBlank()) c.bridge.httpHost = "127.0.0.1";
         if (c.bridge.httpPort <= 0) c.bridge.httpPort = 25580;

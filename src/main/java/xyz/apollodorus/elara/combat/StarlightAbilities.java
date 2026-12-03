@@ -49,7 +49,7 @@ public final class StarlightAbilities {
                 fireBolt(sw, elara, target, dmg, false, false, 1.85f, 1.2f);
             }
         });
-        sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.9f, 1.45f);
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.9f, 1.45f);
     }
 
     /** 2A (双星回旋): Twin curved crossing crescent star arcs converging on the target with a chime burst. */
@@ -87,9 +87,9 @@ public final class StarlightAbilities {
             damageNearbyHostiles(sw, elara, c, 2.2, 1.15f * 0.45f, target);
             sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.4f), c.x, c.y, c.z, 14, 0.4, 0.4, 0.4, 0.05);
             sw.spawnParticles(new DustParticleEffect(CLOUD_WHT, 1.2f), c.x, c.y, c.z, 10, 0.35, 0.35, 0.35, 0.05);
-            sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 0.9f, 1.6f);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 0.9f, 1.6f);
         });
-        sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 0.8f, 1.55f);
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 0.8f, 1.55f);
     }
 
     /** 3A (星环定影): Projects a spinning Celestial Star-Halo around the target, slowing & converging 3 orbiting starlights. */
@@ -126,9 +126,9 @@ public final class StarlightAbilities {
             ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.25f, null);
             damageNearbyHostiles(sw, elara, c, 2.8, 1.25f * 0.6f, target);
             sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y, c.z, 12, 0.35, 0.35, 0.35, 0.08);
-            sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.0f, 1.5f);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.0f, 1.5f);
         });
-        sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.25f);
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.25f);
     }
 
     /** 4A (落星连奏): Calls a 3-star shooting star volley from slightly above, granting +1 星辉印记 (Star Sigil)! */
@@ -152,7 +152,7 @@ public final class StarlightAbilities {
                 sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.5f), impact.x, impact.y, impact.z, 14, 0.6, 0.4, 0.6, 0.06);
                 sw.spawnParticles(new DustParticleEffect(ICE_BLUE, 1.4f), impact.x, impact.y, impact.z, 14, 0.6, 0.4, 0.6, 0.06);
                 sw.spawnParticles(ParticleTypes.END_ROD, impact.x, impact.y, impact.z, 8, 0.4, 0.3, 0.4, 0.08);
-                sw.playSound(null, impact.x, impact.y, impact.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.9f, 1.2f + idx * 0.15f);
+                ElaraCombatEngine.playSfx(sw, impact.x, impact.y, impact.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.9f, 1.2f + idx * 0.15f);
             });
         }
         elara.addStarSigil(1);
@@ -176,7 +176,7 @@ public final class StarlightAbilities {
             owner.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 60, 0, false, false, true));
         }
 
-        sw.playSound(null, origin.x, origin.y, origin.z, SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 0.95f, 1.45f);
+        ElaraCombatEngine.playSfx(sw, origin.x, origin.y, origin.z, SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 0.95f, 1.45f);
 
         long t0 = sw.getTime();
         for (int wave = 1; wave <= 3; wave++) {

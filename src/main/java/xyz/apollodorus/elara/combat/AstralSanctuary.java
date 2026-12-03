@@ -76,8 +76,8 @@ public final class AstralSanctuary {
         ElaraCombatEngine.markFormTwoAscensionGrace(elara, startTick, 30L);
         addDamageBonus(elara, b.domainDamageBonus);
 
-        world.playSound(null, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
-        world.playSound(null, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.1f, 1.2f);
+        ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
+        ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.1f, 1.2f);
         // Opening Starlight Crown Burst + smooth in-place ascending star ring!
         for (int i = 0; i < 36; i++) {
             double a = i * (Math.PI * 2 / 36);
@@ -124,7 +124,7 @@ public final class AstralSanctuary {
         elara.setNoGravity(false);
         elara.fallDistance = 0.0;
         elara.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 100, 0, false, false, true));
-        world.playSound(null, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 0.85f, 1.2f);
+        ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 0.85f, 1.2f);
         world.spawnParticles(ParticleTypes.END_ROD, centerVec.x, centerVec.y + 1.2, centerVec.z, 30, radius * 0.35, 0.8, radius * 0.35, 0.05);
 
         if (!elara.isRemoved()) {
@@ -193,7 +193,7 @@ public final class AstralSanctuary {
             struck++;
         }
         if (struck > 0) {
-            world.playSound(null, centerVec.x, centerVec.y, centerVec.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.9f, 1.4f);
+            ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.9f, 1.4f);
         }
     }
 

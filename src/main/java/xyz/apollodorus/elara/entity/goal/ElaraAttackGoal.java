@@ -163,17 +163,15 @@ public class ElaraAttackGoal extends Goal {
                     if (FakePlayerBridge.useHeldItem(sw, elara, target, false, charge)) {
                         rangedCd = Math.max(4, fireCd);
                         elara.gainEnergy(b.energyPerHit);
+                        elara.gainSkillEnergy(b.skillEnergyPerHit);
                         idleAttackTicks = 0;
                         return;
                     }
                 }
             }
             rangedCd = Math.max(10, b.rangedIntervalTicks);
-            // Prefer Form 2 Astral Judgment when holding >=2 sigils, or Form 1 Starveil Waltz when crowded/hurt!
-            boolean wantSkill = formTwo
-                ? (elara.getStarSigils() >= 2 || elara.getRandom().nextFloat() < 0.30f)
-                : (nearby >= 2 || elara.getHealth() < elara.getMaxHealth() * 0.75f || elara.getRandom().nextFloat() < 0.28f);
-            if (wantSkill && ElaraCombatEngine.tryCastSkill(sw, elara, target)) {
+            // Autonomous Skill release powered by dedicated Skill Energy bar (星纱庇护 / 星河审判)!
+            if (elara.getSkillEnergy() >= b.skillEnergyCost && ElaraCombatEngine.tryCastSkill(sw, elara, target)) {
                 elara.gainEnergy((int) (b.energyPerHit * 1.5));
                 idleAttackTicks = 0;
                 return;
@@ -189,6 +187,7 @@ public class ElaraAttackGoal extends Goal {
             castCombo(sw, formTwo);
             comboStep = (comboStep + 1) % 4;
             elara.gainEnergy(b.energyPerHit);
+            elara.gainSkillEnergy(b.skillEnergyPerHit);
             idleAttackTicks = 0;
         }
     }

@@ -34,6 +34,9 @@ public final class DownedManager {
     public static final class Snapshot {
         public String inventory = "";
         public int affection;
+        public int energy;
+        public int skillEnergy;
+        public int starSigils;
         public double x, y, z;
         public double health;
         public boolean hasHome;

@@ -112,6 +112,7 @@ public final class MemoryStore {
             e.lastRecordTick = now;
         }
         save(owner, e);
+        RagMemoryEngine.recordMilestone(owner, line);
     }
 
     /** Flush every cached owner to disk (call on server stop). */

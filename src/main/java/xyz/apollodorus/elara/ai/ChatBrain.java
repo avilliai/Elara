@@ -122,6 +122,7 @@ public final class ChatBrain {
                 Reply r = orchestrate(server, elara, owner, sessionKey, "[来自QQ跨端消息 · " + senderName + "] " + message, ctx);
                 String text = r.finalReply() != null ? r.finalReply() : "唔，我这边接口还没配好呢";
                 recordSpoken(elara.getUuid(), text);
+                RagMemoryEngine.recordTurn(sessionKey, senderName, message, text);
                 server.execute(() -> SpeechBus.speak(elara, text));
                 if (onReply != null) onReply.accept(text);
             } catch (Exception e) {
@@ -189,6 +190,7 @@ public final class ChatBrain {
             + "\n\n[环境]\n" + context;
         if (!session.memory.isBlank()) system += "\n\n[关于你和他的记忆]\n" + session.memory;
         system += episodicBlock(sessionId);
+        system += RagMemoryEngine.recallBlock(sessionId, message);
         system += recentBlock(elara.getUuid());
 
         JsonArray messages = new JsonArray();
@@ -251,6 +253,8 @@ public final class ChatBrain {
 
         LOGGER.info("[elara] -> {}: {}", player.getName().getString(), reply.finalReply());
         EridanusBridge.onCompanionReply(player, elara, reply.finalReply());
+        RagMemoryEngine.recordTurn(player.getUuid(), player.getName().getString(),
+            getString(reply.userMsg(), "content"), reply.finalReply());
         server.execute(() -> {
             elara.addAffection(1);
             SpeechBus.speak(elara, reply.finalReply());

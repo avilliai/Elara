@@ -37,7 +37,7 @@ public final class TtsClient {
 
     public static void speak(String text, boolean formTwo) {
         ElaraConfig.Tts cfg = ConfigManager.get().tts;
-        if (!cfg.enabled || text == null || text.isBlank()) return;
+        if (!cfg.enabled || cfg.volume <= 0.001 || text == null || text.isBlank()) return;
         if (cfg.url == null || (!cfg.url.startsWith("http://") && !cfg.url.startsWith("https://"))) return;
 
         String cleaned = cleanForSpeech(text);
@@ -45,13 +45,16 @@ public final class TtsClient {
 
         EXEC.submit(() -> {
             try {
-                String endpoint = resolveEndpoint(cfg.url);
-                JsonObject payload = buildPayload(cfg, cleaned, formTwo);
+                ElaraConfig.Tts live = ConfigManager.get().tts;
+                if (!live.enabled || live.volume <= 0.001) return;
+                String endpoint = resolveEndpoint(live.url);
+                String activeSpeaker = resolveSpeaker(live, formTwo);
+                JsonObject payload = buildPayload(live, cleaned, formTwo, activeSpeaker);
                 HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(Math.max(5, cfg.requestTimeoutSeconds)))
+                    .timeout(Duration.ofSeconds(Math.max(5, live.requestTimeoutSeconds)))
                     .header("Content-Type", "application/json; charset=utf-8");
-                if (cfg.apiKey != null && !cfg.apiKey.isBlank()) {
-                    String k = cfg.apiKey.trim();
+                if (live.apiKey != null && !live.apiKey.isBlank()) {
+                    String k = live.apiKey.trim();
                     rb.header("Authorization", "Bearer " + k);
                     rb.header("X-API-Key", k);
                 }
@@ -59,14 +62,22 @@ public final class TtsClient {
                     rb.POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(payload), StandardCharsets.UTF_8)).build(),
                     HttpResponse.BodyHandlers.ofByteArray());
                 if (resp.statusCode() / 100 == 2 && resp.body() != null && resp.body().length > 44) {
-                    AudioPlayback.play(resp.body());
+                    AudioPlayback.play(resp.body(), (float) live.volume, 0.0f);
                 } else {
-                    LOGGER.warn("[elara] Breeze TTS HTTP {} (endpoint={})", resp.statusCode(), endpoint);
+                    LOGGER.warn("[elara] Breeze TTS HTTP {} (endpoint={}, speaker={})",
+                        resp.statusCode(), endpoint, activeSpeaker.isBlank() ? "<default>" : activeSpeaker);
                 }
             } catch (Exception e) {
                 LOGGER.warn("[elara] Breeze TTS failed: {}", e.toString());
             }
         });
+    }
+
+    private static String resolveSpeaker(ElaraConfig.Tts cfg, boolean formTwo) {
+        if (formTwo && cfg.speakerForm2 != null && !cfg.speakerForm2.isBlank()) {
+            return cfg.speakerForm2.trim();
+        }
+        return cfg.speaker == null ? "" : cfg.speaker.trim();
     }
 
     private static String resolveEndpoint(String rawUrl) {
@@ -76,16 +87,18 @@ public final class TtsClient {
         return u + "/tts";
     }
 
-    private static JsonObject buildPayload(ElaraConfig.Tts cfg, String text, boolean formTwo) {
+    private static JsonObject buildPayload(ElaraConfig.Tts cfg, String text, boolean formTwo, String activeSpeaker) {
         JsonObject body = new JsonObject();
         body.addProperty("text", text);
-        if (cfg.speaker != null && !cfg.speaker.isBlank()) {
-            body.addProperty("speaker", cfg.speaker.trim());
+        // Pass any custom user-provided Breeze TTS speaker name/ID verbatim (zero whitelist restriction)
+        if (activeSpeaker != null && !activeSpeaker.isBlank()) {
+            body.addProperty("speaker", activeSpeaker);
         }
         String fmt = (cfg.outputFormat != null && !cfg.outputFormat.isBlank()) ? cfg.outputFormat.trim() : "wav";
         body.addProperty("output_format", fmt);
         body.addProperty("speed", cfg.speed > 0.0 ? cfg.speed : 1.0);
-        body.addProperty("volume", cfg.volume > 0.0 ? cfg.volume : 1.0);
+        // Keep synthesis gain normalized at 1.0; local AudioPlayback applies live cfg.volume (0%..200%) cleanly
+        body.addProperty("volume", 1.0);
         String instruction = (cfg.instruction != null && !cfg.instruction.isBlank())
             ? cfg.instruction.trim()
             : (formTwo ? "语速稍快、认真清亮" : "甜俏轻快、自然灵动少女感");

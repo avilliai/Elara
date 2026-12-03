@@ -14,18 +14,23 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Dual-model OpenAI-compatible HTTP/1.1 client:
  * <ul>
  *   <li>{@link #complete} — primary conversation/roleplay model ({@code llm.model})</li>
  *   <li>{@link #completeFast} — fast/lightweight model ({@code llm.fastModel} -> fallback {@code llm.model})
- *       for autonomous play-together decisions &amp; memory compression</li>
+ *       for autonomous play-together decisions, Mem0 RAG fact extraction &amp; memory compression</li>
+ *   <li>Automatically detects degraded gateway fallback models (e.g. {@code ministral-3-3b}) in HTTP 200
+ *       responses, treats them as failures, and retries automatically.</li>
  * </ul>
  */
 public final class LlmClient {
     private static final Logger LOGGER = LoggerFactory.getLogger("elara/llm");
     private static final Gson GSON = new Gson();
+    private static final JsonObject REJECTED_MODEL_SENTINEL = new JsonObject();
 
     private final HttpClient http = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
@@ -58,12 +63,41 @@ public final class LlmClient {
         if (cfg.baseURL == null || cfg.baseURL.isBlank() || model == null || model.isBlank()) {
             return null;
         }
-        JsonObject result = sendOnce(cfg, model.trim(), temperature, timeoutSeconds, messages, tools);
+        String reqModel = model.trim();
+        JsonObject result = sendWithRejectedModelRetry(cfg, reqModel, temperature, timeoutSeconds, messages, tools);
+        if (result == REJECTED_MODEL_SENTINEL) {
+            return null;
+        }
         if (result == null && tools != null && !tools.isEmpty()) {
-            LOGGER.warn("[elara] tools request failed on {}; retrying once without tools", model);
-            result = sendOnce(cfg, model.trim(), temperature, timeoutSeconds, messages, null);
+            LOGGER.warn("[elara] tools request failed on {}; retrying once without tools", reqModel);
+            result = sendWithRejectedModelRetry(cfg, reqModel, temperature, timeoutSeconds, messages, null);
+            if (result == REJECTED_MODEL_SENTINEL) return null;
         }
         return result;
+    }
+
+    private JsonObject sendWithRejectedModelRetry(ElaraConfig.Llm cfg, String model, double temperature,
+                                                  int timeoutSeconds, JsonArray messages, JsonArray tools) {
+        int maxRetries = Math.max(0, cfg.rejectedModelMaxRetries);
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            JsonObject res = sendOnce(cfg, model, temperature, timeoutSeconds, messages, tools);
+            if (res != REJECTED_MODEL_SENTINEL) {
+                return res;
+            }
+            if (attempt < maxRetries) {
+                long sleepMs = 350L * (attempt + 1);
+                LOGGER.warn("[elara] retrying LLM request after degraded fallback model (attempt {}/{}, sleep {}ms)",
+                    attempt + 1, maxRetries, sleepMs);
+                try {
+                    Thread.sleep(sleepMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return REJECTED_MODEL_SENTINEL;
+                }
+            }
+        }
+        LOGGER.warn("[elara] LLM request aborted after {} retries: gateway kept returning rejected fallback model", maxRetries);
+        return REJECTED_MODEL_SENTINEL;
     }
 
     private JsonObject sendOnce(ElaraConfig.Llm cfg, String model, double temperature,
@@ -94,13 +128,39 @@ public final class LlmClient {
                 return null;
             }
             JsonObject root = GSON.fromJson(resp.body(), JsonObject.class);
-            JsonArray choices = root == null ? null : root.getAsJsonArray("choices");
+            if (root == null) return null;
+
+            String respModel = (root.has("model") && root.get("model").isJsonPrimitive())
+                ? root.get("model").getAsString() : "";
+            if (isRejectedResponseModel(cfg, model, respModel)) {
+                LOGGER.warn("[elara] LLM response used rejected degraded model '{}' (requested '{}')", respModel, model);
+                return REJECTED_MODEL_SENTINEL;
+            }
+
+            JsonArray choices = root.getAsJsonArray("choices");
             if (choices == null || choices.isEmpty()) return null;
             return choices.get(0).getAsJsonObject().getAsJsonObject("message");
         } catch (Exception e) {
             LOGGER.warn("[elara] LLM request failed (model={}): {}", model, e.toString());
             return null;
         }
+    }
+
+    static boolean isRejectedResponseModel(ElaraConfig.Llm cfg, String requestedModel, String responseModel) {
+        if (cfg == null || responseModel == null || responseModel.isBlank()) return false;
+        List<String> rejected = cfg.rejectedResponseModels;
+        if (rejected == null || rejected.isEmpty()) return false;
+        String respNorm = responseModel.trim().toLowerCase(Locale.ROOT);
+        String reqNorm = requestedModel == null ? "" : requestedModel.trim().toLowerCase(Locale.ROOT);
+        for (String item : rejected) {
+            if (item == null || item.isBlank()) continue;
+            String bad = item.trim().toLowerCase(Locale.ROOT);
+            if (reqNorm.equals(bad)) continue; // user explicitly configured this exact model
+            if (respNorm.equals(bad) || respNorm.contains(bad)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String trimTrailingSlash(String s) {

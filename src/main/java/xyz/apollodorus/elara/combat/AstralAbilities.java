@@ -49,7 +49,7 @@ public final class AstralAbilities {
                 }
             });
         }
-        sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.65f);
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.65f);
     }
 
     /** 2A (星轨交叉): Cross-arm slash carving an X-shaped Golden-Sapphire Star Rift through the target. */
@@ -69,8 +69,8 @@ public final class AstralAbilities {
         StarlightAbilities.drawStarBeam(sw, c.add(right.multiply(-len)).add(0, -len * 0.65, 0),
             c.add(right.multiply(len)).add(0, len * 0.65, 0), CYAN_GLOW);
 
-        sw.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.1f, 1.4f);
-        sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.0f, 1.7f);
+        ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.1f, 1.4f);
+        ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.0f, 1.7f);
 
         if (target.isAlive()) {
             ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.65f, null);
@@ -86,7 +86,7 @@ public final class AstralAbilities {
         long t0 = sw.getTime();
         int dur = 36;
 
-        sw.playSound(null, anchor.x, anchor.y + 3.0, anchor.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.85f, 1.55f);
+        ElaraCombatEngine.playSfx(sw, anchor.x, anchor.y + 3.0, anchor.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.85f, 1.55f);
 
         AbilityManager.schedule(sw, t0 + dur, () -> {
             long age = sw.getTime() - t0;
@@ -118,7 +118,7 @@ public final class AstralAbilities {
                     ElaraCombatEngine.dealAbilityDamage(sw, elara, le, 0.75f, null);
                     le.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 35, 2));
                 }
-                sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
+                ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
             }
         });
     }
@@ -133,7 +133,7 @@ public final class AstralAbilities {
             double a = i * (Math.PI * 2 / 20);
             sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.3f), locked.x + Math.cos(a) * 3.2, locked.y + 0.15, locked.z + Math.sin(a) * 3.2, 1, 0, 0, 0, 0);
         }
-        sw.playSound(null, locked.x, locked.y, locked.z, SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.PLAYERS, 1.0f, 1.7f);
+        ElaraCombatEngine.playSfx(sw, locked.x, locked.y, locked.z, SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.PLAYERS, 1.0f, 1.7f);
 
         AbilityManager.delay(sw, sw.getTime() + 9L, () -> {
             Vec3d c = target.isAlive() ? target.getEntityPos() : locked;
@@ -150,8 +150,8 @@ public final class AstralAbilities {
                 sw.spawnParticles(ParticleTypes.END_ROD, c.x + Math.cos(a) * 2.2, c.y + 0.4, c.z + Math.sin(a) * 2.2, 1, 0, 0.18, 0, 0.04);
             }
             sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y + 1.0, c.z, 28, 1.2, 0.8, 1.2, 0.12);
-            sw.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.2f, 0.95f);
-            sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.4f);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.2f, 0.95f);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.4f);
 
             if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.1f, null);
             StarlightAbilities.damageNearbyHostiles(sw, elara, c.add(0, 1.0, 0), 4.2, 2.1f * 0.85f, target);
@@ -171,7 +171,7 @@ public final class AstralAbilities {
         Vec3d locked = target.getEntityPos();
         long now = sw.getTime();
 
-        sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.2f, 1.3f);
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.2f, 1.3f);
 
         for (int i = 0; i < beamCount; i++) {
             final int idx = i;
@@ -184,7 +184,7 @@ public final class AstralAbilities {
                 Vec3d sky = hit.add(Math.cos(ang) * 1.5, 9.0, Math.sin(ang) * 1.5);
                 StarlightAbilities.drawStarBeam(sw, sky, hit, idx % 2 == 0 ? STAR_GOLD : CYAN_GLOW);
                 sw.spawnParticles(ParticleTypes.END_ROD, hit.x, hit.y, hit.z, 8, 0.3, 0.3, 0.3, 0.08);
-                sw.playSound(null, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.8f, 1.15f + (idx % 4) * 0.15f);
+                ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.8f, 1.15f + (idx % 4) * 0.15f);
                 StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 2.8, scaleMult * 0.45f, null);
             });
         }
@@ -193,7 +193,7 @@ public final class AstralAbilities {
             Vec3d c = target.isAlive() ? target.getEntityPos().add(0, 0.6, 0) : locked.add(0, 0.6, 0);
             sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y, c.z, 36, 1.5, 1.0, 1.5, 0.15);
             sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.9f), c.x, c.y, c.z, 30, 1.8, 0.6, 1.8, 0.05);
-            sw.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.3f, 1.1f);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.3f, 1.1f);
             if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, scaleMult * 0.9f, null);
         });
     }

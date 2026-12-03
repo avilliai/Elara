@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import xyz.apollodorus.elara.ai.ChatBrain;
 import xyz.apollodorus.elara.ai.MemoryStore;
 import xyz.apollodorus.elara.ai.MoodManager;
+import xyz.apollodorus.elara.ai.RagMemoryEngine;
 import xyz.apollodorus.elara.block.ModBlocks;
 import xyz.apollodorus.elara.bridge.EridanusBridge;
 import xyz.apollodorus.elara.combat.AbilityManager;
@@ -83,6 +84,7 @@ public class ElaraMod implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             MemoryStore.init(server);
+            RagMemoryEngine.init(server);
             EridanusBridge.start(server);
         });
 
@@ -162,6 +164,7 @@ public class ElaraMod implements ModInitializer {
             EridanusBridge.stop();
             if (BRAIN != null) BRAIN.shutdown();
             AbilityManager.flushAll();
+            RagMemoryEngine.flush();
             MemoryStore.flush();
             ElaraEntity.ACTIVE.clear();
         });
@@ -182,7 +185,21 @@ public class ElaraMod implements ModInitializer {
         cfg.tts.enabled = payload.ttsEnabled();
         cfg.tts.url = payload.ttsUrl().trim();
         cfg.tts.speaker = payload.ttsSpeaker().trim();
+        cfg.tts.speakerForm2 = payload.ttsSpeakerForm2().trim();
         cfg.tts.instruction = payload.ttsInstruction().trim();
+        cfg.tts.volume = Math.max(0.0, Math.min(2.0, payload.ttsVolume()));
+        cfg.behavior.sfxVolume = Math.max(0.0, Math.min(2.0, payload.sfxVolume()));
+
+        cfg.rag.enabled = payload.ragEnabled();
+        String prov = payload.ragProvider() == null ? "cloudflare" : payload.ragProvider().trim().toLowerCase(java.util.Locale.ROOT);
+        cfg.rag.provider = "openai".equals(prov) ? "openai" : "cloudflare";
+        cfg.rag.openaiBaseUrl = payload.ragOpenaiBaseUrl().trim();
+        cfg.rag.openaiApiKey = payload.ragOpenaiApiKey().trim();
+        if (!payload.ragOpenaiModel().isBlank()) cfg.rag.openaiModel = payload.ragOpenaiModel().trim();
+        cfg.rag.cloudflareAccountId = payload.ragCfAccountId().trim();
+        cfg.rag.cloudflareApiToken = payload.ragCfApiToken().trim();
+        if (!payload.ragCfModel().isBlank()) cfg.rag.cloudflareModel = payload.ragCfModel().trim();
+
         cfg.behavior.autoGatherWood = payload.autoGatherWood();
         cfg.behavior.autoPickup = payload.autoPickup();
         cfg.behavior.autoGatherCrops = payload.autoGatherCrops();
