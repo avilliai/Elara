@@ -198,11 +198,13 @@ public class ExpeditionGoal extends Goal {
         }
 
         // Outbound exploration waypoints
+        boolean isRoam = "roam".equalsIgnoreCase(st.mode);
         if (st.currentWaypoint == null || elara.getBlockPos().isWithinDistance(st.currentWaypoint, 4.5) || waypointStuckTicks > 80) {
             st.stepIndex++;
             waypointStuckTicks = 0;
             assist.reset();
-            if (st.stepIndex * 16 >= st.maxDistance) {
+            int maxSteps = isRoam ? 6 : Math.max(2, st.maxDistance / 16);
+            if (st.stepIndex > maxSteps) {
                 st.returning = true;
                 return;
             }
@@ -232,6 +234,16 @@ public class ExpeditionGoal extends Goal {
 
     private BlockPos computeNextWaypoint(ExpeditionState st) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return st.startPos;
+
+        // Wide multi-direction sightseeing loop when told "自己逛逛吧 / 到处转转" ("roam")!
+        if ("roam".equalsIgnoreCase(st.mode)) {
+            double angle = (st.stepIndex * 1.15) + (elara.getRandom().nextDouble() * 0.45);
+            double r = 24.0 + (st.stepIndex % 3) * 14.0;
+            int tx = st.startPos.getX() + (int) Math.round(Math.cos(angle) * r);
+            int tz = st.startPos.getZ() + (int) Math.round(Math.sin(angle) * r);
+            return findWalkableNear(sw, tx, elara.getBlockY(), tz);
+        }
+
         int dist = Math.min(st.maxDistance, (st.stepIndex + 1) * 16);
 
         // Snap toward Nether Fortress / Bastion / Spawner blocks if detected ahead!
@@ -246,13 +258,16 @@ public class ExpeditionGoal extends Goal {
 
         int tx = st.startPos.getX() + st.heading.getOffsetX() * dist;
         int tz = st.startPos.getZ() + st.heading.getOffsetZ() * dist;
-        int baseY = elara.getBlockY();
-        // Find walkable Y near baseY (+8 .. -16)
-        for (int dy = 6; dy >= -16; dy--) {
+        return findWalkableNear(sw, tx, elara.getBlockY(), tz);
+    }
+
+    private BlockPos findWalkableNear(ServerWorld sw, int tx, int baseY, int tz) {
+        for (int dy = 8; dy >= -16; dy--) {
             BlockPos ground = new BlockPos(tx, baseY + dy, tz);
             if (sw.getBlockState(ground).isSolidBlock(sw, ground)
                     && sw.getBlockState(ground.up()).isReplaceable()
-                    && sw.getBlockState(ground.up(2)).isReplaceable()) {
+                    && sw.getBlockState(ground.up(2)).isReplaceable()
+                    && sw.getFluidState(ground.up()).isEmpty()) {
                 return ground.up();
             }
         }
@@ -282,6 +297,10 @@ public class ExpeditionGoal extends Goal {
                         st.discoveries.add("下界疣种植区");
                     } else if (b == Blocks.GILDED_BLACKSTONE || b == Blocks.POLISHED_BLACKSTONE_BRICKS) {
                         st.discoveries.add("猪灵堡垒遗迹");
+                    } else if (b == Blocks.BELL) {
+                        st.discoveries.add("村庄(" + p.getX() + "," + p.getY() + "," + p.getZ() + ")");
+                    } else if (b == Blocks.CRYING_OBSIDIAN) {
+                        st.discoveries.add("废弃传送门(" + p.getX() + "," + p.getY() + "," + p.getZ() + ")");
                     } else if (b == Blocks.DIAMOND_ORE || b == Blocks.DEEPSLATE_DIAMOND_ORE) {
                         if (WorkUtil.isExposed(sw, p)) st.discoveries.add("裸露钻石矿(" + p.getX() + "," + p.getY() + "," + p.getZ() + ")");
                     } else if (b == Blocks.ANCIENT_DEBRIS) {
@@ -320,6 +339,8 @@ public class ExpeditionGoal extends Goal {
 
     private void finishAndReport(ServerWorld sw, ExpeditionState st) {
         elara.setExpedition(null);
+        elara.clearGarrison();
+        elara.setFollowing(true);
         StringBuilder summary = new StringBuilder();
         if (!st.kills.isEmpty()) {
             summary.append("清掉了 ");

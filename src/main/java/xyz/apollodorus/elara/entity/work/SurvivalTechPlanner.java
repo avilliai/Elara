@@ -41,9 +41,19 @@ public final class SurvivalTechPlanner {
     public enum Status { READY_NOW, STEP_QUEUED, BLOCKED }
     public record PlanOutcome(Status status, String detail) {}
 
-    /** Determines the minimum vanilla pickaxe Item needed to harvest drops from {@code st}, or null if none. */
+    /**
+     * Determines the minimum pickaxe Item needed to harvest drops from {@code st} (works for BOTH vanilla
+     * {@code BlockTags.NEEDS_*_TOOL} AND arbitrary modded ores via {@link ItemStack#isSuitableFor} probing!).
+     */
     public static Item requiredPickaxeFor(BlockState st) {
         if (st == null || !st.isToolRequired()) return null;
+        Item[] ladder = {
+            Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.IRON_PICKAXE,
+            Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE
+        };
+        for (Item pick : ladder) {
+            if (new ItemStack(pick).isSuitableFor(st)) return pick;
+        }
         if (st.isIn(BlockTags.NEEDS_DIAMOND_TOOL)) return Items.DIAMOND_PICKAXE;
         if (st.isIn(BlockTags.NEEDS_IRON_TOOL)) return Items.IRON_PICKAXE;
         if (st.isIn(BlockTags.NEEDS_STONE_TOOL)) return Items.STONE_PICKAXE;
@@ -100,13 +110,21 @@ public final class SurvivalTechPlanner {
                 return planDiamondPickaxe(sw, elara, rootReason, visiting);
             }
 
-            // 1. Try direct crafting right now if all ingredients are already in inventory!
+            // 1. Try direct Crafting, Stonecutting, or Smithing Transform right now if ingredients are already in inventory!
             CraftUtil.Result directCraft = CraftUtil.craft(elara, targetItem, missingCount);
             if (directCraft.ok() && elara.countItem(targetItem) >= neededCount) {
                 return new PlanOutcome(Status.READY_NOW, "已直接合成" + WorkUtil.displayName(targetItem));
             }
+            if (xyz.apollodorus.elara.modpack.ModpackRecipeInspector.tryStonecut(sw, elara, targetItem, missingCount)
+                    && elara.countItem(targetItem) >= neededCount) {
+                return new PlanOutcome(Status.READY_NOW, "已用切石机切出" + WorkUtil.displayName(targetItem));
+            }
+            if (xyz.apollodorus.elara.modpack.ModpackRecipeInspector.trySmithingTransform(sw, elara, targetItem)
+                    && elara.countItem(targetItem) >= neededCount) {
+                return new PlanOutcome(Status.READY_NOW, "已在锻造台升级出" + WorkUtil.displayName(targetItem));
+            }
 
-            // 2. Is targetItem produced by Furnace Smelting (e.g. iron_ingot, gold_ingot, cooked_beef, glass, charcoal)?
+            // 2. Is targetItem produced by Furnace Smelting (e.g. iron_ingot, gold_ingot, cooked_beef, glass, charcoal, modded ingots)?
             AbstractCookingRecipe smeltRecipe = SmeltUtil.findSmeltRecipe(sw, targetItem);
             if (smeltRecipe != null) {
                 return planSmeltingChain(sw, elara, targetItem, neededCount, null, rootReason, visiting);
@@ -117,19 +135,65 @@ public final class SurvivalTechPlanner {
                 return planFurnaceAcquisition(sw, elara, rootReason, visiting);
             }
 
-            // 4. Is targetItem a Crafting recipe missing sub-ingredients (e.g. bucket, shield, iron_chestplate, torch, bed)?
-            var missingRaw = CraftUtil.getMissingRawMaterials(elara, targetItem);
-            if (!missingRaw.isEmpty()) {
-                for (Item sub : missingRaw) {
-                    PlanOutcome subOut = planForItem(sw, elara, sub, 3, rootReason, visiting);
-                    if (subOut.status != Status.READY_NOW) return subOut;
-                }
-                if (CraftUtil.craft(elara, targetItem, missingCount).ok()) {
-                    return new PlanOutcome(Status.READY_NOW, "已备齐材料并合成" + WorkUtil.displayName(targetItem));
+            // 4. Universal Modpack & Multi-Station Recursive Recipe Graph (Crafting, Stonecutting, Smithing, Create/Modded Machines!)
+            var universalRecipes = xyz.apollodorus.elara.modpack.ModpackRecipeInspector.findRecipesFor(sw, targetItem);
+            if (!universalRecipes.isEmpty() && visiting.size() <= Math.max(3, xyz.apollodorus.elara.config.ConfigManager.get().behavior.craftMaxDepth + 1)) {
+                for (var recipeNode : universalRecipes) {
+                    if (recipeNode.ingredients().isEmpty()) continue;
+                    int batches = Math.max(1, (missingCount + recipeNode.outputCount() - 1) / recipeNode.outputCount());
+                    boolean possibleBranch = true;
+
+                    for (var slot : recipeNode.ingredients()) {
+                        int needIng = slot.count() * batches;
+                        int ownedAlt = countAnyAlternative(elara, slot.alternatives());
+                        if (ownedAlt >= needIng) continue;
+
+                        PlanOutcome branchOut = null;
+                        for (Item alt : slot.alternatives()) {
+                            if (visiting.contains(alt)) continue;
+                            PlanOutcome attempt = planForItem(sw, elara, alt, elara.countItem(alt) + (needIng - ownedAlt), rootReason, visiting);
+                            if (attempt.status != Status.BLOCKED) {
+                                branchOut = attempt;
+                                break;
+                            }
+                            if (branchOut == null) branchOut = attempt;
+                        }
+                        if (branchOut == null || branchOut.status == Status.BLOCKED) {
+                            possibleBranch = false;
+                            break;
+                        }
+                        if (branchOut.status == Status.STEP_QUEUED) {
+                            return branchOut;
+                        }
+                    }
+
+                    if (!possibleBranch) continue;
+
+                    // All ingredients for this recipeNode are now in Elara's backpack!
+                    if (CraftUtil.craft(elara, targetItem, missingCount).ok()
+                            || xyz.apollodorus.elara.modpack.ModpackRecipeInspector.tryStonecut(sw, elara, targetItem, missingCount)
+                            || xyz.apollodorus.elara.modpack.ModpackRecipeInspector.trySmithingTransform(sw, elara, targetItem)) {
+                        return new PlanOutcome(Status.READY_NOW, "已备齐前置材料并制成" + WorkUtil.displayName(targetItem));
+                    }
+
+                    // Modded custom processing station (e.g. Create Mechanical Press, Mixer, Farmers Delight Cooking Pot):
+                    if (!recipeNode.isVanillaExecutable()) {
+                        if (recipeNode.stationBlock() != null) {
+                            BlockPos stPos = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, s -> s.isOf(recipeNode.stationBlock()), null);
+                            if (stPos != null) {
+                                elara.getNavigation().startMovingTo(stPos.getX() + 0.5, stPos.getY(), stPos.getZ() + 0.5, 1.1);
+                                return new PlanOutcome(Status.BLOCKED,
+                                    "做「" + WorkUtil.displayName(targetItem) + "」的前置原料我都备齐在包里啦！这步需要用旁边的【"
+                                    + recipeNode.stationName() + "】加工（" + recipeNode.recipeTypeId() + "），我走过去了，你帮我投料或教我操作一下呗~");
+                            }
+                        }
+                        return new PlanOutcome(Status.BLOCKED,
+                            xyz.apollodorus.elara.modpack.ModpackRecipeInspector.summarizeHumanReadable(sw, elara, targetItem));
+                    }
                 }
             }
 
-            // 5. Is targetItem a gatherable world block/ore (e.g. raw_iron, coal, cobblestone, diamond, oak_log, sand)?
+            // 5. Is targetItem a gatherable world block/ore (e.g. raw_iron, coal, cobblestone, diamond, oak_log, sand, modded ore)?
             return planWorldGather(sw, elara, targetItem, missingCount, rootReason, visiting);
         } finally {
             visiting.remove(targetItem);
@@ -336,6 +400,12 @@ public final class SurvivalTechPlanner {
         return new PlanOutcome(Status.BLOCKED, "附近没找到「" + WorkUtil.displayName(rawItem) + "」矿脉或资源");
     }
 
+    private static int countAnyAlternative(ElaraEntity elara, java.util.List<Item> alts) {
+        int total = 0;
+        for (Item alt : alts) total += elara.countItem(alt);
+        return total;
+    }
+
     private static BlockState sampleSourceBlockFor(Item rawItem) {
         if (rawItem == Items.DIAMOND) return Blocks.DIAMOND_ORE.getDefaultState();
         if (rawItem == Items.EMERALD) return Blocks.EMERALD_ORE.getDefaultState();
@@ -363,10 +433,19 @@ public final class SurvivalTechPlanner {
 
     private static boolean queueNearestBlockTask(ServerWorld sw, ElaraEntity elara,
                                                  java.util.function.Predicate<BlockState> pred, Task task) {
-        BlockPos found = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 22, pred, null);
-        if (found == null) return false;
-        pushPriorityTask(elara, task);
-        return true;
+        Set<BlockPos> exclude = new HashSet<>();
+        for (int tries = 0; tries < 12; tries++) {
+            BlockPos found = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 22, pred, exclude);
+            if (found == null) return false;
+            BlockState st = sw.getBlockState(found);
+            if (WorkUtil.isLog(st) && !WorkUtil.isNaturalTreeLog(sw, found)) {
+                exclude.add(found);
+                continue;
+            }
+            pushPriorityTask(elara, task);
+            return true;
+        }
+        return false;
     }
 
     private static void pushPriorityTask(ElaraEntity elara, Task task) {

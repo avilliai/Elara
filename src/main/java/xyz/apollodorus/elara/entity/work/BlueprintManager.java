@@ -2,7 +2,6 @@ package xyz.apollodorus.elara.entity.work;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -52,15 +51,15 @@ public final class BlueprintManager {
     private BlueprintManager() {}
 
     public static Path blueprintsDir() {
-        Path d = FabricLoader.getInstance().getConfigDir().resolve("elara-blueprints");
+        Path d = xyz.apollodorus.elara.platform.ElaraPlatform.configDir().resolve("elara-blueprints");
         try { Files.createDirectories(d); } catch (Exception ignored) {}
         return d;
     }
 
     public static List<String> listAvailableNames() {
         Set<String> names = new LinkedHashSet<>(List.of(
-            "cabin(小木屋)", "bridge(向前搭桥)", "platform(平整平台)",
-            "stairs_up(向上阶梯)", "stairs_down(向下矿道)", "wall(防御矮墙)"
+            "cabin(小木屋/可调尺寸)", "tower(瞭望哨塔)", "warehouse(工棚仓库)", "pen(牧场围栏)",
+            "bridge(向前搭桥)", "platform(平整平台)", "stairs_up(向上阶梯)", "stairs_down(向下矿道)", "wall(防御矮墙)"
         ));
         Path dir = blueprintsDir();
         if (Files.isDirectory(dir)) {
@@ -75,9 +74,14 @@ public final class BlueprintManager {
         return new ArrayList<>(names);
     }
 
-    /** Resolves a built-in template or custom JSON blueprint by name/alias. */
+    /** Resolves a built-in template or custom JSON blueprint by name/alias, with optional size and material override! */
     public static Blueprint resolve(String rawName, int sizeParam) {
-        if (rawName == null || rawName.isBlank()) return builtInCabin();
+        return resolve(rawName, sizeParam, null);
+    }
+
+    public static Blueprint resolve(String rawName, int sizeParam, String materialParam) {
+        String wallMat = resolveMaterialBlockId(materialParam);
+        if (rawName == null || rawName.isBlank()) return applyMaterial(builtInCabin(5), wallMat);
         String key = rawName.trim().toLowerCase(Locale.ROOT);
 
         // 1. Check custom learned blueprint on disk first!
@@ -85,33 +89,66 @@ public final class BlueprintManager {
         if (Files.isRegularFile(custom)) {
             try {
                 Blueprint bp = GSON.fromJson(Files.readString(custom, StandardCharsets.UTF_8), Blueprint.class);
-                if (bp != null && bp.steps != null && !bp.steps.isEmpty()) return bp;
+                if (bp != null && bp.steps != null && !bp.steps.isEmpty()) return applyMaterial(bp, wallMat);
             } catch (Exception e) {
                 LOGGER.warn("[elara] failed reading blueprint {}: {}", custom, e.toString());
             }
         }
 
         // 2. Built-in parametric survival blueprints
+        if (key.contains("tower") || key.contains("塔") || key.contains("哨塔") || key.contains("瞭望")) {
+            return applyMaterial(builtInWatchtower(Math.clamp(sizeParam > 0 ? sizeParam : 8, 5, 15)), wallMat);
+        }
+        if (key.contains("pen") || key.contains("fence") || key.contains("牧场") || key.contains("围栏")
+                || key.contains("羊圈") || key.contains("牛圈") || key.contains("畜栏")) {
+            return builtInAnimalPen(Math.clamp(sizeParam > 0 ? sizeParam : 7, 5, 15));
+        }
+        if (key.contains("warehouse") || key.contains("shed") || key.contains("pavilion")
+                || key.contains("仓库") || key.contains("工棚") || key.contains("凉亭") || key.contains("亭")) {
+            return applyMaterial(builtInPavilion(Math.clamp(sizeParam > 0 ? sizeParam : 7, 5, 11)), wallMat);
+        }
         if (key.contains("cabin") || key.contains("house") || key.contains("hut") || key.contains("shelter")
                 || key.contains("木屋") || key.contains("小屋") || key.contains("房子") || key.contains("庇护所") || key.contains("火柴盒")) {
-            return builtInCabin();
+            return applyMaterial(builtInCabin(Math.clamp(sizeParam > 0 ? sizeParam : 5, 5, 11)), wallMat);
         }
         if (key.contains("bridge") || key.contains("桥")) {
-            return builtInBridge(Math.clamp(sizeParam > 0 ? sizeParam : 10, 4, 24));
+            return applyMaterial(builtInBridge(Math.clamp(sizeParam > 0 ? sizeParam : 10, 4, 24)), wallMat);
         }
         if (key.contains("platform") || key.contains("平") || key.contains("地基")) {
-            return builtInPlatform(Math.clamp(sizeParam > 0 ? sizeParam : 7, 3, 13));
+            return applyMaterial(builtInPlatform(Math.clamp(sizeParam > 0 ? sizeParam : 7, 3, 13)), wallMat);
         }
         if (key.contains("stairs_down") || key.contains("down") || key.contains("矿道") || key.contains("下挖") || key.contains("向下")) {
             return builtInStairsDown(Math.clamp(sizeParam > 0 ? sizeParam : 8, 3, 16));
         }
         if (key.contains("stair") || key.contains("梯")) {
-            return builtInStairsUp(Math.clamp(sizeParam > 0 ? sizeParam : 8, 3, 16));
+            return applyMaterial(builtInStairsUp(Math.clamp(sizeParam > 0 ? sizeParam : 8, 3, 16)), wallMat);
         }
         if (key.contains("wall") || key.contains("墙") || key.contains("掩体")) {
-            return builtInWall(Math.clamp(sizeParam > 0 ? sizeParam : 7, 3, 15));
+            return applyMaterial(builtInWall(Math.clamp(sizeParam > 0 ? sizeParam : 7, 3, 15)), wallMat);
         }
         return null;
+    }
+
+    private static String resolveMaterialBlockId(String materialParam) {
+        if (materialParam == null || materialParam.isBlank()) return null;
+        Block b = WorkUtil.resolveBlock(materialParam.trim());
+        if (b != null && b != Blocks.AIR) {
+            return Registries.BLOCK.getId(b).toString();
+        }
+        return null;
+    }
+
+    private static Blueprint applyMaterial(Blueprint bp, String matBlockId) {
+        if (bp == null || matBlockId == null) return bp;
+        List<Step> out = new ArrayList<>(bp.steps().size());
+        for (Step st : bp.steps()) {
+            if ("minecraft:oak_planks".equals(st.blockId()) || "minecraft:cobblestone".equals(st.blockId())) {
+                out.add(new Step(st.df(), st.dy(), st.dr(), matBlockId));
+            } else {
+                out.add(st);
+            }
+        }
+        return new Blueprint(bp.name(), bp.description() + " (" + matBlockId + ")", out);
     }
 
     /** Scans player-built blocks around {@code origin} and saves them as a reusable JSON blueprint! */
@@ -158,14 +195,18 @@ public final class BlueprintManager {
 
     // --- Built-in Survival Blueprints ---
 
-    private static Blueprint builtInCabin() {
+    private static Blueprint builtInCabin(int size) {
+        int oddSize = (size % 2 == 0) ? size + 1 : size;
+        int half = oddSize / 2;
+        int dfStart = 2;
+        int dfEnd = dfStart + oddSize - 1;
+        int midDf = (dfStart + dfEnd) / 2;
         List<Step> s = new ArrayList<>();
-        // 5x5 cabin placed 2..6 blocks in front of anchor
-        for (int df = 2; df <= 6; df++) {
-            for (int dr = -2; dr <= 2; dr++) {
-                s.add(new Step(df, -1, dr, "minecraft:cobblestone")); // floor
-                // clear interior
-                if (df > 2 && df < 6 && dr > -2 && dr < 2) {
+
+        for (int df = dfStart; df <= dfEnd; df++) {
+            for (int dr = -half; dr <= half; dr++) {
+                s.add(new Step(df, -1, dr, "minecraft:cobblestone"));
+                if (df > dfStart && df < dfEnd && dr > -half && dr < half) {
                     s.add(new Step(df, 0, dr, "air"));
                     s.add(new Step(df, 1, dr, "air"));
                     s.add(new Step(df, 2, dr, "air"));
@@ -173,33 +214,125 @@ public final class BlueprintManager {
             }
         }
         for (int dy = 0; dy <= 2; dy++) {
-            for (int df = 2; df <= 6; df++) {
-                for (int dr = -2; dr <= 2; dr++) {
-                    boolean edge = (df == 2 || df == 6 || dr == -2 || dr == 2);
+            for (int df = dfStart; df <= dfEnd; df++) {
+                for (int dr = -half; dr <= half; dr++) {
+                    boolean edge = (df == dfStart || df == dfEnd || dr == -half || dr == half);
                     if (!edge) continue;
-                    // Front doorway at df=2, dr=0, dy=0..1
-                    if (df == 2 && dr == 0 && dy <= 1) {
+                    if (df == dfStart && dr == 0 && dy <= 1) {
                         s.add(new Step(df, dy, dr, "air"));
                         continue;
                     }
-                    // Side windows at dy=1, df=4, dr=+-2
-                    if (dy == 1 && df == 4 && Math.abs(dr) == 2) {
+                    if (dy == 1 && df == midDf && Math.abs(dr) == half) {
                         s.add(new Step(df, dy, dr, "air"));
                         continue;
                     }
-                    boolean corner = (df == 2 || df == 6) && Math.abs(dr) == 2;
+                    boolean corner = (df == dfStart || df == dfEnd) && Math.abs(dr) == half;
                     s.add(new Step(df, dy, dr, corner ? "minecraft:oak_log" : "minecraft:oak_planks"));
                 }
             }
         }
-        // Roof at dy=3
-        for (int df = 2; df <= 6; df++) {
-            for (int dr = -2; dr <= 2; dr++) {
+        for (int df = dfStart; df <= dfEnd; df++) {
+            for (int dr = -half; dr <= half; dr++) {
                 s.add(new Step(df, 3, dr, "minecraft:oak_planks"));
             }
         }
-        s.add(new Step(5, 0, 0, "minecraft:torch"));
-        return new Blueprint("cabin", "5x5 实用生存小木屋", s);
+        s.add(new Step(dfEnd - 1, 0, 0, "minecraft:torch"));
+        return new Blueprint("cabin", oddSize + "x" + oddSize + " 实用生存小木屋", s);
+    }
+
+    private static Blueprint builtInWatchtower(int height) {
+        List<Step> s = new ArrayList<>();
+        for (int df = 2; df <= 6; df++) {
+            for (int dr = -2; dr <= 2; dr++) {
+                s.add(new Step(df, -1, dr, "minecraft:cobblestone"));
+            }
+        }
+        for (int dy = 0; dy < height; dy++) {
+            for (int df = 2; df <= 6; df++) {
+                for (int dr = -2; dr <= 2; dr++) {
+                    boolean edge = (df == 2 || df == 6 || Math.abs(dr) == 2);
+                    if (!edge) {
+                        s.add(new Step(df, dy, dr, "air"));
+                        continue;
+                    }
+                    if (df == 2 && dr == 0 && dy <= 1) {
+                        s.add(new Step(df, dy, dr, "air"));
+                        continue;
+                    }
+                    if (dy % 3 == 2 && ((df == 4 && Math.abs(dr) == 2) || (dr == 0 && df == 6))) {
+                        s.add(new Step(df, dy, dr, "air"));
+                        continue;
+                    }
+                    boolean corner = (df == 2 || df == 6) && Math.abs(dr) == 2;
+                    s.add(new Step(df, dy, dr, corner ? "minecraft:oak_log" : "minecraft:cobblestone"));
+                }
+            }
+            // Internal spiral stepping blocks up the inside perimeter
+            int stepSide = dy % 4;
+            switch (stepSide) {
+                case 0 -> s.add(new Step(3, dy, -1, "minecraft:oak_planks"));
+                case 1 -> s.add(new Step(5, dy, -1, "minecraft:oak_planks"));
+                case 2 -> s.add(new Step(5, dy,  1, "minecraft:oak_planks"));
+                default -> s.add(new Step(3, dy,  1, "minecraft:oak_planks"));
+            }
+        }
+        // Observation deck + battlements
+        for (int df = 2; df <= 6; df++) {
+            for (int dr = -2; dr <= 2; dr++) {
+                if (df == 3 && dr == 1) continue; // stairwell exit opening
+                s.add(new Step(df, height, dr, "minecraft:oak_planks"));
+                boolean edge = (df == 2 || df == 6 || Math.abs(dr) == 2);
+                if (edge && ((df + dr) & 1) == 0) {
+                    s.add(new Step(df, height + 1, dr, "minecraft:cobblestone"));
+                }
+            }
+        }
+        s.add(new Step(4, height + 1, 0, "minecraft:torch"));
+        return new Blueprint("tower", "5x5x" + height + " 瞭望哨塔", s);
+    }
+
+    private static Blueprint builtInPavilion(int size) {
+        int odd = (size % 2 == 0) ? size + 1 : size;
+        int half = odd / 2;
+        int dfStart = 2, dfEnd = dfStart + odd - 1;
+        List<Step> s = new ArrayList<>();
+        for (int df = dfStart; df <= dfEnd; df++) {
+            for (int dr = -half; dr <= half; dr++) {
+                s.add(new Step(df, -1, dr, "minecraft:cobblestone"));
+                boolean corner = (df == dfStart || df == dfEnd) && Math.abs(dr) == half;
+                for (int dy = 0; dy <= 2; dy++) {
+                    s.add(new Step(df, dy, dr, corner ? "minecraft:oak_log" : "air"));
+                }
+                s.add(new Step(df, 3, dr, "minecraft:oak_planks"));
+            }
+        }
+        s.add(new Step((dfStart + dfEnd) / 2, 0, 0, "minecraft:torch"));
+        return new Blueprint("warehouse", odd + "x" + odd + " 敞开式工棚/凉亭", s);
+    }
+
+    private static Blueprint builtInAnimalPen(int size) {
+        int odd = (size % 2 == 0) ? size + 1 : size;
+        int half = odd / 2;
+        int dfStart = 2, dfEnd = dfStart + odd - 1;
+        List<Step> s = new ArrayList<>();
+        for (int df = dfStart; df <= dfEnd; df++) {
+            for (int dr = -half; dr <= half; dr++) {
+                boolean edge = (df == dfStart || df == dfEnd || Math.abs(dr) == half);
+                if (!edge) {
+                    s.add(new Step(df, 0, dr, "air"));
+                    continue;
+                }
+                if (df == dfStart && dr == 0) {
+                    s.add(new Step(df, 0, dr, "minecraft:oak_fence_gate"));
+                } else {
+                    s.add(new Step(df, 0, dr, "minecraft:oak_fence"));
+                }
+                if ((df == dfStart || df == dfEnd) && Math.abs(dr) == half) {
+                    s.add(new Step(df, 1, dr, "minecraft:torch"));
+                }
+            }
+        }
+        return new Blueprint("pen", odd + "x" + odd + " 牧场木围栏", s);
     }
 
     private static Blueprint builtInBridge(int length) {

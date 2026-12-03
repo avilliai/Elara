@@ -1,11 +1,11 @@
 package xyz.apollodorus.elara.client.screen;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import xyz.apollodorus.elara.net.TaskCancelPayload;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 import xyz.apollodorus.elara.screen.CompanionScreenData;
 
 import java.util.ArrayList;
@@ -66,7 +66,7 @@ public class CompanionTaskScreen extends Screen {
 
     private void cancel(int idx) {
         if (idx < 0 || idx >= rows.size()) return;
-        if (entityId >= 0) ClientPlayNetworking.send(new TaskCancelPayload(entityId, idx));
+        if (entityId >= 0) ElaraPlatform.sendToServer(new TaskCancelPayload(entityId, idx));
         List<String> updated = new ArrayList<>(rows);
         updated.remove(idx);
         if (this.client != null) this.client.setScreen(new CompanionTaskScreen(entityId, updated));

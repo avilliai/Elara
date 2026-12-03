@@ -3,9 +3,9 @@ package xyz.apollodorus.elara.modpack;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
-import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +51,7 @@ public final class LearnedKnowledgeStore {
     private LearnedKnowledgeStore() {}
 
     public static Path file() {
-        return FabricLoader.getInstance().getConfigDir().resolve("elara-knowledge.json");
+        return ElaraPlatform.configDir().resolve("elara-knowledge.json");
     }
 
     public static synchronized void ensureLoaded() {

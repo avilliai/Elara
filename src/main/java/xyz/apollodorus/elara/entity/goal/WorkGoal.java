@@ -449,10 +449,15 @@ public class WorkGoal extends Goal {
 
     private BlockPos scanVisibleTarget(World world, Vec3d eyes, int radius,
                                        Predicate<BlockState> pred, Set<BlockPos> exclude, long now) {
-        for (int tries = 0; tries < 14; tries++) {
+        for (int tries = 0; tries < 20; tries++) {
             BlockPos p = WorkUtil.findNearestBlock(world, elara.getBlockPos(), radius, pred, exclude);
             if (p == null) return null;
             BlockState st = world.getBlockState(p);
+            if (WorkUtil.isLog(st) && !WorkUtil.isNaturalTreeLog(world, p)) {
+                exclude.add(p);
+                blacklist(now, p);
+                continue;
+            }
             if (WorkUtil.isOre(st)) {
                 if (!WorkUtil.isExposed(world, p) || !WorkUtil.isTrulyVisibleOrExposed(world, eyes, p)) {
                     exclude.add(p);
@@ -473,19 +478,37 @@ public class WorkGoal extends Goal {
     }
 
     private boolean isBlacklistedBlock(BlockState st) {
-        if (elara.getGatherBlacklist().isEmpty()) return false;
-        Block block = st.getBlock();
-        Item item = BLOCK_ITEM.get(block);
-        if (item == null) {
-            item = block.asItem();
-            if (item == Items.AIR) return false;
-        }
-        return elara.isGatherBlacklisted(item);
+        return isBlacklistedForEntity(elara, st);
     }
 
-    private static Predicate<BlockState> predicateForTask(Task t) {
+    private static boolean isBlacklistedForEntity(ElaraEntity entity, BlockState st) {
+        if (entity == null || entity.getGatherBlacklist().isEmpty()) return false;
+        Block block = st.getBlock();
+        Item blockAsItem = block.asItem();
+        if (blockAsItem != Items.AIR && entity.isGatherBlacklisted(blockAsItem)) return true;
+        Item dropItem = BLOCK_ITEM.get(block);
+        if (dropItem != null && entity.isGatherBlacklisted(dropItem)) return true;
+        if ((block == Blocks.COPPER_ORE || block == Blocks.DEEPSLATE_COPPER_ORE)
+                && (entity.isGatherBlacklisted(Items.RAW_COPPER) || entity.isGatherBlacklisted(Items.COPPER_INGOT))) {
+            return true;
+        }
+        if ((block == Blocks.GOLD_ORE || block == Blocks.DEEPSLATE_GOLD_ORE || block == Blocks.NETHER_GOLD_ORE)
+                && (entity.isGatherBlacklisted(Items.RAW_GOLD) || entity.isGatherBlacklisted(Items.GOLD_INGOT) || entity.isGatherBlacklisted(Items.GOLD_NUGGET))) {
+            return true;
+        }
+        if (block == Blocks.NETHER_QUARTZ_ORE && entity.isGatherBlacklisted(Items.QUARTZ)) {
+            return true;
+        }
+        return false;
+    }
+
+    private Predicate<BlockState> predicateForTask(Task t) {
+        return predicateForTask(elara, t);
+    }
+
+    private static Predicate<BlockState> predicateForTask(ElaraEntity entity, Task t) {
         return switch (t.kind) {
-            case MINE -> WorkUtil::isOre;
+            case MINE -> st -> WorkUtil.isOre(st) && !isBlacklistedForEntity(entity, st);
             case CHOP -> WorkUtil::isLog;
             case HARVEST -> WorkUtil::isMatureCrop;
             case OBTAIN -> predicateForItem(t.item);
@@ -517,14 +540,26 @@ public class WorkGoal extends Goal {
     }
 
     public static boolean isGettable(Task t) {
-        return t != null && predicateForTask(t) != null;
+        return t != null && predicateForTask(null, t) != null;
     }
 
     public static boolean hasNearbyTarget(ElaraEntity elara, Task t) {
-        Predicate<BlockState> pred = (t == null) ? null : predicateForTask(t);
+        Predicate<BlockState> pred = (t == null) ? null : predicateForTask(elara, t);
         if (pred == null) return false;
         int radius = ConfigManager.get().behavior.workSearchRadius;
-        return WorkUtil.findNearestBlock(elara.getEntityWorld(), elara.getBlockPos(), radius, pred, null) != null;
+        World world = elara.getEntityWorld();
+        Set<BlockPos> exclude = new HashSet<>();
+        for (int tries = 0; tries < 12; tries++) {
+            BlockPos p = WorkUtil.findNearestBlock(world, elara.getBlockPos(), radius, pred, exclude);
+            if (p == null) return false;
+            BlockState st = world.getBlockState(p);
+            if (WorkUtil.isLog(st) && !WorkUtil.isNaturalTreeLog(world, p)) {
+                exclude.add(p);
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     private void blacklist(long now, BlockPos pos) {

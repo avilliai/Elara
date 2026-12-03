@@ -1,6 +1,5 @@
 package xyz.apollodorus.elara.client.screen;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -10,6 +9,7 @@ import xyz.apollodorus.elara.client.ElaraClient;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.net.ConfigUpdatePayload;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 /**
  * In-game config editor supporting custom displayName, custom Form 1 &amp; Form 2 skins,
@@ -110,7 +110,7 @@ public class CompanionConfigScreen extends Screen {
         cfg.persona.skinTextureForm2 = skin2Field.getText().trim();
         ElaraClient.reloadSkins();
 
-        ClientPlayNetworking.send(new ConfigUpdatePayload(
+        ElaraPlatform.sendToServer(new ConfigUpdatePayload(
             nameField.getText().trim(), skin1Field.getText().trim(), skin2Field.getText().trim(),
             llmUrl.getText().trim(), llmKey.getText().trim(), llmModel.getText().trim(), llmFastModel.getText().trim(),
             ttsUrl.getText().trim(), ttsSpeaker.getText().trim(), ttsInstruction.getText().trim(),

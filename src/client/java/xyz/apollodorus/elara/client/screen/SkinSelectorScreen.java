@@ -1,6 +1,5 @@
 package xyz.apollodorus.elara.client.screen;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
@@ -16,6 +15,7 @@ import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.net.ConfigUpdatePayload;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -242,16 +242,14 @@ public class SkinSelectorScreen extends Screen {
         ConfigManager.save(cfg);
         ElaraClient.reloadSkins();
 
-        if (ClientPlayNetworking.canSend(ConfigUpdatePayload.ID)) {
-            ClientPlayNetworking.send(new ConfigUpdatePayload(
-                cfg.persona.displayName, cfg.persona.skinTexture, cfg.persona.skinTextureForm2,
-                cfg.llm.baseURL, cfg.llm.apiKey, cfg.llm.model, cfg.llm.fastModel,
-                cfg.tts.url, cfg.tts.speaker, cfg.tts.instruction,
-                cfg.tts.enabled, cfg.llm.fastDecisionEnabled,
-                cfg.behavior.autoGatherWood, cfg.behavior.autoPickup, cfg.behavior.autoGatherCrops,
-                cfg.behavior.autoStorage, cfg.behavior.autoLight, cfg.behavior.autoFish, cfg.behavior.autoFarm
-            ));
-        }
+        ElaraPlatform.sendToServer(new ConfigUpdatePayload(
+            cfg.persona.displayName, cfg.persona.skinTexture, cfg.persona.skinTextureForm2,
+            cfg.llm.baseURL, cfg.llm.apiKey, cfg.llm.model, cfg.llm.fastModel,
+            cfg.tts.url, cfg.tts.speaker, cfg.tts.instruction,
+            cfg.tts.enabled, cfg.llm.fastDecisionEnabled,
+            cfg.behavior.autoGatherWood, cfg.behavior.autoPickup, cfg.behavior.autoGatherCrops,
+            cfg.behavior.autoStorage, cfg.behavior.autoLight, cfg.behavior.autoFish, cfg.behavior.autoFarm
+        ));
         if (this.client != null) this.client.setScreen(parent);
     }
 

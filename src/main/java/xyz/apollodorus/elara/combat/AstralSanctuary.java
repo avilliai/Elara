@@ -167,7 +167,8 @@ public final class AstralSanctuary {
             LivingEntity living = (LivingEntity) e;
             Vec3d p = living.getEntityPos();
             StarlightAbilities.drawStarBeam(world, p.add(0, 8.0, 0), p.add(0, 0.3, 0), GOLD);
-            living.damage(world, world.getDamageSources().indirectMagic(elara, elara), (float) b.domainPulseDamage);
+            float pulseMult = (float) (b.domainPulseDamage / Math.max(1.0, b.rangedDamage));
+            ElaraCombatEngine.dealAbilityDamage(world, elara, living, pulseMult, null);
             living.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 60, 0, false, false));
             world.spawnParticles(ParticleTypes.END_ROD, p.x, p.y + 0.6, p.z, 8, 0.3, 0.3, 0.3, 0.06);
             struck++;

@@ -40,31 +40,12 @@ public final class ActionExecutor {
         ItemStack st = elara.getInventory().getStack(slot);
         ServerWorld sw = (ServerWorld) elara.getEntityWorld();
 
-        if (st.contains(DataComponentTypes.FOOD)) {
-            elara.heal(6.0f);
-            sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_GENERIC_EAT, SoundCategory.NEUTRAL, 1.0f, 1.0f);
-            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.2, elara.getZ(), 5, 0.3, 0.3, 0.3, 0.05);
-            elara.getInventory().removeStack(slot, 1);
-            SpeechBus.speak(elara, "好美味~ 补充能量啦！");
-            return true;
-        }
-
-        if (st.isOf(Items.POTION) || st.isOf(Items.SPLASH_POTION)) {
-            elara.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 200, 1));
-            elara.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 400, 1));
-            sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_GENERIC_DRINK, SoundCategory.NEUTRAL, 1.0f, 1.0f);
-            sw.spawnParticles(ParticleTypes.HAPPY_VILLAGER, elara.getX(), elara.getY() + 1.0, elara.getZ(), 10, 0.3, 0.3, 0.3, 0.05);
-            elara.getInventory().removeStack(slot, 1);
-            SpeechBus.speak(elara, "药剂生效了，感觉变敏捷了！");
-            return true;
-        }
-
-        if (st.isOf(Items.MILK_BUCKET)) {
-            elara.clearStatusEffects();
-            sw.playSound(null, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_GENERIC_DRINK, SoundCategory.NEUTRAL, 1.0f, 1.0f);
-            elara.getInventory().setStack(slot, new ItemStack(Items.BUCKET));
-            SpeechBus.speak(elara, "呼……负面状态都消除了。");
-            return true;
+        if (st.contains(DataComponentTypes.FOOD) || st.contains(DataComponentTypes.CONSUMABLE)
+                || st.isOf(Items.POTION) || st.isOf(Items.SPLASH_POTION) || st.isOf(Items.MILK_BUCKET)) {
+            if (elara.consumeInventorySlot(sw, slot)) {
+                SpeechBus.speak(elara, "用上啦~ 状态舒服多了！");
+                return true;
+            }
         }
 
         if (st.isOf(Items.WATER_BUCKET)) {

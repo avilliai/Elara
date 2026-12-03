@@ -43,21 +43,25 @@ public class WanderNearOwnerGoal extends Goal {
     @Override
     public boolean canStart() {
         if (elara.getTask() != null || elara.getTarget() != null) return false;
+        if (elara.getExpedition() != null || elara.getActiveBuildJob() != null
+                || elara.getStationDuty() != null || elara.getActiveSmeltJob() != null) return false;
         if (!elara.getNavigation().isIdle()) return false;
 
         PlayerEntity owner = elara.getOwner();
         boolean following = elara.isFollowing();
-        if (following) {
-            if (owner == null) return false;
-            // Only potter about once he's actually loitering nearby; if he's covering ground, FollowOwnerGoal has her.
-            if (!elara.isOwnerLoitering()) return false;
-            double leash = elara.effectiveFollowStartDistance();
-            if (elara.squaredDistanceTo(owner) > leash * leash) return false;
+        if (!following) {
+            // When explicitly told to stop/wait, stand calmly in place instead of doing pointless micro-shuffles!
+            return false;
         }
+        if (owner == null) return false;
+        // Only potter about once he's actually loitering nearby; if he's covering ground, FollowOwnerGoal has her.
+        if (!elara.isOwnerLoitering()) return false;
+        double leash = elara.effectiveFollowStartDistance();
+        if (elara.squaredDistanceTo(owner) > leash * leash) return false;
         // Rare trigger → she mostly just rests, varying when she next stirs.
-        if (elara.getRandom().nextInt(130) != 0) return false;
+        if (elara.getRandom().nextInt(180) != 0) return false;
 
-        pickTarget(owner, following);
+        pickTarget(owner, true);
         return true;
     }
 

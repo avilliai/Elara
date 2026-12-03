@@ -2,7 +2,10 @@ package xyz.apollodorus.elara.client.render;
 
 import net.minecraft.client.render.entity.BipedEntityRenderer;
 import net.minecraft.client.render.entity.EntityRendererFactory;
+import net.minecraft.client.render.entity.feature.ArmorFeatureRenderer;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
+import net.minecraft.client.render.entity.model.EntityModelLayers;
+import net.minecraft.client.render.entity.model.EquipmentModelData;
 import net.minecraft.entity.EntityPose;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -11,12 +14,17 @@ import net.minecraft.util.Identifier;
 import xyz.apollodorus.elara.client.ElaraClient;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
-/** Renders Elara with her customizable Form 1 &amp; Form 2 skins and choreographed animations. */
+/** Renders Elara with her customizable Form 1 &amp; Form 2 skins, worn armor, and choreographed animations. */
 public class ElaraEntityRenderer
         extends BipedEntityRenderer<ElaraEntity, ElaraRenderState, ElaraEntityModel> {
 
     public ElaraEntityRenderer(EntityRendererFactory.Context ctx) {
         super(ctx, new ElaraEntityModel(ctx.getPart(ModEntityModelLayers.ELARA)), 0.5f);
+        this.addFeature(new ArmorFeatureRenderer<>(
+            this,
+            EquipmentModelData.mapToEntityModel(EntityModelLayers.PLAYER_EQUIPMENT, ctx.getEntityModels(), ElaraEntityModel::new),
+            ctx.getEquipmentRenderer()
+        ));
     }
 
     @Override

@@ -2,9 +2,9 @@ package xyz.apollodorus.elara.entity;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -51,7 +51,7 @@ public final class DownedManager {
     private static volatile Store store = new Store();
 
     private static Path path() {
-        return FabricLoader.getInstance().getConfigDir().resolve("elara-downed.json");
+        return ElaraPlatform.configDir().resolve("elara-downed.json");
     }
 
     public static void load() {

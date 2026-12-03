@@ -1,10 +1,10 @@
 package xyz.apollodorus.elara.command;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.entity.SpawnReason;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -34,9 +34,8 @@ import xyz.apollodorus.elara.util.CompanionFinder;
 public final class ElaraCommands {
     private ElaraCommands() {}
 
-    public static void register() {
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            dispatcher.register(CommandManager.literal("elara")
+    public static void registerDispatcher(CommandDispatcher<ServerCommandSource> dispatcher) {
+        dispatcher.register(CommandManager.literal("elara")
                 .then(CommandManager.literal("summon").executes(ElaraCommands::summon))
                 .then(CommandManager.literal("come").executes(ctx -> claimAndFollow(ctx, "commands.elara.come")))
                 .then(CommandManager.literal("follow").executes(ctx -> claimAndFollow(ctx, "commands.elara.follow")))
@@ -98,6 +97,8 @@ public final class ElaraCommands {
                         .executes(ctx -> operateCmd(ctx, StringArgumentType.getString(ctx, "block")))))
                 .then(CommandManager.literal("explore")
                     .executes(ctx -> exploreCmd(ctx, "scout", 72))
+                    .then(CommandManager.literal("roam")
+                        .executes(ctx -> exploreCmd(ctx, "roam", 56)))
                     .then(CommandManager.literal("scout")
                         .executes(ctx -> exploreCmd(ctx, "scout", 72))
                         .then(CommandManager.argument("distance", IntegerArgumentType.integer(24, 140))
@@ -106,10 +107,18 @@ public final class ElaraCommands {
                         .executes(ctx -> exploreCmd(ctx, "raid", 80))
                         .then(CommandManager.argument("distance", IntegerArgumentType.integer(24, 140))
                             .executes(ctx -> exploreCmd(ctx, "raid", IntegerArgumentType.getInteger(ctx, "distance"))))))
+                .then(CommandManager.literal("recipe")
+                    .then(CommandManager.argument("item", StringArgumentType.greedyString())
+                        .executes(ElaraCommands::recipeCmd)))
+                .then(CommandManager.literal("avoid")
+                    .then(CommandManager.argument("item", StringArgumentType.greedyString())
+                        .executes(ctx -> blacklistCmd(ctx, true))))
+                .then(CommandManager.literal("allow")
+                    .then(CommandManager.argument("item", StringArgumentType.greedyString())
+                        .executes(ctx -> blacklistCmd(ctx, false))))
                 .then(CommandManager.literal("say")
                     .then(CommandManager.argument("text", StringArgumentType.greedyString())
                         .executes(ElaraCommands::say))));
-        });
     }
 
     private static int defCount() { return ConfigManager.get().behavior.defaultGatherCount; }
@@ -129,12 +138,10 @@ public final class ElaraCommands {
     }
 
     private static int claimAndFollow(CommandContext<ServerCommandSource> ctx, String key) {
-        ElaraEntity comp = require(ctx);
-        if (comp == null) return 0;
         ServerPlayerEntity p = ctx.getSource().getPlayer();
-        if (p != null) comp.setOwnerUuid(p.getUuid());
-        comp.setFollowing(true);
-        comp.clearGarrison();
+        ElaraEntity comp = p != null ? CompanionFinder.forOwnerOrNearest(p, 128.0) : require(ctx);
+        if (comp == null) { ctx.getSource().sendError(Text.literal("没有找到你的同伴。")); return 0; }
+        Tools.recallToOwner(comp, p);
         ctx.getSource().sendFeedback(() -> Text.translatable(key), false);
         return 1;
     }
@@ -367,10 +374,43 @@ public final class ElaraCommands {
         return 1;
     }
 
+    private static int recipeCmd(CommandContext<ServerCommandSource> ctx) {
+        ElaraEntity comp = require(ctx);
+        if (comp == null || !(comp.getEntityWorld() instanceof ServerWorld sw)) return 0;
+        String query = StringArgumentType.getString(ctx, "item");
+        Item target = WorkUtil.resolveItem(query);
+        if (target == null) {
+            ctx.getSource().sendError(Text.literal("未找到物品：" + query));
+            return 0;
+        }
+        String summary = xyz.apollodorus.elara.modpack.ModpackRecipeInspector.summarizeHumanReadable(sw, comp, target);
+        ctx.getSource().sendFeedback(() -> Text.literal("[配方规划] " + summary), false);
+        return 1;
+    }
+
+    private static int blacklistCmd(CommandContext<ServerCommandSource> ctx, boolean avoid) {
+        ElaraEntity comp = require(ctx);
+        if (comp == null) return 0;
+        String query = StringArgumentType.getString(ctx, "item");
+        Item target = WorkUtil.resolveItem(query);
+        if (target == null) {
+            ctx.getSource().sendError(Text.literal("未找到物品：" + query));
+            return 0;
+        }
+        if (avoid) {
+            comp.addGatherBlacklist(target);
+            ctx.getSource().sendFeedback(() -> Text.literal("已加入采集黑名单：" + WorkUtil.displayName(target)), false);
+        } else {
+            comp.removeGatherBlacklist(target);
+            ctx.getSource().sendFeedback(() -> Text.literal("已移出采集黑名单：" + WorkUtil.displayName(target)), false);
+        }
+        return 1;
+    }
+
     private static ElaraEntity require(CommandContext<ServerCommandSource> ctx) {
         ServerPlayerEntity p = ctx.getSource().getPlayer();
         if (p == null) return null;
-        ElaraEntity comp = CompanionFinder.nearest(p, 64.0);
+        ElaraEntity comp = CompanionFinder.forOwnerOrNearest(p, 64.0);
         if (comp == null) ctx.getSource().sendError(Text.translatable("commands.elara.none"));
         return comp;
     }

@@ -3,6 +3,7 @@
 build/
 run/
 lib/
+dist/
 # Bundled toolchain (downloaded locally, not committed)
 .jdks/
 # Generator scratch

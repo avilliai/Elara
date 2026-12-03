@@ -1,6 +1,5 @@
 package xyz.apollodorus.elara.ai;
 
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
@@ -8,6 +7,7 @@ import net.minecraft.util.Formatting;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.net.SpeechPayload;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 /** Delivers Elara's spoken lines to nearby players' chat boxes and triggers client bubbles + Breeze TTS. */
 public final class SpeechBus {
@@ -32,7 +32,7 @@ public final class SpeechBus {
                 p.sendMessage(Text.literal("<" + name + "> ").formatted(Formatting.AQUA)
                     .append(Text.literal(clean).formatted(Formatting.WHITE)), false);
             }
-            ServerPlayNetworking.send(p, new SpeechPayload(elara.getId(), text));
+            ElaraPlatform.sendToPlayer(p, new SpeechPayload(elara.getId(), text));
         }
     }
 }

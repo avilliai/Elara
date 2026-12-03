@@ -2,7 +2,6 @@ package xyz.apollodorus.elara.modpack;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.component.DataComponentTypes;
@@ -10,14 +9,17 @@ import net.minecraft.component.type.AttributeModifiersComponent;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
 import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.consume.UseAction;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import xyz.apollodorus.elara.ElaraMod;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore.SkillEntry;
@@ -51,36 +53,33 @@ public final class ModpackIntrospector {
 
     private ModpackIntrospector() {}
 
-    /** Registers passive observation hooks so Elara learns modded blocks when the player uses them nearby! */
-    public static void registerObservationHooks() {
-        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (world.isClient() || !(player instanceof ServerPlayerEntity sp)) return ActionResult.PASS;
-            if (player.getClass().getName().contains("FakePlayer")) return ActionResult.PASS;
+    /** Passive block-interaction observer invoked from Fabric/NeoForge/Forge right-click-block hooks. */
+    public static void onPlayerUseBlock(PlayerEntity player, World world, Hand hand, BlockHitResult hitResult) {
+        if (world.isClient() || !(player instanceof ServerPlayerEntity sp) || hitResult == null) return;
+        if (player.getClass().getName().contains("FakePlayer")) return;
 
-            BlockPos pos = hitResult.getBlockPos();
-            BlockState st = world.getBlockState(pos);
-            Identifier bid = Registries.BLOCK.getId(st.getBlock());
-            if ("minecraft".equals(bid.getNamespace())) return ActionResult.PASS;
+        BlockPos pos = hitResult.getBlockPos();
+        BlockState st = world.getBlockState(pos);
+        Identifier bid = Registries.BLOCK.getId(st.getBlock());
+        if ("minecraft".equals(bid.getNamespace())) return;
 
-            ElaraEntity nearby = CompanionFinder.nearest(sp, 16.0);
-            if (nearby == null || !nearby.isOwner(sp)) return ActionResult.PASS;
+        ElaraEntity nearby = CompanionFinder.nearest(sp, 16.0);
+        if (nearby == null || !nearby.isOwner(sp)) return;
 
-            long now = world.getTime();
-            String idStr = bid.toString();
-            BlockTapCounter prev = RECENT_TAPS.get(sp.getUuid());
-            if (prev != null && prev.blockId.equals(idStr) && now - prev.firstTick <= 200L) {
-                int nextCount = prev.count + 1;
-                RECENT_TAPS.put(sp.getUuid(), new BlockTapCounter(idStr, nextCount, prev.firstTick));
-                if (nextCount == 4 && LearnedKnowledgeStore.get(idStr) == null) {
-                    String locName = st.getBlock().getName().getString();
-                    LearnedKnowledgeStore.learn(idStr, "block_station", "hold_use", 5,
-                        "观察玩家学会：站在「" + locName + "」旁持续右键即可驱动/操作它");
-                }
-            } else {
-                RECENT_TAPS.put(sp.getUuid(), new BlockTapCounter(idStr, 1, now));
+        long now = world.getTime();
+        String idStr = bid.toString();
+        BlockTapCounter prev = RECENT_TAPS.get(sp.getUuid());
+        if (prev != null && prev.blockId.equals(idStr) && now - prev.firstTick <= 200L) {
+            int nextCount = prev.count + 1;
+            RECENT_TAPS.put(sp.getUuid(), new BlockTapCounter(idStr, nextCount, prev.firstTick));
+            if (nextCount == 4 && LearnedKnowledgeStore.get(idStr) == null) {
+                String locName = st.getBlock().getName().getString();
+                LearnedKnowledgeStore.learn(idStr, "block_station", "hold_use", 5,
+                    "观察玩家学会：站在「" + locName + "」旁持续右键即可驱动/操作它");
             }
-            return ActionResult.PASS;
-        });
+        } else {
+            RECENT_TAPS.put(sp.getUuid(), new BlockTapCounter(idStr, 1, now));
+        }
     }
 
     /** True if {@code stack} is a modded gun, wand, bow, or learned ranged weapon. */

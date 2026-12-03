@@ -30,7 +30,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
         float age = state.renderAge;
 
-        // Form 2 (星穹觉醒): graceful celestial mid-air levitation posture
+        // Form 2: graceful celestial mid-air levitation posture
         if (state.formTwo) {
             float hover = MathHelper.sin(age * 0.10f);
             float sway  = MathHelper.sin(age * 0.06f);
@@ -55,26 +55,82 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             this.leftArm.roll  -= 0.04f + breath * 0.02f;
         }
 
-        if (state.animId == ElaraEntity.ANIM_NONE || state.animDuration <= 0.0f) return;
-        float t = MathHelper.clamp(state.animElapsedTicks / state.animDuration, 0.0f, 1.0f);
-        if (t >= 1.0f) return;
-        float env = envelope(t, 0.16f, 0.24f);
-
-        switch (state.animId) {
-            case ElaraEntity.ANIM_F1_1A -> animF1Sweep(t, env);
-            case ElaraEntity.ANIM_F1_2A -> animF1TwinCrescent(t, env);
-            case ElaraEntity.ANIM_F1_3A -> animF1StarHalo(t, env);
-            case ElaraEntity.ANIM_F1_4A -> animF1StarVolley(t, env);
-            case ElaraEntity.ANIM_F1_SKILL -> animF1StarveilWaltz(t, env);
-            case ElaraEntity.ANIM_ULT_AWAKEN -> animAstralAscension(t, env);
-            case ElaraEntity.ANIM_F2_1A -> animF2DaggerFan(t, env);
-            case ElaraEntity.ANIM_F2_2A -> animF2CrossSlash(t, env);
-            case ElaraEntity.ANIM_F2_3A -> animF2StarArray(t, env);
-            case ElaraEntity.ANIM_F2_4A -> animF2StarfallPillar(t, env);
-            case ElaraEntity.ANIM_F2_SKILL -> animF2AstralJudgment(t, env);
-            case ElaraEntity.ANIM_DODGE_DASH -> animCelestialBlink(t, env);
-            default -> {}
+        if (state.animId != ElaraEntity.ANIM_NONE && state.animDuration > 0.0f) {
+            float t = MathHelper.clamp(state.animElapsedTicks / state.animDuration, 0.0f, 1.0f);
+            if (t < 1.0f) {
+                float env = envelope(t, 0.16f, 0.24f);
+                switch (state.animId) {
+                    case ElaraEntity.ANIM_F1_1A -> animF1Sweep(t, env);
+                    case ElaraEntity.ANIM_F1_2A -> animF1TwinCrescent(t, env);
+                    case ElaraEntity.ANIM_F1_3A -> animF1StarHalo(t, env);
+                    case ElaraEntity.ANIM_F1_4A -> animF1StarVolley(t, env);
+                    case ElaraEntity.ANIM_F1_SKILL -> animF1StarveilWaltz(t, env);
+                    case ElaraEntity.ANIM_ULT_AWAKEN -> animAstralAscension(t, env);
+                    case ElaraEntity.ANIM_F2_1A -> animF2DaggerFan(t, env);
+                    case ElaraEntity.ANIM_F2_2A -> animF2CrossSlash(t, env);
+                    case ElaraEntity.ANIM_F2_3A -> animF2StarArray(t, env);
+                    case ElaraEntity.ANIM_F2_4A -> animF2StarfallPillar(t, env);
+                    case ElaraEntity.ANIM_F2_SKILL -> animF2AstralJudgment(t, env);
+                    case ElaraEntity.ANIM_DODGE_DASH -> animCelestialBlink(t, env);
+                    default -> {}
+                }
+            }
         }
+
+        // Always weld hip & shoulder pivots to the rotated torso so leaning in mid-air NEVER detaches legs from body!
+        if (!state.isInSneakingPose) {
+            syncJointsToBody(state);
+        }
+    }
+
+    /**
+     * Exact 3D rigid-body kinematics matching {@link ModelPart#rotate} (ZYX intrinsic: pitch X -> yaw Y -> roll Z).
+     * Because {@code rightLeg}, {@code leftLeg}, {@code rightArm}, and {@code leftArm} are siblings of {@code body}
+     * rather than children in {@link BipedEntityModel}, any {@code body.pitch} or {@code body.roll} (especially
+     * backward/forward aerial leans) otherwise shifts the waist away from `(±1.9, 12, 0)` and visibly splits the waist.
+     */
+    private void syncJointsToBody(ElaraRenderState state) {
+        this.body.pitch = MathHelper.clamp(this.body.pitch, -16f * DEG, 22f * DEG);
+
+        attachLimbToBody(this.rightLeg, -1.9f, 12.0f);
+        attachLimbToBody(this.leftLeg,   1.9f, 12.0f);
+        attachLimbToBody(this.rightArm, -5.0f,  2.0f);
+        attachLimbToBody(this.leftArm,   5.0f,  2.0f);
+
+        // Smoothly follow torso tilt with partial hip follow-through when airborne or in Form 2 so posture stays fluid
+        if (state.formTwo || Math.abs(this.body.pitch) > 0.04f) {
+            float follow = this.body.pitch * 0.45f;
+            this.rightLeg.pitch += follow;
+            this.leftLeg.pitch  += follow;
+            this.rightLeg.yaw = this.body.yaw;
+            this.leftLeg.yaw  = this.body.yaw;
+        }
+    }
+
+    private void attachLimbToBody(ModelPart limb, float localX, float localY) {
+        float cp = MathHelper.cos(this.body.pitch);
+        float sp = MathHelper.sin(this.body.pitch);
+        float cy = MathHelper.cos(this.body.yaw);
+        float sy = MathHelper.sin(this.body.yaw);
+        float cr = MathHelper.cos(this.body.roll);
+        float sr = MathHelper.sin(this.body.roll);
+
+        // 1. Rotate by pitch around X
+        float x1 = localX;
+        float y1 = localY * cp;
+        float z1 = localY * sp;
+        // 2. Rotate by yaw around Y
+        float x2 = x1 * cy + z1 * sy;
+        float y2 = y1;
+        float z2 = -x1 * sy + z1 * cy;
+        // 3. Rotate by roll around Z
+        float x3 = x2 * cr - y2 * sr;
+        float y3 = x2 * sr + y2 * cr;
+        float z3 = z2;
+
+        limb.originX = this.body.originX + x3;
+        limb.originY = this.body.originY + y3;
+        limb.originZ = this.body.originZ + z3;
     }
 
     private void animF1Sweep(float t, float env) {

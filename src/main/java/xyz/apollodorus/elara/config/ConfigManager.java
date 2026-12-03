@@ -5,9 +5,9 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.reflect.TypeToken;
-import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -44,7 +44,7 @@ public final class ConfigManager {
     private ConfigManager() {}
 
     private static Path path() {
-        return FabricLoader.getInstance().getConfigDir().resolve("elara.json");
+        return ElaraPlatform.configDir().resolve("elara.json");
     }
 
     public static ElaraConfig get() {

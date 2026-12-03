@@ -27,7 +27,7 @@ public final class ElaraEntities {
         Registries.ENTITY_TYPE,
         COMPANION_KEY,
         EntityType.Builder.create(ElaraEntity::new, SpawnGroup.CREATURE)
-            .dimensions(0.6f, 1.8f)
+            .dimensions(0.50f, 1.8f)
             .maxTrackingRange(64)
             .build(COMPANION_KEY)
     );

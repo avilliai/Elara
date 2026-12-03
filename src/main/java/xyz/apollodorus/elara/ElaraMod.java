@@ -1,5 +1,6 @@
 package xyz.apollodorus.elara;
 
+import com.google.gson.JsonObject;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -61,43 +62,18 @@ public class ElaraMod implements ModInitializer {
         ModScreens.register();
         DownedManager.load();
         ModNetworking.registerCommon();
+        xyz.apollodorus.elara.platform.ElaraPlatform.setS2CSender(ServerPlayNetworking::send);
         BRAIN = new ChatBrain();
         LearnedKnowledgeStore.ensureLoaded();
-        ModpackIntrospector.registerObservationHooks();
-        ElaraCommands.register();
+        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register(
+            (dispatcher, registryAccess, environment) -> ElaraCommands.registerDispatcher(dispatcher));
 
         // In-game config screen sync (C2S)
-        ServerPlayNetworking.registerGlobalReceiver(ConfigUpdatePayload.ID, (payload, context) -> {
-            ElaraConfig cfg = ConfigManager.get();
-            if (!payload.displayName().isBlank()) cfg.persona.displayName = payload.displayName().trim();
-            cfg.persona.skinTexture = payload.skinTexture().trim();
-            cfg.persona.skinTextureForm2 = payload.skinTextureForm2().trim();
-            cfg.llm.baseURL = payload.llmBaseURL().trim();
-            cfg.llm.apiKey = payload.llmApiKey().trim();
-            cfg.llm.model = payload.llmModel().trim();
-            cfg.llm.fastModel = payload.llmFastModel().trim();
-            cfg.llm.fastDecisionEnabled = payload.fastDecisionEnabled();
-            cfg.tts.enabled = payload.ttsEnabled();
-            cfg.tts.url = payload.ttsUrl().trim();
-            cfg.tts.speaker = payload.ttsSpeaker().trim();
-            cfg.tts.instruction = payload.ttsInstruction().trim();
-            cfg.behavior.autoGatherWood = payload.autoGatherWood();
-            cfg.behavior.autoPickup = payload.autoPickup();
-            cfg.behavior.autoGatherCrops = payload.autoGatherCrops();
-            cfg.behavior.autoStorage = payload.autoStorage();
-            cfg.behavior.autoLight = payload.autoLight();
-            cfg.behavior.autoFish = payload.autoFish();
-            cfg.behavior.autoFarm = payload.autoFarm();
-            ConfigManager.save(cfg);
-            context.player().sendMessage(Text.literal("「" + cfg.persona.displayName + "」的配置已保存并生效~"), false);
-        });
+        ServerPlayNetworking.registerGlobalReceiver(ConfigUpdatePayload.ID, (payload, context) ->
+            applyConfigUpdate(context.player(), payload));
 
-        ServerPlayNetworking.registerGlobalReceiver(TaskCancelPayload.ID, (payload, context) -> {
-            if (context.player().getEntityWorld().getEntityById(payload.entityId()) instanceof ElaraEntity comp
-                && comp.isOwner(context.player())) {
-                comp.cancelTask(payload.index());
-            }
-        });
+        ServerPlayNetworking.registerGlobalReceiver(TaskCancelPayload.ID, (payload, context) ->
+            applyTaskCancel(context.player(), payload));
 
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
             String text = message.getContent().getString();
@@ -142,6 +118,7 @@ public class ElaraMod implements ModInitializer {
 
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
             if (world.isClient() || hand != Hand.MAIN_HAND || hitResult == null) return ActionResult.PASS;
+            ModpackIntrospector.onPlayerUseBlock(player, world, hand, hitResult);
             BlockPos pos = hitResult.getBlockPos();
             BlockState st = world.getBlockState(pos);
             if (!isContainerBlock(st)) return ActionResult.PASS;
@@ -192,12 +169,73 @@ public class ElaraMod implements ModInitializer {
         LOGGER.info("[elara] Elara AI Companion initialized.");
     }
 
-    private static void handlePlayerChat(ServerPlayerEntity sender, String text) {
+    public static void applyConfigUpdate(ServerPlayerEntity player, ConfigUpdatePayload payload) {
+        ElaraConfig cfg = ConfigManager.get();
+        if (!payload.displayName().isBlank()) cfg.persona.displayName = payload.displayName().trim();
+        cfg.persona.skinTexture = payload.skinTexture().trim();
+        cfg.persona.skinTextureForm2 = payload.skinTextureForm2().trim();
+        cfg.llm.baseURL = payload.llmBaseURL().trim();
+        cfg.llm.apiKey = payload.llmApiKey().trim();
+        cfg.llm.model = payload.llmModel().trim();
+        cfg.llm.fastModel = payload.llmFastModel().trim();
+        cfg.llm.fastDecisionEnabled = payload.fastDecisionEnabled();
+        cfg.tts.enabled = payload.ttsEnabled();
+        cfg.tts.url = payload.ttsUrl().trim();
+        cfg.tts.speaker = payload.ttsSpeaker().trim();
+        cfg.tts.instruction = payload.ttsInstruction().trim();
+        cfg.behavior.autoGatherWood = payload.autoGatherWood();
+        cfg.behavior.autoPickup = payload.autoPickup();
+        cfg.behavior.autoGatherCrops = payload.autoGatherCrops();
+        cfg.behavior.autoStorage = payload.autoStorage();
+        cfg.behavior.autoLight = payload.autoLight();
+        cfg.behavior.autoFish = payload.autoFish();
+        cfg.behavior.autoFarm = payload.autoFarm();
+        ConfigManager.save(cfg);
+        if (player != null) {
+            player.sendMessage(Text.literal("「" + cfg.persona.displayName + "」的配置已保存并生效~"), false);
+        }
+    }
+
+    public static void applyTaskCancel(ServerPlayerEntity player, TaskCancelPayload payload) {
+        if (player != null && player.getEntityWorld().getEntityById(payload.entityId()) instanceof ElaraEntity comp
+                && comp.isOwner(player)) {
+            comp.cancelTask(payload.index());
+        }
+    }
+
+    public static void handlePlayerChat(ServerPlayerEntity sender, String text) {
         double radius = ConfigManager.get().behavior.chatRadius;
-        ElaraEntity comp = CompanionFinder.nearest(sender, radius);
+        ElaraEntity comp = CompanionFinder.forOwnerOrNearest(sender, radius);
         if (comp == null) return;
         if (comp.getOwnerUuid() == null) comp.setOwnerUuid(sender.getUuid());
+
+        // Instant deterministic response for unambiguous recall / free-roam instructions even at long range!
+        String trimmed = text.trim();
+        if (isRecallIntent(trimmed)) {
+            xyz.apollodorus.elara.ai.Tools.recallToOwner(comp, sender);
+        } else if (isFreeRoamIntent(trimmed)) {
+            JsonObject args = new JsonObject();
+            args.addProperty("mode", "roam");
+            args.addProperty("distance", 56);
+            args.addProperty("duration_seconds", 90);
+            xyz.apollodorus.elara.ai.Tools.startExpedition(comp, sender, args);
+        }
+
         if (BRAIN != null) BRAIN.handleChat(sender, comp, text);
+    }
+
+    private static boolean isRecallIntent(String s) {
+        if (s.contains("别") || s.contains("不要") || s.contains("不用") || s.contains("先不")) return false;
+        return s.equals("过来") || s.equals("快过来") || s.equals("回来") || s.equals("快回来")
+            || s.contains("过来找我") || s.contains("来找我") || s.contains("到我这") || s.contains("跟我走")
+            || s.contains("跟上我") || s.equals("跟上") || s.equals("集合") || s.contains("回来汇合");
+    }
+
+    private static boolean isFreeRoamIntent(String s) {
+        if (s.contains("别") || s.contains("不要") || s.contains("不用")) return false;
+        return s.contains("自己逛逛") || s.contains("到处逛逛") || s.contains("四处逛逛")
+            || s.contains("到处转转") || s.contains("四处转转") || s.contains("自由活动")
+            || s.contains("自己去玩") || s.contains("随便逛逛");
     }
 
     private static void recordEpisodeForOwner(ServerPlayerEntity player, String text) {

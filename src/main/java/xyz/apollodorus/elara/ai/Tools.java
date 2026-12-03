@@ -62,8 +62,8 @@ public final class Tools {
 
     public static JsonArray definitions() {
         JsonArray arr = new JsonArray();
-        arr.add(fn("follow_player", "跟着玩家一起走、过来汇合时使用。", emptyParams()));
-        arr.add(fn("stop_moving", "停在原地等待、取消当前采集任务时使用。", emptyParams()));
+        arr.add(fn("follow_player", "跟着玩家一起走、过来汇合、回到玩家身边时使用（会自动解除停留/驻守/外派并立刻赶回）。", emptyParams()));
+        arr.add(fn("stop_moving", "仅当玩家明确要求『停在原地不动/原地等待』时使用；若玩家说『自己逛逛/到处转转』请调用 start_expedition(mode='roam')，切勿用此工具！", emptyParams()));
         arr.add(fn("guard_area", "留守在当前位置约15格内看家/守点（优先于跟随；让你跟上时自动解除）。", emptyParams()));
         arr.add(fn("mine_ore", "去附近挖矿石。", countParam("数量，不填默认16")));
         arr.add(fn("chop_logs", "去附近砍树收集原木。", countParam("数量，不填默认16")));
@@ -119,9 +119,10 @@ public final class Tools {
         arr.add(fn("evaluate_inventory", "检查并自动换上背包里最好的护甲/装备，并返回背包摘要。", emptyParams()));
 
         JsonObject buildProps = new JsonObject();
-        buildProps.add("blueprint", prop("string", "蓝图名：cabin(小木屋)/bridge(搭桥)/platform(平台)/stairs_up(上阶梯)/stairs_down(下矿阶梯)/wall(围墙) 或已学会的自定义蓝图名"));
-        buildProps.add("size", prop("integer", "可选长度/尺寸（如桥长10、平台7）"));
-        arr.add(fn("build_structure", "按内置或已学会的蓝图动手建造结构（会自动从背包拿木板/圆石等方块逐格搭建）。", object(buildProps)));
+        buildProps.add("blueprint", prop("string", "蓝图名：cabin(小木屋)/tower(瞭望哨塔)/warehouse(工棚凉亭)/pen(牧场围栏)/bridge(搭桥)/platform(平台)/stairs_up(上阶梯)/stairs_down(下矿阶梯)/wall(围墙) 或已学会的自定义蓝图名"));
+        buildProps.add("size", prop("integer", "可选尺寸/长度/高度（如房屋边长7、塔高9、桥长12）"));
+        buildProps.add("material", prop("string", "可选主建材名称（如 石砖/云杉木板/圆石/深板岩砖，留空自动用背包木板与石头）"));
+        arr.add(fn("build_structure", "按内置参数化蓝图或玩家教过的自定义蓝图动手建造结构（自动平整空间并从背包拿方块逐格搭建）。", object(buildProps)));
 
         JsonObject learnBuildProps = new JsonObject();
         learnBuildProps.add("name", prop("string", "给这个结构起个名字（如 哨塔、小亭子）"));
@@ -142,6 +143,11 @@ public final class Tools {
 
         arr.add(fn("inspect_modded_stuff", "查看背包与玩家手中的整合包物品ID、周围模组方块以及已掌握的技能知识库。", emptyParams()));
 
+        JsonObject recipeProps = new JsonObject();
+        recipeProps.add("item", prop("string", "要查询配方链的原版或整合包物品名/注册ID"));
+        recipeProps.add("depth", prop("integer", "递归展开前置层级（默认3，范围1-5）"));
+        arr.add(fn("inspect_recipe_chain", "读取服务端全部原版与整合包配方表（工作台/熔炉/高炉/切石机/锻造台/机械动力等模组机器），返回指定物品如何制作及包内已有材料情况。", object(recipeProps)));
+
         JsonObject saveSkillProps = new JsonObject();
         saveSkillProps.add("id", prop("string", "物品或方块的注册ID（如 create:hand_crank 或 tacz:modern_kinetic_gun）"));
         saveSkillProps.add("category", prop("string", "block_station | ranged_weapon | melee_weapon | accessory | utility_item"));
@@ -151,12 +157,12 @@ public final class Tools {
         arr.add(fn("save_learned_skill", "把玩家教你的整合包机关/枪械/饰品用法永久记入知识库。", object(saveSkillProps)));
 
         JsonObject expProps = new JsonObject();
-        expProps.add("mode", prop("string", "scout(分头向前侦察探路并汇报发现) 或 raid(自主推进清剿下界要塞/刷怪笼/据点并搜刮战利品)"));
+        expProps.add("mode", prop("string", "roam(自己到处逛逛/大范围散步观光并留意村庄矿脉，结束后自动回来) | scout(分头向前侦察探路并汇报发现) | raid(自主推进清剿下界要塞/刷怪笼/据点并搜刮战利品)"));
         expProps.add("target", prop("string", "可选探索目标描述（如 下界要塞、刷怪笼、前方洞穴）"));
         expProps.add("direction", prop("string", "可选方向：forward(玩家朝向，默认)/north/south/east/west"));
         expProps.add("distance", prop("integer", "探索推进距离（默认72格，范围24-140）"));
         expProps.add("duration_seconds", prop("integer", "最长外派秒数（默认75秒，结束后自动返回玩家身边汇报）"));
-        arr.add(fn("start_expedition", "当玩家让你分头探索、去前面探路或去把前面的地狱要塞/据点刷了时调用：独立远征战斗搜刮并在归来后汇报所有发现！", object(expProps)));
+        arr.add(fn("start_expedition", "当玩家让你『自己逛逛吧/到处转转』(mode='roam')、分头探索探路(mode='scout')或去把前面的地狱要塞/据点刷了(mode='raid')时调用！", object(expProps)));
         return arr;
     }
 
@@ -167,11 +173,14 @@ public final class Tools {
             switch (name) {
                 case "follow_player":
                 case "come_to_player":
-                    if (owner != null) elara.setOwnerUuid(owner.getUuid());
-                    elara.setFollowing(true);
-                    elara.clearGarrison();
+                    recallToOwner(elara, owner);
                     return ok();
                 case "stop_moving":
+                    if (elara.getExpedition() != null
+                            && "roam".equalsIgnoreCase(elara.getExpedition().mode)
+                            && elara.getExpedition().stepIndex <= 1) {
+                        return "{\"ok\":true,\"roaming\":true}";
+                    }
                     elara.setFollowing(false);
                     elara.clearTask();
                     elara.getNavigation().stop();
@@ -282,6 +291,13 @@ public final class Tools {
                     return useModdedItemNow(elara, args);
                 case "inspect_modded_stuff":
                     return ModpackIntrospector.inspectModdedEnvironment(elara, owner);
+                case "inspect_recipe_chain": {
+                    if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+                    Item target = WorkUtil.resolveItem(str(args, "item"));
+                    int depth = (args != null && args.has("depth") && args.get("depth").isJsonPrimitive())
+                        ? Math.clamp(args.get("depth").getAsInt(), 1, 5) : 3;
+                    return xyz.apollodorus.elara.modpack.ModpackRecipeInspector.inspectRecipeChainJson(sw, elara, target, depth);
+                }
                 case "save_learned_skill":
                     return saveLearnedSkill(args);
                 case "start_expedition":
@@ -293,6 +309,35 @@ public final class Tools {
     }
 
     // --- Play-Together Tool Implementations ---
+
+    /**
+     * Unconditionally clears blocking jobs/expeditions/garrison/roam flags, re-enables following,
+     * and actively navigates or teleports Elara right back to {@code owner}!
+     */
+    public static void recallToOwner(ElaraEntity elara, ServerPlayerEntity owner) {
+        if (elara == null) return;
+        if (owner != null) elara.setOwnerUuid(owner.getUuid());
+        if (elara.isSleeping()) elara.wakeUp();
+        elara.clearTask();
+        elara.clearGarrison();
+        elara.clearSelfBusy();
+        elara.setFreeRoam(0);
+        elara.setIdleWorking(false);
+        elara.setLeadingChest(false);
+        elara.setFollowing(true);
+
+        if (owner != null && owner.isAlive() && !owner.isSpectator()) {
+            double tpDist = ConfigManager.get().behavior.teleportDistance;
+            if (elara.getEntityWorld() != owner.getEntityWorld() && owner.getEntityWorld() instanceof ServerWorld destSw) {
+                elara.teleport(destSw, owner.getX(), owner.getY(), owner.getZ(), java.util.Set.of(), owner.getYaw(), 0.0f, false);
+            } else if (elara.squaredDistanceTo(owner) > tpDist * tpDist) {
+                elara.getNavigation().stop();
+                elara.requestTeleport(owner.getX(), owner.getY(), owner.getZ());
+            } else {
+                elara.getNavigation().startMovingTo(owner, ConfigManager.get().behavior.moveSpeed * 1.4);
+            }
+        }
+    }
 
     private static String huntFood(ElaraEntity elara) {
         List<AnimalEntity> animals = elara.getEntityWorld().getEntitiesByClass(
@@ -535,7 +580,8 @@ public final class Tools {
     public static String startBuildStructure(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
         String bpName = str(args, "blueprint");
         int size = (args != null && args.has("size") && args.get("size").isJsonPrimitive()) ? args.get("size").getAsInt() : 0;
-        BlueprintManager.Blueprint bp = BlueprintManager.resolve(bpName, size);
+        String material = str(args, "material");
+        BlueprintManager.Blueprint bp = BlueprintManager.resolve(bpName, size, material);
         if (bp == null) {
             return err("未知蓝图，可用：" + String.join("/", BlueprintManager.listAvailableNames()));
         }

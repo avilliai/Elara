@@ -217,32 +217,73 @@ public final class ItemAppraiser {
     }
 
     public static int getArmorRating(ItemStack stack) {
-        String path = Registries.ITEM.getId(stack.getItem()).getPath();
-        int base = 0;
-        if (path.contains("netherite")) base = 35;
-        else if (path.contains("diamond")) base = 28;
-        else if (path.contains("iron")) base = 18;
-        else if (path.contains("chainmail")) base = 14;
-        else if (path.contains("golden")) base = 12;
-        else if (path.contains("leather")) base = 8;
-        else base = 10;
-
-        if (stack.hasEnchantments()) base += 6;
+        if (stack == null || stack.isEmpty()) return 0;
+        double armorAttr = 0.0;
+        double toughAttr = 0.0;
+        var mods = stack.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+        if (mods != null) {
+            for (var entry : mods.modifiers()) {
+                if (entry.attribute().equals(net.minecraft.entity.attribute.EntityAttributes.ARMOR)) {
+                    armorAttr += entry.modifier().value();
+                } else if (entry.attribute().equals(net.minecraft.entity.attribute.EntityAttributes.ARMOR_TOUGHNESS)) {
+                    toughAttr += entry.modifier().value();
+                }
+            }
+        }
+        int base;
+        if (armorAttr > 0.0 || toughAttr > 0.0) {
+            base = (int) Math.round(armorAttr * 4.5 + toughAttr * 3.0);
+        } else {
+            String path = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (path.contains("netherite")) base = 35;
+            else if (path.contains("diamond")) base = 28;
+            else if (path.contains("iron")) base = 18;
+            else if (path.contains("chainmail")) base = 14;
+            else if (path.contains("golden")) base = 12;
+            else if (path.contains("leather")) base = 8;
+            else base = 10;
+        }
+        var ench = stack.getEnchantments();
+        if (ench != null && !ench.isEmpty()) {
+            int totalLevels = 0;
+            for (var e : ench.getEnchantmentEntries()) totalLevels += e.getIntValue();
+            base += Math.min(24, 4 + totalLevels * 2);
+        }
         return base;
     }
 
     public static float getWeaponDamage(ItemStack stack) {
-        String path = Registries.ITEM.getId(stack.getItem()).getPath();
-        float base = 1.0f;
-        if (path.contains("netherite")) base = 8.0f;
-        else if (path.contains("diamond")) base = 7.0f;
-        else if (path.contains("iron")) base = 6.0f;
-        else if (path.contains("golden")) base = 4.0f;
-        else if (path.contains("stone")) base = 5.0f;
-        else if (path.contains("wooden")) base = 4.0f;
-
-        if (path.contains("axe")) base += 2.0f;
-        if (stack.hasEnchantments()) base += 2.0f;
+        if (stack == null || stack.isEmpty()) return 0.0f;
+        double bonus = 0.0;
+        var mods = stack.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+        if (mods != null) {
+            for (var entry : mods.modifiers()) {
+                if (entry.attribute().equals(net.minecraft.entity.attribute.EntityAttributes.ATTACK_DAMAGE)) {
+                    bonus += entry.modifier().value();
+                }
+            }
+        }
+        float base;
+        if (bonus > 0.0) {
+            base = 1.0f + (float) bonus;
+        } else {
+            String path = Registries.ITEM.getId(stack.getItem()).getPath();
+            base = 1.0f;
+            if (path.contains("netherite")) base = 8.0f;
+            else if (path.contains("diamond")) base = 7.0f;
+            else if (path.contains("iron")) base = 6.0f;
+            else if (path.contains("golden")) base = 4.0f;
+            else if (path.contains("stone")) base = 5.0f;
+            else if (path.contains("wooden")) base = 4.0f;
+            else if (stack.isOf(xyz.apollodorus.elara.item.ModItems.STARBELL_STAFF)) base = 5.0f;
+            if (path.contains("axe")) base += 2.0f;
+        }
+        var ench = stack.getEnchantments();
+        if (ench != null && !ench.isEmpty()) {
+            int totalLevels = 0;
+            for (var e : ench.getEnchantmentEntries()) totalLevels += e.getIntValue();
+            base += 1.0f + totalLevels * 0.75f;
+        }
         return base;
     }
 

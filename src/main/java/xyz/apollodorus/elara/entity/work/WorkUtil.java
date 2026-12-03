@@ -80,7 +80,81 @@ public final class WorkUtil {
     }
 
     public static boolean isLog(BlockState st) {
-        return st.isIn(BlockTags.LOGS);
+        return st != null && st.isIn(BlockTags.LOGS);
+    }
+
+    /**
+     * Verifies that {@code pos} is a genuinely natural wild tree trunk and NOT part of a Villager house,
+     * roof beam, fence/post, or player-built cabin!
+     * <ul>
+     *   <li>Rejects stripped logs;</li>
+     *   <li>Rejects if any crafted village/building block (planks, cobblestone, stone bricks, stairs, slabs,
+     *       doors, beds, fences, glass, bell, farmland, dirt path, torches, lanterns, chests, workstations)
+     *       exists within a 7x7x7 neighborhood;</li>
+     *   <li>Requires at least 4 natural non-persistent canopy leaf blocks (or Nether fungus cap blocks) above/around.</li>
+     * </ul>
+     */
+    public static boolean isNaturalTreeLog(World world, BlockPos pos) {
+        if (world == null || pos == null) return false;
+        BlockState logState = world.getBlockState(pos);
+        if (!isLog(logState)) return false;
+        String logPath = Registries.BLOCK.getId(logState.getBlock()).getPath();
+        if (logPath.startsWith("stripped_")) return false;
+
+        BlockPos.Mutable cur = new BlockPos.Mutable();
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = -2; dy <= 4; dy++) {
+                    cur.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
+                    BlockState st = world.getBlockState(cur);
+                    if (st.isAir()) continue;
+                    if (isStructureIndicator(st)) return false;
+                }
+            }
+        }
+
+        int naturalCanopy = 0;
+        for (int dy = 0; dy <= 14 && naturalCanopy < 4; dy++) {
+            for (int dx = -3; dx <= 3 && naturalCanopy < 4; dx++) {
+                for (int dz = -3; dz <= 3 && naturalCanopy < 4; dz++) {
+                    cur.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
+                    BlockState st = world.getBlockState(cur);
+                    if (st.isAir()) continue;
+                    if (st.isIn(BlockTags.LEAVES)) {
+                        boolean persistent = st.getOrEmpty(net.minecraft.block.LeavesBlock.PERSISTENT).orElse(false);
+                        if (!persistent) naturalCanopy++;
+                    } else {
+                        Block b = st.getBlock();
+                        if (b == Blocks.NETHER_WART_BLOCK || b == Blocks.WARPED_WART_BLOCK
+                                || b == Blocks.SHROOMLIGHT || b == Blocks.MANGROVE_ROOTS) {
+                            naturalCanopy++;
+                        }
+                    }
+                }
+            }
+        }
+        return naturalCanopy >= 4;
+    }
+
+    private static boolean isStructureIndicator(BlockState st) {
+        if (st.isIn(BlockTags.PLANKS) || st.isIn(BlockTags.DOORS) || st.isIn(BlockTags.TRAPDOORS)
+                || st.isIn(BlockTags.BEDS) || st.isIn(BlockTags.STAIRS) || st.isIn(BlockTags.SLABS)
+                || st.isIn(BlockTags.FENCES) || st.isIn(BlockTags.FENCE_GATES) || st.isIn(BlockTags.WALLS)
+                || st.isIn(BlockTags.WOOL) || st.isIn(BlockTags.WOOL_CARPETS) || st.isIn(BlockTags.TERRACOTTA)) {
+            return true;
+        }
+        Block b = st.getBlock();
+        return b == Blocks.COBBLESTONE || b == Blocks.MOSSY_COBBLESTONE || b == Blocks.STONE_BRICKS
+            || b == Blocks.MOSSY_STONE_BRICKS || b == Blocks.CRACKED_STONE_BRICKS || b == Blocks.SMOOTH_STONE
+            || b == Blocks.BRICKS || b == Blocks.GLASS || b == Blocks.GLASS_PANE
+            || b == Blocks.BELL || b == Blocks.FARMLAND || b == Blocks.DIRT_PATH || b == Blocks.HAY_BLOCK
+            || b == Blocks.TORCH || b == Blocks.WALL_TORCH || b == Blocks.LANTERN || b == Blocks.SOUL_LANTERN
+            || b == Blocks.CAMPFIRE || b == Blocks.CRAFTING_TABLE || b == Blocks.FURNACE
+            || b == Blocks.BLAST_FURNACE || b == Blocks.SMOKER || b == Blocks.CHEST || b == Blocks.BARREL
+            || b == Blocks.COMPOSTER || b == Blocks.LECTERN || b == Blocks.LOOM
+            || b == Blocks.CARTOGRAPHY_TABLE || b == Blocks.FLETCHING_TABLE || b == Blocks.SMITHING_TABLE
+            || b == Blocks.STONECUTTER || b == Blocks.GRINDSTONE || b == Blocks.BREWING_STAND
+            || b == Blocks.CAULDRON || b == Blocks.WATER_CAULDRON || b == Blocks.LADDER;
     }
 
     public static boolean isMatureCrop(BlockState st) {

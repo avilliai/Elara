@@ -1,7 +1,6 @@
 package xyz.apollodorus.elara.modpack;
 
 import com.mojang.authlib.GameProfile;
-import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
@@ -9,6 +8,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
@@ -20,13 +20,14 @@ import net.minecraft.util.math.Vec3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.util.UUID;
 
 /**
- * Bridges {@link ElaraEntity} onto Fabric API's {@link FakePlayer} so she can natively operate
- * player-only modded blocks (Create {@code create:hand_crank}, valves, Farmers Delight skillets, Waystones)
- * AND fire/use modded guns, wands, bows, and gadgets that inspect {@code ServerPlayerEntity} &amp; {@code PlayerInventory}!
+ * Multi-loader FakePlayer bridge (Fabric / NeoForge / Forge) allowing {@link ElaraEntity} to natively
+ * operate player-only modded blocks (Create {@code create:hand_crank}, valves, Farmers Delight skillets, Waystones)
+ * AND fire/use modded guns, wands, bows, and gadgets!
  */
 public final class FakePlayerBridge {
     private static final Logger LOGGER = LoggerFactory.getLogger("elara/fakeplayer");
@@ -34,12 +35,13 @@ public final class FakePlayerBridge {
 
     private FakePlayerBridge() {}
 
-    public static FakePlayer acquire(ServerWorld world, ElaraEntity elara) {
+    public static ServerPlayerEntity acquire(ServerWorld world, ElaraEntity elara) {
         PlayerEntity owner = elara.getOwner();
         UUID profileUuid = owner != null ? owner.getUuid() : (elara.getOwnerUuid() != null ? elara.getOwnerUuid() : FALLBACK_UUID);
         String tag = owner != null ? "[Elara-" + owner.getName().getString() + "]" : "[Elara]";
         if (tag.length() > 16) tag = tag.substring(0, 16);
-        FakePlayer fp = FakePlayer.get(world, new GameProfile(profileUuid, tag));
+        ServerPlayerEntity fp = ElaraPlatform.acquireFakePlayer(world, new GameProfile(profileUuid, tag));
+        if (fp == null) return null;
 
         fp.setPos(elara.getX(), elara.getY(), elara.getZ());
         fp.setYaw(elara.getYaw());
@@ -53,7 +55,8 @@ public final class FakePlayerBridge {
     /** Right-clicks a block in the world as a real ServerPlayerEntity (works with Create Hand Crank, levers, modded machines!). */
     public static boolean interactBlock(ServerWorld world, ElaraEntity elara, BlockPos pos, Direction face, boolean sneak) {
         try {
-            FakePlayer fp = acquire(world, elara);
+            ServerPlayerEntity fp = acquire(world, elara);
+            if (fp == null) return false;
             Vec3d center = Vec3d.ofCenter(pos);
             aimAt(fp, elara.getEyePos(), center);
             fp.setSneaking(sneak);
@@ -78,7 +81,8 @@ public final class FakePlayerBridge {
     /** Punches / left-clicks a block (e.g. note block, dragon egg, Create punchable). */
     public static boolean attackBlock(ServerWorld world, ElaraEntity elara, BlockPos pos, Direction face) {
         try {
-            FakePlayer fp = acquire(world, elara);
+            ServerPlayerEntity fp = acquire(world, elara);
+            if (fp == null) return false;
             BlockState st = world.getBlockState(pos);
             st.onBlockBreakStart(world, pos, fp);
             elara.swingHand(Hand.MAIN_HAND);
@@ -91,7 +95,8 @@ public final class FakePlayerBridge {
     /** Aims at {@code target} (or forward if null) and uses Elara's held modded gun / wand / gadget with full ammo inventory sync! */
     public static boolean useHeldItem(ServerWorld world, ElaraEntity elara, LivingEntity target, boolean sneak, boolean releaseAfterUse) {
         try {
-            FakePlayer fp = acquire(world, elara);
+            ServerPlayerEntity fp = acquire(world, elara);
+            if (fp == null) return false;
             if (target != null) {
                 Vec3d aim = target.getEntityPos().add(0, target.getHeight() * 0.65, 0);
                 aimAt(fp, elara.getEyePos(), aim);
@@ -119,7 +124,7 @@ public final class FakePlayerBridge {
         }
     }
 
-    private static void aimAt(FakePlayer fp, Vec3d fromEyes, Vec3d target) {
+    private static void aimAt(ServerPlayerEntity fp, Vec3d fromEyes, Vec3d target) {
         double dx = target.x - fromEyes.x;
         double dy = target.y - fromEyes.y;
         double dz = target.z - fromEyes.z;
@@ -132,7 +137,7 @@ public final class FakePlayerBridge {
         fp.setPitch(pitch);
     }
 
-    private static void syncToFakeInventory(ElaraEntity elara, FakePlayer fp) {
+    private static void syncToFakeInventory(ElaraEntity elara, ServerPlayerEntity fp) {
         PlayerInventory pinv = fp.getInventory();
         pinv.clear();
         fp.equipStack(EquipmentSlot.MAINHAND, elara.getEquippedStack(EquipmentSlot.MAINHAND).copy());
@@ -144,7 +149,7 @@ public final class FakePlayerBridge {
         }
     }
 
-    private static void syncBackFromFakeInventory(ElaraEntity elara, FakePlayer fp) {
+    private static void syncBackFromFakeInventory(ElaraEntity elara, ServerPlayerEntity fp) {
         PlayerInventory pinv = fp.getInventory();
         elara.equipStack(EquipmentSlot.MAINHAND, fp.getMainHandStack().copy());
         elara.equipStack(EquipmentSlot.OFFHAND, fp.getOffHandStack().copy());

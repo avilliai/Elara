@@ -73,16 +73,15 @@ public final class AstralAbilities {
         sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.0f, 1.7f);
 
         if (target.isAlive()) {
-            target.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg);
+            ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.65f, null);
         }
-        StarlightAbilities.damageNearbyHostiles(sw, elara, c, 3.2, dmg * 0.7f, target);
+        StarlightAbilities.damageNearbyHostiles(sw, elara, c, 3.2, 1.65f * 0.7f, target);
         sw.spawnParticles(ParticleTypes.END_ROD, c.x, c.y, c.z, 16, 0.6, 0.6, 0.6, 0.08);
     }
 
     /** 3A (星阵聚光): Floating 5-Point Star Array above the target locking & pulsing beams downward. */
     public static void castCombo3(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_3A, 18);
-        float pulseDmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.75);
         Vec3d anchor = target.getEntityPos();
         long t0 = sw.getTime();
         int dur = 36;
@@ -116,7 +115,7 @@ public final class AstralAbilities {
                     e -> e instanceof HostileEntity && e.isAlive());
                 for (Entity e : mobs) {
                     LivingEntity le = (LivingEntity) e;
-                    le.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), pulseDmg);
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, le, 0.75f, null);
                     le.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 35, 2));
                 }
                 sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
@@ -127,7 +126,6 @@ public final class AstralAbilities {
     /** 4A (天穹星陨): Towering Grand Starfall Pillar (white-gold core + sapphire shockwave ring, zero terrain damage, +1 星辉印记). */
     public static void castCombo4(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_4A, 18);
-        float dmg = (float) (ConfigManager.get().behavior.rangedDamage * 2.1);
         Vec3d locked = target.getEntityPos();
 
         // Telegraph starlight circle on ground
@@ -155,8 +153,8 @@ public final class AstralAbilities {
             sw.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.2f, 0.95f);
             sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.4f);
 
-            if (target.isAlive()) target.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg);
-            StarlightAbilities.damageNearbyHostiles(sw, elara, c.add(0, 1.0, 0), 4.2, dmg * 0.85f, target);
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.1f, null);
+            StarlightAbilities.damageNearbyHostiles(sw, elara, c.add(0, 1.0, 0), 4.2, 2.1f * 0.85f, target);
         });
         elara.addStarSigil(1);
     }
@@ -169,8 +167,7 @@ public final class AstralAbilities {
         elara.playAnim(ElaraEntity.ANIM_F2_SKILL, 24);
         int sigils = elara.consumeAllStarSigils();
         int beamCount = 3 + sigils * 2; // 3 / 5 / 7 / 9 orbital beams!
-        float scaleMult = 1.0f + sigils * 0.42f;
-        float dmg = (float) (ConfigManager.get().behavior.rangedDamage * 1.45 * scaleMult);
+        float scaleMult = 1.45f * (1.0f + sigils * 0.42f);
         Vec3d locked = target.getEntityPos();
         long now = sw.getTime();
 
@@ -188,7 +185,7 @@ public final class AstralAbilities {
                 StarlightAbilities.drawStarBeam(sw, sky, hit, idx % 2 == 0 ? STAR_GOLD : CYAN_GLOW);
                 sw.spawnParticles(ParticleTypes.END_ROD, hit.x, hit.y, hit.z, 8, 0.3, 0.3, 0.3, 0.08);
                 sw.playSound(null, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.8f, 1.15f + (idx % 4) * 0.15f);
-                StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 2.8, dmg * 0.45f, null);
+                StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 2.8, scaleMult * 0.45f, null);
             });
         }
         // Final grand golden star burst
@@ -197,7 +194,7 @@ public final class AstralAbilities {
             sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y, c.z, 36, 1.5, 1.0, 1.5, 0.15);
             sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.9f), c.x, c.y, c.z, 30, 1.8, 0.6, 1.8, 0.05);
             sw.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.3f, 1.1f);
-            if (target.isAlive()) target.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg * 0.9f);
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, scaleMult * 0.9f, null);
         });
     }
 }

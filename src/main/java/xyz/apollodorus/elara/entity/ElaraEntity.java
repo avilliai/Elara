@@ -122,6 +122,9 @@ public class ElaraEntity extends PathAwareEntity {
     private final SimpleInventory inventory = new SimpleInventory(BACKPACK_SIZE);
     private final Map<Item, Integer> needs = new LinkedHashMap<>();
     private final Set<Item> gatherBlacklist = new HashSet<>();
+    private boolean blacklistInitialized = false;
+    private Vec3d lastNavProgressPos = null;
+    private int cornerStuckTicks = 0;
     private final List<Task> tasks = new ArrayList<>();
     private Task activeTask;
     private BuildStructureGoal.BuildJob activeBuildJob;
@@ -169,6 +172,25 @@ public class ElaraEntity extends PathAwareEntity {
         this.gatherEnabled = b.gatherByDefault;
         this.affection = b.affectionDefault;
         this.setCanPickUpLoot(false);
+        this.setPathfindingPenalty(net.minecraft.entity.ai.pathing.PathNodeType.DANGER_FIRE, 16.0f);
+        this.setPathfindingPenalty(net.minecraft.entity.ai.pathing.PathNodeType.DAMAGE_FIRE, -1.0f);
+        this.setPathfindingPenalty(net.minecraft.entity.ai.pathing.PathNodeType.LAVA, -1.0f);
+        seedDefaultGatherBlacklist();
+    }
+
+    public void seedDefaultGatherBlacklist() {
+        List<String> defaults = ConfigManager.get().behavior.defaultGatherBlacklist;
+        if (defaults != null) {
+            for (String raw : defaults) {
+                if (raw == null || raw.isBlank()) continue;
+                Identifier id = raw.contains(":") ? Identifier.tryParse(raw.trim()) : Identifier.ofVanilla(raw.trim());
+                if (id != null && Registries.ITEM.containsId(id)) {
+                    Item it = Registries.ITEM.get(id);
+                    if (it != Items.AIR) gatherBlacklist.add(it);
+                }
+            }
+        }
+        this.blacklistInitialized = true;
     }
 
     public static DefaultAttributeContainer.Builder createAttributes() {
@@ -178,7 +200,7 @@ public class ElaraEntity extends PathAwareEntity {
             .add(EntityAttributes.FOLLOW_RANGE, 48.0)
             .add(EntityAttributes.ATTACK_DAMAGE, 5.0)
             .add(EntityAttributes.ATTACK_SPEED, 4.0)
-            .add(EntityAttributes.STEP_HEIGHT, 1.0);
+            .add(EntityAttributes.STEP_HEIGHT, 1.05);
     }
 
     @Override
@@ -264,13 +286,13 @@ public class ElaraEntity extends PathAwareEntity {
             gearCooldown = 40;
             gearUp();
             ModpackIntrospector.tickAccessoryBuffs(this);
-            if (!isFormTwo() && !isSelfBusy() && getTarget() == null && getTask() == null
-                    && activeBuildJob == null && stationDuty == null && activeSmeltJob == null
-                    && getEquippedStack(EquipmentSlot.MAINHAND).isEmpty()) {
-                equipSignatureWeapon();
+            if (!isFormTwo() && !isSelfBusy() && getTask() == null && !isIdleWorking()
+                    && activeBuildJob == null && stationDuty == null && activeSmeltJob == null) {
+                equipBestCombatWeapon();
             }
         }
         ExpeditionGoal.tickCombatAndRadar(sw, this);
+        tickCornerUnstick(sw);
         tickFallClutch(sw);
         survival(sw, b);
         tickChestPerception(sw, b);
@@ -436,6 +458,90 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     /**
+     * Active Narrow-Corner Anti-Snag Steering (Piglin Bastions, Tight Corridors &amp; Wall Ledges):
+     * Detects when {@link MobNavigation} cuts a tight 90-degree corner and snags on a block edge
+     * ({@code horizontalCollision} or near-zero horizontal progress), centering Elara onto the walkable
+     * {@link net.minecraft.entity.ai.pathing.PathNode} channel and sliding cleanly past the corner!
+     */
+    private void tickCornerUnstick(ServerWorld sw) {
+        if (isFormTwo() || hasVehicle() || isSleeping()) {
+            cornerStuckTicks = 0;
+            lastNavProgressPos = null;
+            return;
+        }
+        var nav = this.getNavigation();
+        var path = nav.getCurrentPath();
+        if (nav.isIdle() || path == null || path.isFinished()) {
+            cornerStuckTicks = 0;
+            lastNavProgressPos = null;
+            return;
+        }
+
+        Vec3d cur = getEntityPos();
+        double movedSq = lastNavProgressPos == null ? 1.0 : cur.subtract(lastNavProgressPos).horizontalLengthSquared();
+        lastNavProgressPos = cur;
+
+        if (!this.horizontalCollision && movedSq > 0.0004) {
+            cornerStuckTicks = Math.max(0, cornerStuckTicks - 1);
+            return;
+        }
+        cornerStuckTicks++;
+
+        int idx = path.getCurrentNodeIndex();
+        if (idx >= path.getLength()) return;
+        var node = path.getNode(idx);
+        double nx = node.x + 0.5;
+        double nz = node.z + 0.5;
+        double dx = nx - cur.x;
+        double dz = nz - cur.z;
+        double distHoriz = Math.sqrt(dx * dx + dz * dz);
+
+        // Advance node if already standing on its center so tight L-corners don't stall node progression
+        if (distHoriz < 0.42 && idx + 1 < path.getLength()) {
+            path.setCurrentNodeIndex(idx + 1);
+            node = path.getNode(idx + 1);
+            nx = node.x + 0.5;
+            nz = node.z + 0.5;
+            dx = nx - cur.x;
+            dz = nz - cur.z;
+            distHoriz = Math.sqrt(dx * dx + dz * dz);
+        }
+
+        if (cornerStuckTicks >= 4 && distHoriz > 0.05) {
+            // Try nudging perpendicular to the obstructed axis toward the open 1-block corridor center!
+            double step = 0.14;
+            double sx = (dx / distHoriz) * step;
+            double sz = (dz / distHoriz) * step;
+            Vec3d v = getVelocity();
+            if (sw.isSpaceEmpty(this, getBoundingBox().offset(sx, 0.02, 0))) {
+                setVelocity(sx * 1.4, v.y, v.z);
+                this.velocityDirty = true;
+            } else if (sw.isSpaceEmpty(this, getBoundingBox().offset(0, 0.02, sz))) {
+                setVelocity(v.x, v.y, sz * 1.4);
+                this.velocityDirty = true;
+            } else {
+                // Probe lateral ±0.28 offsets around protruding Bastion blackstone corners
+                double px = -dz / distHoriz * 0.24;
+                double pz = dx / distHoriz * 0.24;
+                if (sw.isSpaceEmpty(this, getBoundingBox().offset(px, 0.02, pz))) {
+                    setPosition(cur.x + px * 0.5, cur.y, cur.z + pz * 0.5);
+                } else if (sw.isSpaceEmpty(this, getBoundingBox().offset(-px, 0.02, -pz))) {
+                    setPosition(cur.x - px * 0.5, cur.y, cur.z - pz * 0.5);
+                }
+            }
+        }
+
+        // If wedged on a sharp L-turn for >= 24 ticks and the node center is walkable & collision-free, step cleanly onto it
+        if (cornerStuckTicks >= 24 && distHoriz <= 2.4 && Math.abs(node.y - cur.y) <= 1.25) {
+            Vec3d snap = new Vec3d(nx, node.y + 0.02, nz);
+            if (sw.isSpaceEmpty(this, getDimensions(getPose()).getBoxAt(snap))) {
+                setPosition(snap.x, snap.y, snap.z);
+                cornerStuckTicks = 0;
+            }
+        }
+    }
+
+    /**
      * Universal Mid-Air Fall-Clutch Reflex (Nether Cliffs &amp; Ravines):
      * Whenever Elara falls &gt;= 2.6 blocks in Form 1, she automatically places a transient stepping block
      * directly beneath her feet to arrest her fall with zero fall damage, allowing safe segmented descent!
@@ -547,62 +653,131 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     private void survival(ServerWorld sw, ElaraConfig.Behavior b) {
-        if (getHealth() >= getMaxHealth()) { regenTimer = 0; return; }
+        if (getHealth() >= getMaxHealth() && !isOnFire()) { regenTimer = 0; return; }
         boolean fighting = getTarget() != null;
-        if (!fighting && ++regenTimer >= Math.max(1, b.naturalRegenSeconds) * 20) {
+        if (!fighting && getHealth() < getMaxHealth() && ++regenTimer >= Math.max(1, b.naturalRegenSeconds) * 20) {
             regenTimer = 0;
             heal(1.0f);
         }
         if (eatCooldown > 0) { eatCooldown--; return; }
-        if (getHealth() <= getMaxHealth() * b.eatBelowPercent && tryEat()) {
-            eatCooldown = 60;
+        if ((getHealth() <= getMaxHealth() * b.eatBelowPercent || (isOnFire() && getHealth() < getMaxHealth() * 0.85f))
+                && tryEat(sw)) {
+            eatCooldown = 50;
         }
     }
 
-    private boolean tryEat() {
+    /**
+     * Eats or drinks from inventory with FULL vanilla &amp; modded {@link net.minecraft.component.type.ConsumableComponent}
+     * effects (Golden Apple Absorption + Regen II, Notch Apple Resistance + FireRes, Suspicious Stew, Potions,
+     * Farmers Delight meals, etc.) plus {@link FoodComponent} nutrition/saturation healing!
+     */
+    private boolean tryEat(ServerWorld sw) {
+        boolean urgent = getTarget() != null || getHealth() <= getMaxHealth() * 0.45f || isOnFire();
+        int bestSlot = -1;
+        double bestScore = -1.0;
+
         for (int i = 0; i < inventory.size(); i++) {
             ItemStack s = inventory.getStack(i);
             if (s.isEmpty()) continue;
-            FoodComponent food = s.get(DataComponentTypes.FOOD);
-            if (food == null) continue;
             if (s.isOf(Items.ROTTEN_FLESH) || s.isOf(Items.PUFFERFISH)
-                || s.isOf(Items.SPIDER_EYE) || s.isOf(Items.POISONOUS_POTATO)) continue;
-            int nutrition = food.nutrition();
-            float bite = Math.min(getMaxHealth() - getHealth(), nutrition * 0.5f);
-            heal(Math.max(1.0f, bite));
-            int secs = MathHelper.clamp(nutrition * Math.max(1, ConfigManager.get().behavior.eatRegenSecondsPerNutrition), 3, 12);
-            addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, secs * 20, nutrition >= 6 ? 2 : 1));
-            s.decrement(1);
-            if (s.isEmpty()) inventory.setStack(i, ItemStack.EMPTY);
-            getEntityWorld().playSound(null, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_EAT.value(), SoundCategory.NEUTRAL, 0.7f, 1.0f);
-            return true;
-        }
-        return false;
-    }
+                    || s.isOf(Items.SPIDER_EYE) || s.isOf(Items.POISONOUS_POTATO) || s.isOf(Items.CHORUS_FRUIT)) {
+                continue;
+            }
+            FoodComponent food = s.get(DataComponentTypes.FOOD);
+            boolean isBuffBottle = s.isOf(Items.POTION) || s.isOf(Items.HONEY_BOTTLE);
+            if (food == null && !isBuffBottle) continue;
+            if (isBuffBottle && !urgent) continue;
 
-    public int evaluateAndEquipBest() { gearUp(); return 1; }
-
-    private void gearUp() {
-        if (getEquippedStack(EquipmentSlot.OFFHAND).isEmpty()) {
-            for (int i = 0; i < inventory.size(); i++) {
-                ItemStack s = inventory.getStack(i);
-                if (!s.isEmpty() && s.isOf(Items.TOTEM_OF_UNDYING)) {
-                    equipStack(EquipmentSlot.OFFHAND, inventory.removeStack(i, 1));
-                    break;
-                }
+            boolean isGolden = s.isOf(Items.ENCHANTED_GOLDEN_APPLE) || s.isOf(Items.GOLDEN_APPLE);
+            double score;
+            if (urgent) {
+                score = isGolden ? 200.0 : (food != null ? food.nutrition() + food.saturation() : 25.0);
+            } else {
+                // Save Golden / Enchanted Golden Apples for real fights unless nothing else is available!
+                score = isGolden ? 0.5 : (food != null ? 10.0 + food.nutrition() : 1.0);
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestSlot = i;
             }
         }
+        return bestSlot >= 0 && consumeInventorySlot(sw, bestSlot);
+    }
+
+    public boolean consumeInventorySlot(ServerWorld sw, int slot) {
+        if (slot < 0 || slot >= inventory.size()) return false;
+        ItemStack stack = inventory.getStack(slot);
+        if (stack.isEmpty()) return false;
+
+        FoodComponent food = stack.get(DataComponentTypes.FOOD);
+        var consumable = stack.get(DataComponentTypes.CONSUMABLE);
+        if (food == null && consumable == null && !stack.isOf(Items.MILK_BUCKET)) return false;
+
+        ItemStack single = inventory.removeStack(slot, 1);
+        if (food != null) {
+            float healAmt = Math.max(1.5f, food.nutrition() * 0.65f + food.saturation() * 0.25f);
+            heal(healAmt);
+            int secs = MathHelper.clamp(food.nutrition() * Math.max(1, ConfigManager.get().behavior.eatRegenSecondsPerNutrition), 3, 12);
+            if (!hasStatusEffect(StatusEffects.REGENERATION)) {
+                addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, secs * 20, food.nutrition() >= 6 ? 1 : 0));
+            }
+        }
+        if (consumable != null) {
+            ItemStack remainder = consumable.finishConsumption(sw, this, single);
+            if (remainder != null && !remainder.isEmpty()) {
+                ItemStack leftover = inventory.addStack(remainder);
+                if (!leftover.isEmpty()) dropStack(sw, leftover);
+            }
+        } else if (single.isOf(Items.MILK_BUCKET)) {
+            clearStatusEffects();
+            sw.playSound(null, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_DRINK.value(), SoundCategory.NEUTRAL, 0.8f, 1.0f);
+            inventory.addStack(new ItemStack(Items.BUCKET));
+        } else {
+            sw.playSound(null, getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_EAT.value(), SoundCategory.NEUTRAL, 0.8f, 1.0f);
+        }
+        this.swingHand(Hand.OFF_HAND);
+        return true;
+    }
+
+    public int evaluateAndEquipBest() {
+        gearUp();
+        if (!isFormTwo()) equipBestCombatWeapon();
+        return 1;
+    }
+
+    private void gearUp() {
+        // 1. Offhand: prioritize Totem of Undying, then Shield (or modded shield)!
+        ItemStack off = getEquippedStack(EquipmentSlot.OFFHAND);
+        if (!off.isOf(Items.TOTEM_OF_UNDYING)) {
+            int totemSlot = -1;
+            int shieldSlot = -1;
+            for (int i = 0; i < inventory.size(); i++) {
+                ItemStack s = inventory.getStack(i);
+                if (s.isEmpty()) continue;
+                if (s.isOf(Items.TOTEM_OF_UNDYING)) { totemSlot = i; break; }
+                if (shieldSlot < 0 && isShieldStack(s)) shieldSlot = i;
+            }
+            if (totemSlot >= 0) {
+                ItemStack up = inventory.removeStack(totemSlot, 1);
+                if (!off.isEmpty()) inventory.addStack(off);
+                equipStack(EquipmentSlot.OFFHAND, up);
+            } else if (off.isEmpty() && shieldSlot >= 0) {
+                equipStack(EquipmentSlot.OFFHAND, inventory.removeStack(shieldSlot, 1));
+            }
+        }
+
+        // 2. Armor slots: equip highest protection + toughness + enchanted armor!
         for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
             ItemStack current = getEquippedStack(slot);
-            double bestScore = ItemAppraiser.evaluateItemScore(current);
+            int bestRating = current.isEmpty() ? 0 : ItemAppraiser.getArmorRating(current);
             int bestIdx = -1;
             for (int i = 0; i < inventory.size(); i++) {
                 ItemStack invStack = inventory.getStack(i);
                 if (invStack.isEmpty()) continue;
                 EquippableComponent eq = invStack.get(DataComponentTypes.EQUIPPABLE);
                 if (eq != null && eq.slot() == slot) {
-                    double s = ItemAppraiser.evaluateItemScore(invStack);
-                    if (s > bestScore) { bestScore = s; bestIdx = i; }
+                    int r = ItemAppraiser.getArmorRating(invStack);
+                    if (r > bestRating) { bestRating = r; bestIdx = i; }
                 }
             }
             if (bestIdx != -1) {
@@ -610,6 +785,41 @@ public class ElaraEntity extends PathAwareEntity {
                 if (!current.isEmpty()) inventory.addStack(current);
                 equipStack(slot, upgrade);
             }
+        }
+    }
+
+    private static boolean isShieldStack(ItemStack s) {
+        return !s.isEmpty() && (s.isOf(Items.SHIELD) || s.contains(DataComponentTypes.BLOCKS_ATTACKS));
+    }
+
+    /** Equips the strongest melee/magic/modded weapon in backpack to MAINHAND (falling back to her signature staff). */
+    public void equipBestCombatWeapon() {
+        ItemStack held = getEquippedStack(EquipmentSlot.MAINHAND);
+        String heldPath = held.isEmpty() ? "" : Registries.ITEM.getId(held.getItem()).getPath();
+        boolean heldIsWeapon = !held.isEmpty()
+            && (ItemAppraiser.isWeaponLike(held, heldPath) || held.isOf(ModItems.STARBELL_STAFF) || held.contains(DataComponentTypes.WEAPON));
+        float bestPower = heldIsWeapon ? ItemAppraiser.getWeaponDamage(held) : -1.0f;
+        int bestSlot = -1;
+
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack s = inventory.getStack(i);
+            if (s.isEmpty()) continue;
+            String p = Registries.ITEM.getId(s.getItem()).getPath();
+            if (ItemAppraiser.isWeaponLike(s, p) || s.isOf(ModItems.STARBELL_STAFF) || s.contains(DataComponentTypes.WEAPON)) {
+                float pw = ItemAppraiser.getWeaponDamage(s);
+                if (pw > bestPower + 0.05f) {
+                    bestPower = pw;
+                    bestSlot = i;
+                }
+            }
+        }
+
+        if (bestSlot >= 0) {
+            ItemStack chosen = inventory.removeStack(bestSlot);
+            equipStack(EquipmentSlot.MAINHAND, chosen);
+            if (!held.isEmpty()) inventory.addStack(held);
+        } else if (!heldIsWeapon) {
+            equipSignatureWeapon();
         }
     }
 
@@ -629,6 +839,17 @@ public class ElaraEntity extends PathAwareEntity {
         if (isFormTwo() && AbilityManager.hasDomain(this) && isProjectileDamage(source)) {
             double resist = ConfigManager.get().behavior.form2ProjectileResist;
             if (resist > 0) { dealt = (float) (amount * (1.0 - Math.min(1.0, resist))); shielded = true; }
+        } else if (!source.isIn(DamageTypeTags.BYPASSES_SHIELD) && isShieldStack(getEquippedStack(EquipmentSlot.OFFHAND))) {
+            Entity srcPosEnt = source.getSource() != null ? source.getSource() : source.getAttacker();
+            if (srcPosEnt != null) {
+                Vec3d toSrc = srcPosEnt.getEntityPos().subtract(getEntityPos()).multiply(1, 0, 1);
+                Vec3d look = getRotationVector().multiply(1, 0, 1);
+                if (toSrc.lengthSquared() > 1e-4 && look.lengthSquared() > 1e-4
+                        && toSrc.normalize().dotProduct(look.normalize()) > 0.0) {
+                    dealt *= 0.35f;
+                    world.playSound(null, getX(), getY(), getZ(), SoundEvents.ITEM_SHIELD_BLOCK.value(), SoundCategory.PLAYERS, 0.9f, 1.0f);
+                }
+            }
         }
         boolean applied = super.damage(world, source, dealt);
         if (shielded) {
@@ -903,8 +1124,33 @@ public class ElaraEntity extends PathAwareEntity {
     public void addNeed(Item item, int count) { if (item != null && count > 0) needs.merge(item, count, Integer::sum); }
     public Set<Item> getGatherBlacklist() { return gatherBlacklist; }
     public boolean isGatherBlacklisted(Item item) { return item != null && gatherBlacklist.contains(item); }
-    public void addGatherBlacklist(Item item) { if (item != null) gatherBlacklist.add(item); }
-    public boolean removeGatherBlacklist(Item item) { return item != null && gatherBlacklist.remove(item); }
+    public void addGatherBlacklist(Item item) {
+        if (item == null) return;
+        gatherBlacklist.add(item);
+        for (Item rel : relatedMineralFamily(item)) gatherBlacklist.add(rel);
+    }
+    public boolean removeGatherBlacklist(Item item) {
+        if (item == null) return false;
+        boolean changed = gatherBlacklist.remove(item);
+        for (Item rel : relatedMineralFamily(item)) {
+            changed |= gatherBlacklist.remove(rel);
+        }
+        return changed;
+    }
+
+    private static List<Item> relatedMineralFamily(Item item) {
+        if (item == Items.COPPER_INGOT || item == Items.RAW_COPPER || item == Items.COPPER_ORE || item == Items.DEEPSLATE_COPPER_ORE) {
+            return List.of(Items.COPPER_INGOT, Items.RAW_COPPER, Items.COPPER_ORE, Items.DEEPSLATE_COPPER_ORE);
+        }
+        if (item == Items.GOLD_INGOT || item == Items.RAW_GOLD || item == Items.GOLD_NUGGET
+                || item == Items.GOLD_ORE || item == Items.DEEPSLATE_GOLD_ORE || item == Items.NETHER_GOLD_ORE) {
+            return List.of(Items.GOLD_INGOT, Items.RAW_GOLD, Items.GOLD_NUGGET, Items.GOLD_ORE, Items.DEEPSLATE_GOLD_ORE, Items.NETHER_GOLD_ORE);
+        }
+        if (item == Items.QUARTZ || item == Items.NETHER_QUARTZ_ORE) {
+            return List.of(Items.QUARTZ, Items.NETHER_QUARTZ_ORE);
+        }
+        return List.of();
+    }
 
     public boolean noteCollected(Item item, int count) {
         Integer want = needs.get(item);
@@ -1001,6 +1247,7 @@ public class ElaraEntity extends PathAwareEntity {
         }
         view.putString("Inv", serializeInventory());
         view.putString("Needs", serializeNeeds());
+        view.putBoolean("BlacklistInit", blacklistInitialized);
         view.putString("GatherBlacklist", serializeBlacklist());
         view.putString("Tasks", serializeTasks());
     }
@@ -1019,6 +1266,11 @@ public class ElaraEntity extends PathAwareEntity {
         view.getOptionalString("Inv").ifPresent(this::deserializeInventory);
         view.getOptionalString("Needs").ifPresent(this::deserializeNeeds);
         view.getOptionalString("GatherBlacklist").ifPresent(this::deserializeBlacklist);
+        if (!view.getBoolean("BlacklistInit", false)) {
+            seedDefaultGatherBlacklist();
+        } else {
+            blacklistInitialized = true;
+        }
         view.getOptionalString("Tasks").ifPresent(this::deserializeTasks);
     }
 

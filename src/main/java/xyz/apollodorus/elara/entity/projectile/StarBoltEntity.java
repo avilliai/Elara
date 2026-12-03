@@ -97,7 +97,12 @@ public class StarBoltEntity extends ThrownItemEntity {
         if (e == shooter) return;
         if (shooter instanceof ElaraEntity elara && (elara.isOwner(e instanceof net.minecraft.entity.player.PlayerEntity p ? p : null))) return;
         if (e instanceof LivingEntity living && (e instanceof HostileEntity || (shooter instanceof ElaraEntity elara2 && living == elara2.getTarget()))) {
-            living.damage(sw, sw.getDamageSources().indirectMagic(this, shooter), damage);
+            if (shooter instanceof ElaraEntity elaraShooter) {
+                float base = Math.max(1.0f, (float) xyz.apollodorus.elara.config.ConfigManager.get().behavior.rangedDamage);
+                xyz.apollodorus.elara.combat.ElaraCombatEngine.dealAbilityDamage(sw, elaraShooter, living, damage / base, this);
+            } else {
+                living.damage(sw, sw.getDamageSources().indirectMagic(this, shooter), damage);
+            }
             if (applySlow) {
                 living.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 50, 1));
             }

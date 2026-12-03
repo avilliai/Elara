@@ -254,15 +254,15 @@ public class ElaraAttackGoal extends Goal {
     }
 
     private void backAway(LivingEntity target, double speed, double preferred) {
-        Vec3d toGf = elara.getEntityPos().subtract(target.getEntityPos());
-        Vec3d dir = toGf.lengthSquared() < 1e-3 ? new Vec3d(1, 0, 0) : toGf.normalize();
+        Vec3d toComp = elara.getEntityPos().subtract(target.getEntityPos());
+        Vec3d dir = toComp.lengthSquared() < 1e-3 ? new Vec3d(1, 0, 0) : toComp.normalize();
         elara.getNavigation().startMovingTo(elara.getX() + dir.x * (preferred + 1.0), elara.getY(), elara.getZ() + dir.z * (preferred + 1.0), speed);
     }
 
     private void strafeAround(LivingEntity target, double speed, boolean formTwo) {
-        Vec3d toGf = elara.getEntityPos().subtract(target.getEntityPos());
-        double r = Math.max(3.0, Math.hypot(toGf.x, toGf.z));
-        double ang = Math.atan2(toGf.z, toGf.x) + strafeDir * (formTwo ? 0.9 : 0.7);
+        Vec3d toComp = elara.getEntityPos().subtract(target.getEntityPos());
+        double r = Math.max(3.0, Math.hypot(toComp.x, toComp.z));
+        double ang = Math.atan2(toComp.z, toComp.x) + strafeDir * (formTwo ? 0.9 : 0.7);
         elara.getNavigation().startMovingTo(target.getX() + Math.cos(ang) * r, elara.getY(), target.getZ() + Math.sin(ang) * r, speed);
     }
 
@@ -295,15 +295,6 @@ public class ElaraAttackGoal extends Goal {
             elara.emptyMainHand();
             return;
         }
-        ItemStack current = elara.getEquippedStack(EquipmentSlot.MAINHAND);
-        String p = current.isEmpty() ? "" : Registries.ITEM.getId(current.getItem()).getPath();
-        boolean legit = !current.isEmpty()
-            && (ItemAppraiser.isWeaponLike(current, p) || ItemAppraiser.isFirearmLike(p) || current.isOf(ModItems.STARBELL_STAFF));
-        if (!current.isEmpty() && !legit) {
-            elara.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            elara.getInventory().addStack(current.copy());
-            current = ItemStack.EMPTY;
-        }
-        if (current.isEmpty()) elara.equipSignatureWeapon();
+        elara.equipBestCombatWeapon();
     }
 }

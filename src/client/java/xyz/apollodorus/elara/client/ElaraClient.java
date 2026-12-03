@@ -32,6 +32,11 @@ public class ElaraClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        xyz.apollodorus.elara.platform.ElaraPlatform.setC2SSender(payload -> {
+            if (ClientPlayNetworking.canSend(payload.getId())) {
+                ClientPlayNetworking.send(payload);
+            }
+        });
         SkinManager.skinsDir();
         reloadSkins();
 

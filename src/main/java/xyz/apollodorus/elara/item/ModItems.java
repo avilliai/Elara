@@ -13,9 +13,9 @@ import xyz.apollodorus.elara.ElaraMod;
 /**
  * Registers Elara's original items:
  * <ul>
- *   <li>{@link #ASTRAL_LOCKET} — 「星契棱晶」 bond/summon/store/revive device</li>
- *   <li>{@link #STARBELL_STAFF} — 「星铃法杖」 Form 1 signature celestial staff</li>
- *   <li>{@link #STAR_BEACON} — 「星标」 thrown pathfinding guide crystal</li>
+ *   <li>{@link #ASTRAL_LOCKET} — 「同行怀表」 bond/summon/store/revive pocket watch</li>
+ *   <li>{@link #STARBELL_STAFF} — 「白银短杖」 Form 1 signature staff</li>
+ *   <li>{@link #STAR_BEACON} — 「路标石」 thrown pathfinding guide stone</li>
  * </ul>
  */
 public final class ModItems {

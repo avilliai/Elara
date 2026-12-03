@@ -83,8 +83,8 @@ public final class StarlightAbilities {
         AbilityManager.delay(sw, t0 + dur, () -> {
             if (!target.isAlive()) return;
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
-            target.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg);
-            damageNearbyHostiles(sw, elara, c, 2.2, dmg * 0.45f, target);
+            ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.15f, null);
+            damageNearbyHostiles(sw, elara, c, 2.2, 1.15f * 0.45f, target);
             sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.4f), c.x, c.y, c.z, 14, 0.4, 0.4, 0.4, 0.05);
             sw.spawnParticles(new DustParticleEffect(CLOUD_WHT, 1.2f), c.x, c.y, c.z, 10, 0.35, 0.35, 0.35, 0.05);
             sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 0.9f, 1.6f);
@@ -123,8 +123,8 @@ public final class StarlightAbilities {
         AbilityManager.delay(sw, t0 + dur, () -> {
             if (!target.isAlive()) return;
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
-            target.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg);
-            damageNearbyHostiles(sw, elara, c, 2.8, dmg * 0.6f, target);
+            ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.25f, null);
+            damageNearbyHostiles(sw, elara, c, 2.8, 1.25f * 0.6f, target);
             sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y, c.z, 12, 0.35, 0.35, 0.35, 0.08);
             sw.playSound(null, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.0f, 1.5f);
         });
@@ -134,7 +134,6 @@ public final class StarlightAbilities {
     /** 4A (落星连奏): Calls a 3-star shooting star volley from slightly above, granting +1 星辉印记 (Star Sigil)! */
     public static void castCombo4(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_4A, 16);
-        float perStarDmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.85);
         long now = sw.getTime();
         Vec3d baseTarget = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
 
@@ -147,9 +146,9 @@ public final class StarlightAbilities {
                 Vec3d skyStart = impact.add(ox, 6.5, oz);
                 drawStarBeam(sw, skyStart, impact, idx == 1 ? STAR_GOLD : ICE_BLUE);
                 if (target.isAlive()) {
-                    target.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), perStarDmg);
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 0.85f, null);
                 }
-                damageNearbyHostiles(sw, elara, impact, 3.0, perStarDmg * 0.75f, target);
+                damageNearbyHostiles(sw, elara, impact, 3.0, 0.85f * 0.75f, target);
                 sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.5f), impact.x, impact.y, impact.z, 14, 0.6, 0.4, 0.6, 0.06);
                 sw.spawnParticles(new DustParticleEffect(ICE_BLUE, 1.4f), impact.x, impact.y, impact.z, 14, 0.6, 0.4, 0.6, 0.06);
                 sw.spawnParticles(ParticleTypes.END_ROD, impact.x, impact.y, impact.z, 8, 0.4, 0.3, 0.4, 0.08);
@@ -166,7 +165,6 @@ public final class StarlightAbilities {
      */
     public static void castStarveilWaltz(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_SKILL, 20);
-        float dmg = (float) (ConfigManager.get().behavior.rangedDamage * 1.45);
         Vec3d origin = elara.getEntityPos().add(0, 0.8, 0);
 
         // Ally blessing: gentle Starlight grace for Elara & owner
@@ -198,7 +196,7 @@ public final class StarlightAbilities {
                     e -> e instanceof HostileEntity && e.isAlive());
                 for (Entity e : mobs) {
                     LivingEntity le = (LivingEntity) e;
-                    le.damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg * 0.55f);
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, le, 1.45f * 0.55f, null);
                     Vec3d away = e.getEntityPos().subtract(c);
                     if (away.lengthSquared() > 1e-4) {
                         Vec3d push = away.normalize().multiply(0.65).add(0, 0.22, 0);
@@ -254,7 +252,7 @@ public final class StarlightAbilities {
         }
     }
 
-    static void damageNearbyHostiles(ServerWorld sw, ElaraEntity elara, Vec3d c, double r, float dmg, Entity exclude) {
+    static void damageNearbyHostiles(ServerWorld sw, ElaraEntity elara, Vec3d c, double r, float multiplier, Entity exclude) {
         List<Entity> mobs = sw.getOtherEntities(elara, Box.of(c, r * 2, r * 2, r * 2),
             e -> e instanceof HostileEntity && e.isAlive());
         double r2 = r * r;
@@ -262,7 +260,7 @@ public final class StarlightAbilities {
             if (e == exclude) continue;
             Vec3d mid = e.getEntityPos().add(0, e.getHeight() * 0.5, 0);
             if (mid.squaredDistanceTo(c) <= r2) {
-                ((LivingEntity) e).damage(sw, sw.getDamageSources().indirectMagic(elara, elara), dmg);
+                ElaraCombatEngine.dealAbilityDamage(sw, elara, (LivingEntity) e, multiplier, null);
             }
         }
     }

@@ -1,6 +1,5 @@
 package xyz.apollodorus.elara.client;
 
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
@@ -8,6 +7,7 @@ import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.apollodorus.elara.ElaraMod;
+import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -33,7 +33,7 @@ public final class SkinManager {
     private SkinManager() {}
 
     public static Path skinsDir() {
-        Path dir = FabricLoader.getInstance().getConfigDir().resolve("elara-skins");
+        Path dir = ElaraPlatform.configDir().resolve("elara-skins");
         try {
             Files.createDirectories(dir);
         } catch (Exception ignored) {}

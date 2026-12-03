@@ -26,6 +26,11 @@ public class CompanionScreenHandler extends ScreenHandler {
     private final CompanionScreenData data;
     private final Inventory beaconSource = new BeaconSource();
 
+    public CompanionScreenHandler(int syncId, PlayerInventory playerInv) {
+        this(syncId, playerInv, new CompanionScreenData(
+            -1, 50, xyz.apollodorus.elara.config.ConfigManager.get().persona.displayName, "同行中", ""));
+    }
+
     public CompanionScreenHandler(int syncId, PlayerInventory playerInv, CompanionScreenData data) {
         this(syncId, playerInv, new SimpleInventory(CompanionInventory.SIZE), data);
     }
