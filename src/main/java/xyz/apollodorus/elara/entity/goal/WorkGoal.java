@@ -20,6 +20,7 @@ import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity.Task;
 import xyz.apollodorus.elara.entity.work.CraftUtil;
+import xyz.apollodorus.elara.entity.work.OreFilterRegistry;
 import xyz.apollodorus.elara.entity.work.PathAssist;
 import xyz.apollodorus.elara.entity.work.SmeltUtil;
 import xyz.apollodorus.elara.entity.work.SurvivalTechPlanner;
@@ -70,6 +71,8 @@ public class WorkGoal extends Goal {
 
     // Remembering a spotted high-tier ore (e.g. diamond_ore) so she auto-returns after smelting/crafting iron_pickaxe!
     private BlockPos pendingHighTierOrePos = null;
+    private final Map<BlockPos, Long> unupgradeableUntil = new HashMap<>();
+    private long lastRareSpotSpeechTick = Long.MIN_VALUE / 2;
 
     private double breakProgress;
     private int lastStage = -1;
@@ -81,6 +84,7 @@ public class WorkGoal extends Goal {
         Map.entry(Items.RAW_COPPER, Set.of(Blocks.COPPER_ORE, Blocks.DEEPSLATE_COPPER_ORE)),
         Map.entry(Items.RAW_GOLD, Set.of(Blocks.GOLD_ORE, Blocks.DEEPSLATE_GOLD_ORE, Blocks.NETHER_GOLD_ORE)),
         Map.entry(Items.DIAMOND, Set.of(Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE)),
+        Map.entry(Items.ANCIENT_DEBRIS, Set.of(Blocks.ANCIENT_DEBRIS)),
         Map.entry(Items.EMERALD, Set.of(Blocks.EMERALD_ORE, Blocks.DEEPSLATE_EMERALD_ORE)),
         Map.entry(Items.REDSTONE, Set.of(Blocks.REDSTONE_ORE, Blocks.DEEPSLATE_REDSTONE_ORE)),
         Map.entry(Items.LAPIS_LAZULI, Set.of(Blocks.LAPIS_ORE, Blocks.DEEPSLATE_LAPIS_ORE)),
@@ -121,6 +125,24 @@ public class WorkGoal extends Goal {
         syncToolUpgradeEpoch();
         if (elara.getTask() != null) return true;
         if (pickActiveTask()) return true;
+
+        // If we previously spotted a high-tier ore (e.g. diamond) and just upgraded our pickaxe, go mine it right now!
+        if (pendingHighTierOrePos != null && elara.getEntityWorld() instanceof ServerWorld sw) {
+            BlockState pst = sw.getBlockState(pendingHighTierOrePos);
+            if (!pst.isAir() && WorkUtil.canAnyOwnedToolHarvest(elara, pst)) {
+                return true;
+            }
+            if (pst.isAir()) pendingHighTierOrePos = null;
+        }
+
+        // Always notice nearby visible Rare Ores (Diamond / Ancient Debris / Emerald) even while walking caves or on idle cooldown!
+        if (elara.isGatherEnabled() && ConfigManager.get().behavior.autoIdleGather) {
+            PlayerEntity owner = elara.getOwner();
+            if (owner == null || elara.squaredDistanceTo(owner) <= IDLE_ABORT_SQ) {
+                if (findVisibleRareOre() != null) return true;
+            }
+        }
+
         if (!idleGatherAllowed()) return false;
         return findIdleTarget() != null;
     }
@@ -168,6 +190,11 @@ public class WorkGoal extends Goal {
         if (ep != lastSeenToolUpgradeEpoch) {
             lastSeenToolUpgradeEpoch = ep;
             blacklist.clear();
+            unupgradeableUntil.clear();
+        } else if (!unupgradeableUntil.isEmpty()
+                && elara.countItem(Items.IRON_INGOT) >= 3
+                && (elara.countItem(Items.STICK) >= 2 || CraftUtil.countPlanks(elara) >= 2 || CraftUtil.countLogs(elara) >= 1)) {
+            unupgradeableUntil.clear();
         }
     }
 
@@ -181,9 +208,11 @@ public class WorkGoal extends Goal {
         if (active != null) elara.setIdleWorking(false);
 
         if (target == null || sw.getBlockState(target).isAir()) {
-            // Check idle burst limit (allow finishing at most up to +4 vein blocks, then rest!)
+            // Check idle burst limit (allow finishing rare ores + up to +4 vein blocks, then rest!)
             int maxBurst = Math.max(1, ConfigManager.get().behavior.idleGatherMaxPerBurst);
-            if (active == null && idleBlocksThisBurst >= maxBurst && (veinQueue.isEmpty() || idleBlocksThisBurst >= maxBurst + 4)) {
+            boolean hasRarePending = pendingHighTierOrePos != null || findVisibleRareOre() != null;
+            if (active == null && !hasRarePending && idleBlocksThisBurst >= maxBurst
+                    && (veinQueue.isEmpty() || idleBlocksThisBurst >= maxBurst + 4)) {
                 idleCooldownUntilTick = now + Math.max(20, ConfigManager.get().behavior.idleGatherCooldownSeconds) * 20L;
                 elara.setIdleWorking(false);
                 return;
@@ -211,6 +240,45 @@ public class WorkGoal extends Goal {
             assist.reset();
             if (target == null) {
                 if (active != null) onActiveNoTarget(sw, active, now);
+                return;
+            }
+        }
+
+        // IMMEDIATELY check tool tier BEFORE walking all the way over to a spotted high-tier ore!
+        // Example: she spots Diamond Ore 12 blocks away while holding raw_iron + coal + cobblestone ->
+        // immediately craft Furnace + smelt iron_ingot + craft iron_pickaxe right where she stands, then walk to the Diamond!
+        BlockState preState = sw.getBlockState(target);
+        if (preState.isAir()) { resetMining(sw); target = null; return; }
+        if (preState.isToolRequired() && !WorkUtil.canAnyOwnedToolHarvest(elara, preState)) {
+            BlockPos highPos = target.toImmutable();
+            resetMining(sw);
+            target = null;
+
+            if (WorkUtil.isOre(preState)) {
+                pendingHighTierOrePos = highPos;
+                if (OreFilterRegistry.isRarePriorityOre(preState) && now - lastRareSpotSpeechTick > 600L) {
+                    lastRareSpotSpeechTick = now;
+                    SpeechBus.speak(elara, "发现「" + preState.getBlock().getName().getString() + "」啦！等我先升级一下镐子就去挖~");
+                }
+            }
+            PlanOutcome plan = SurvivalTechPlanner.planForHarvestingBlock(sw, elara, preState);
+            if (plan.status() == Status.READY_NOW) {
+                blacklist.remove(highPos);
+                unupgradeableUntil.remove(highPos);
+                target = highPos;
+            } else if (plan.status() == Status.BLOCKED) {
+                unupgradeableUntil.put(highPos, now + 800L);
+                if (now - lastBlockedSpeechTick > 1600L) {
+                    lastBlockedSpeechTick = now;
+                    if (active != null && active.kind == Task.Kind.OBTAIN) {
+                        finishActive(plan.detail());
+                    } else {
+                        SpeechBus.speak(elara, plan.detail());
+                    }
+                }
+                return;
+            } else {
+                // STEP_QUEUED (e.g. SmeltInFurnaceGoal started or mining iron/stone/coal queued!)
                 return;
             }
         }
@@ -428,6 +496,19 @@ public class WorkGoal extends Goal {
 
     private BlockPos findIdleTarget() { return findTargetFor(null); }
 
+    /** Scans up to 18 blocks for any exposed, visible, allowed Rare Ore (Diamond / Ancient Debris / Emerald). */
+    private BlockPos findVisibleRareOre() {
+        World world = elara.getEntityWorld();
+        long now = world.getTime();
+        Set<BlockPos> exclude = currentBlacklist(now);
+        Vec3d eyes = elara.getEyePos();
+        int radius = Math.max(18, ConfigManager.get().behavior.idleGatherRadius);
+        Predicate<BlockState> rarePred = st -> WorkUtil.isOre(st)
+            && OreFilterRegistry.isRarePriorityOre(st)
+            && OreFilterRegistry.isOreAllowed(st, elara);
+        return scanPrioritizedVisibleOre(world, eyes, radius, rarePred, exclude, now, true);
+    }
+
     private BlockPos findTargetFor(Task t) {
         Predicate<BlockState> basePred = (t == null) ? idlePredicate() : predicateForTask(t);
         if (basePred == null) return null;
@@ -438,13 +519,84 @@ public class WorkGoal extends Goal {
         Set<BlockPos> exclude = currentBlacklist(now);
         Vec3d eyes = elara.getEyePos();
 
+        // For idle cave exploration and generic MINE tasks: ALWAYS prioritize visible Rare Ores
+        // (Ancient Debris > Diamond > Emerald) over closer common ores (Iron / Coal / Redstone),
+        // even when Diamond is farther away or needs auto-smelting an Iron Pickaxe first!
+        if (t == null || t.kind == Task.Kind.MINE) {
+            int oreRadius = Math.max(radius, 18);
+            Predicate<BlockState> orePred = st -> WorkUtil.isOre(st) && OreFilterRegistry.isOreAllowed(st, elara);
+            BlockPos bestOre = scanPrioritizedVisibleOre(world, eyes, oreRadius, orePred, exclude, now, false);
+            if (bestOre != null) return bestOre;
+            if (t != null) return null; // MINE task only mines ores
+        }
+
         // Pass 1: blocks harvestable right now with owned tools
         Predicate<BlockState> harvestablePred = st -> basePred.test(st) && WorkUtil.canAnyOwnedToolHarvest(elara, st);
         BlockPos found = scanVisibleTarget(world, eyes, radius, harvestablePred, exclude, now);
         if (found != null) return found;
 
-        // Pass 2: high-tier blocks (like diamond_ore) so tick() invokes SurvivalTechPlanner to tech up!
+        // Pass 2: high-tier blocks so tick() invokes SurvivalTechPlanner to tech up!
         return scanVisibleTarget(world, eyes, radius, basePred, exclude, now);
+    }
+
+    /**
+     * Value-Prioritized Anti-X-Ray Visible Ore Scanner:
+     * <ul>
+     *   <li>Higher-rarity visible ores (Ancient Debris=100, Diamond=95, Emerald=85) STRICTLY outrank closer
+     *       common ores (Iron=55, Coal=35), even if farther away!</li>
+     *   <li>Within the same priority tier, selects the closest visible block (preferring harvestable if non-rare).</li>
+     *   <li>Skips unharvestable ores that recently failed tech-up planning ({@link #unupgradeableUntil}).</li>
+     * </ul>
+     */
+    private BlockPos scanPrioritizedVisibleOre(World world, Vec3d eyes, int radius,
+                                               Predicate<BlockState> pred, Set<BlockPos> exclude,
+                                               long now, boolean rareOnly) {
+        BlockPos center = elara.getBlockPos();
+        int ry = Math.min(radius, 10);
+        BlockPos.Mutable cursor = new BlockPos.Mutable();
+
+        BlockPos bestPos = null;
+        int bestTier = Integer.MIN_VALUE;
+        double bestDistSq = Double.MAX_VALUE;
+
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -ry; dy <= ry; dy++) {
+                    cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
+                    if (exclude.contains(cursor)) continue;
+                    BlockState st = world.getBlockState(cursor);
+                    if (st.isAir() || !pred.test(st)) continue;
+
+                    int prio = OreFilterRegistry.orePriority(st);
+                    boolean isRare = prio >= OreFilterRegistry.RARE_PRIORITY_THRESHOLD;
+                    if (rareOnly && !isRare) continue;
+
+                    // Compute effective tier before raycasting so we skip lower-tier candidates quickly!
+                    boolean harvestable = WorkUtil.canAnyOwnedToolHarvest(elara, st);
+                    if (!harvestable) {
+                        Long blockedUntil = unupgradeableUntil.get(cursor);
+                        if (blockedUntil != null && now < blockedUntil) continue;
+                    }
+                    // Rare ores (>=80) always keep their full priority even if they require auto-upgrading pickaxe;
+                    // Common unharvestable ores rank below harvestable common ores.
+                    int effectiveTier = isRare ? (prio + 100) : (harvestable ? prio : (prio - 40));
+
+                    double distSq = center.getSquaredDistance(cursor);
+                    if (effectiveTier < bestTier) continue;
+                    if (effectiveTier == bestTier && distSq >= bestDistSq) continue;
+
+                    // Verify genuine air exposure & anti-X-ray line of sight!
+                    if (!WorkUtil.isExposed(world, cursor) || !WorkUtil.isTrulyVisibleOrExposed(world, eyes, cursor)) {
+                        continue;
+                    }
+
+                    bestTier = effectiveTier;
+                    bestDistSq = distSq;
+                    bestPos = cursor.toImmutable();
+                }
+            }
+        }
+        return bestPos;
     }
 
     private BlockPos scanVisibleTarget(World world, Vec3d eyes, int radius,
@@ -482,23 +634,15 @@ public class WorkGoal extends Goal {
     }
 
     private static boolean isBlacklistedForEntity(ElaraEntity entity, BlockState st) {
+        if (WorkUtil.isOre(st) && !OreFilterRegistry.isOreAllowed(st, entity)) {
+            return true;
+        }
         if (entity == null || entity.getGatherBlacklist().isEmpty()) return false;
         Block block = st.getBlock();
         Item blockAsItem = block.asItem();
         if (blockAsItem != Items.AIR && entity.isGatherBlacklisted(blockAsItem)) return true;
         Item dropItem = BLOCK_ITEM.get(block);
         if (dropItem != null && entity.isGatherBlacklisted(dropItem)) return true;
-        if ((block == Blocks.COPPER_ORE || block == Blocks.DEEPSLATE_COPPER_ORE)
-                && (entity.isGatherBlacklisted(Items.RAW_COPPER) || entity.isGatherBlacklisted(Items.COPPER_INGOT))) {
-            return true;
-        }
-        if ((block == Blocks.GOLD_ORE || block == Blocks.DEEPSLATE_GOLD_ORE || block == Blocks.NETHER_GOLD_ORE)
-                && (entity.isGatherBlacklisted(Items.RAW_GOLD) || entity.isGatherBlacklisted(Items.GOLD_INGOT) || entity.isGatherBlacklisted(Items.GOLD_NUGGET))) {
-            return true;
-        }
-        if (block == Blocks.NETHER_QUARTZ_ORE && entity.isGatherBlacklisted(Items.QUARTZ)) {
-            return true;
-        }
         return false;
     }
 

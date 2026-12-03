@@ -1167,12 +1167,19 @@ public class ElaraEntity extends PathAwareEntity {
         if (item == null) return;
         gatherBlacklist.add(item);
         for (Item rel : relatedMineralFamily(item)) gatherBlacklist.add(rel);
+        var fam = xyz.apollodorus.elara.entity.work.OreFilterRegistry.familyOfItem(item);
+        if (fam != null) xyz.apollodorus.elara.entity.work.OreFilterRegistry.setFamilyEnabled(fam, false);
     }
     public boolean removeGatherBlacklist(Item item) {
         if (item == null) return false;
         boolean changed = gatherBlacklist.remove(item);
         for (Item rel : relatedMineralFamily(item)) {
             changed |= gatherBlacklist.remove(rel);
+        }
+        var fam = xyz.apollodorus.elara.entity.work.OreFilterRegistry.familyOfItem(item);
+        if (fam != null) {
+            xyz.apollodorus.elara.entity.work.OreFilterRegistry.setFamilyEnabled(fam, true);
+            changed = true;
         }
         return changed;
     }

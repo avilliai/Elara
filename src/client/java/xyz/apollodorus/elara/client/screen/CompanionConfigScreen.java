@@ -151,15 +151,19 @@ public class CompanionConfigScreen extends Screen {
         }
 
         int btnY = this.height - 22;
-        int thirdBtn = (w - 8) / 3;
+        int qBtn = (w - 12) / 4;
         addDrawableChild(ButtonWidget.builder(Text.literal("保存并应用"), b -> save())
-            .dimensions(x, btnY, thirdBtn, 18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("皮肤选择器..."), b -> {
+            .dimensions(x, btnY, qBtn, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("皮肤选择..."), b -> {
             stashCurrentFields();
             if (this.client != null) this.client.setScreen(new SkinSelectorScreen(this, -1));
-        }).dimensions(x + thirdBtn + 4, btnY, thirdBtn, 18).build());
+        }).dimensions(x + (qBtn + 4), btnY, qBtn, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("矿物过滤..."), b -> {
+            stashCurrentFields();
+            if (this.client != null) this.client.setScreen(new OreFilterScreen(this));
+        }).dimensions(x + (qBtn + 4) * 2, btnY, qBtn, 18).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("取消"), b -> closeToGame())
-            .dimensions(x + (thirdBtn + 4) * 2, btnY, thirdBtn, 18).build());
+            .dimensions(x + (qBtn + 4) * 3, btnY, qBtn, 18).build());
     }
 
     private void initMainTab(int x, int rightX, int w, int half) {

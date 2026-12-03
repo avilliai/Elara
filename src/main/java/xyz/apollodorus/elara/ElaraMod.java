@@ -43,6 +43,7 @@ import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore;
 import xyz.apollodorus.elara.modpack.ModpackIntrospector;
 import xyz.apollodorus.elara.net.ConfigUpdatePayload;
 import xyz.apollodorus.elara.net.ModNetworking;
+import xyz.apollodorus.elara.net.OreFilterPayload;
 import xyz.apollodorus.elara.net.TaskCancelPayload;
 import xyz.apollodorus.elara.screen.ModScreens;
 import xyz.apollodorus.elara.util.CompanionFinder;
@@ -69,9 +70,12 @@ public class ElaraMod implements ModInitializer {
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register(
             (dispatcher, registryAccess, environment) -> ElaraCommands.registerDispatcher(dispatcher));
 
-        // In-game config screen sync (C2S)
+        // In-game config & ore filter screen sync (C2S)
         ServerPlayNetworking.registerGlobalReceiver(ConfigUpdatePayload.ID, (payload, context) ->
             applyConfigUpdate(context.player(), payload));
+
+        ServerPlayNetworking.registerGlobalReceiver(OreFilterPayload.ID, (payload, context) ->
+            applyOreFilterUpdate(context.player(), payload));
 
         ServerPlayNetworking.registerGlobalReceiver(TaskCancelPayload.ID, (payload, context) ->
             applyTaskCancel(context.player(), payload));
@@ -210,6 +214,29 @@ public class ElaraMod implements ModInitializer {
         ConfigManager.save(cfg);
         if (player != null) {
             player.sendMessage(Text.literal("「" + cfg.persona.displayName + "」的配置已保存并生效~"), false);
+        }
+    }
+
+    public static void applyOreFilterUpdate(ServerPlayerEntity player, OreFilterPayload payload) {
+        ElaraConfig cfg = ConfigManager.get();
+        cfg.behavior.excludedOres = new java.util.ArrayList<>(payload.excludedOres());
+        cfg.behavior.enabledModdedOres = new java.util.ArrayList<>(payload.enabledModdedOres());
+        ConfigManager.save(cfg);
+
+        // Clear any stale per-entity blacklist entries for ores the user explicitly enabled in Ore Filter UI
+        for (ElaraEntity comp : ElaraEntity.ACTIVE) {
+            if (comp.isRemoved()) continue;
+            for (var fam : xyz.apollodorus.elara.entity.work.OreFilterRegistry.allFamilies()) {
+                if (xyz.apollodorus.elara.entity.work.OreFilterRegistry.isFamilyEnabledInConfig(fam)) {
+                    for (var blk : fam.blocks()) {
+                        var it = blk.asItem();
+                        if (it != net.minecraft.item.Items.AIR) comp.getGatherBlacklist().remove(it);
+                    }
+                }
+            }
+        }
+        if (player != null) {
+            player.sendMessage(Text.literal("「" + cfg.persona.displayName + "」的矿物采集过滤规则已保存并生效~"), false);
         }
     }
 

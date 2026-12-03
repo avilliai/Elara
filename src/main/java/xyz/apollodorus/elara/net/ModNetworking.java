@@ -9,6 +9,7 @@ public final class ModNetworking {
     public static void registerCommon() {
         PayloadTypeRegistry.playS2C().register(SpeechPayload.ID, SpeechPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ConfigUpdatePayload.ID, ConfigUpdatePayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(OreFilterPayload.ID, OreFilterPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(TaskCancelPayload.ID, TaskCancelPayload.CODEC);
     }
 }

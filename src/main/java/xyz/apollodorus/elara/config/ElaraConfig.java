@@ -298,6 +298,18 @@ public class ElaraConfig {
         public int idleGatherMaxPerBurst = 4;
         public int idleGatherCooldownSeconds = 150;
         /**
+         * Global Ore Filter: vanilla ore family IDs excluded from idle &amp; generic mining (Copper, Gold, Quartz by default).
+         * Editable live in the in-game Ore Filter UI screen!
+         */
+        public List<String> excludedOres = new java.util.ArrayList<>(List.of(
+            "minecraft:copper", "minecraft:gold", "minecraft:quartz"
+        ));
+        /**
+         * Modpack Ore Opt-In: ALL non-vanilla modded ores ({@code !namespace.equals("minecraft")}) are
+         * excluded by default for modpack compatibility unless added here via the in-game Ore Filter UI or {@code /elara allow}.
+         */
+        public List<String> enabledModdedOres = new java.util.ArrayList<>();
+        /**
          * Default gather blacklist excluding low-utility vanilla ores (Copper, Quartz, Gold) from opportunistic
          * idle gathering and generic {@code mine_ore}. Players can still explicitly ask for them via {@code obtain_item}
          * or remove entries via {@code allow_item}.

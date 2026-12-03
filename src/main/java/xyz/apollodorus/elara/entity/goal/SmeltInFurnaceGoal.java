@@ -197,6 +197,11 @@ public class SmeltInFurnaceGoal extends Goal {
                     + WorkUtil.displayName(job.craftAfter()) + "」，继续开工~");
                 return;
             }
+            if (elara.countItem(net.minecraft.item.Items.STICK) < 2) {
+                SpeechBus.speak(elara, WorkUtil.displayName(job.outputItem()) + "已经烧好啦，但包里缺 2 根木棍合成「"
+                    + WorkUtil.displayName(job.craftAfter()) + "」，洞里没树的话借我两根木棍或一块木板嘛~");
+                return;
+            }
         }
         SpeechBus.speak(elara, "熔炉里的「" + WorkUtil.displayName(job.outputItem()) + "」出炉收好啦~");
     }

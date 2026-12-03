@@ -38,19 +38,22 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
     @Override
     protected void init() {
         super.init();
-        int bw = 58, bh = 16, gap = 5;
-        int bx = this.x + (this.backgroundWidth - (bw * 3 + gap * 2)) / 2;
+        int bw = 44, bh = 16, gap = 3;
+        int bx = this.x + (this.backgroundWidth - (bw * 4 + gap * 3)) / 2;
         int by = this.y + 222;
         int eid = this.handler.data() != null ? this.handler.data().entityId() : -1;
-        addDrawableChild(ButtonWidget.builder(Text.literal("换装皮肤"),
+        addDrawableChild(ButtonWidget.builder(Text.literal("换装"),
                 b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new SkinSelectorScreen(null, eid)); } })
             .dimensions(bx, by, bw, bh).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("接口配置"),
+        addDrawableChild(ButtonWidget.builder(Text.literal("配置"),
                 b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new CompanionConfigScreen()); } })
-            .dimensions(bx + bw + gap, by, bw, bh).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("任务列表"),
-                b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new CompanionTaskScreen(this.handler.data())); } })
+            .dimensions(bx + (bw + gap), by, bw, bh).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("矿滤"),
+                b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new OreFilterScreen(null)); } })
             .dimensions(bx + (bw + gap) * 2, by, bw, bh).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("任务"),
+                b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new CompanionTaskScreen(this.handler.data())); } })
+            .dimensions(bx + (bw + gap) * 3, by, bw, bh).build());
     }
 
     @Override

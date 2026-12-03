@@ -39,7 +39,7 @@ public final class ConfigManager {
         .create();
 
     private static volatile ElaraConfig config = new ElaraConfig();
-    public static final int CURRENT_CONFIG_VERSION = 2;
+    public static final int CURRENT_CONFIG_VERSION = 3;
 
     private ConfigManager() {}
 
@@ -132,6 +132,12 @@ public final class ConfigManager {
         if (c.behavior.form2DodgeChance <= 0.0 || c.behavior.form2DodgeChance > 1.0) c.behavior.form2DodgeChance = 0.40;
         if (Double.isNaN(c.behavior.sfxVolume) || c.behavior.sfxVolume < 0.0) c.behavior.sfxVolume = 1.0;
         if (c.behavior.sfxVolume > 2.0) c.behavior.sfxVolume = 2.0;
+        if (c.behavior.excludedOres == null) {
+            c.behavior.excludedOres = new ArrayList<>(List.of("minecraft:copper", "minecraft:gold", "minecraft:quartz"));
+        }
+        if (c.behavior.enabledModdedOres == null) {
+            c.behavior.enabledModdedOres = new ArrayList<>();
+        }
 
         if (c.bridge.adapterSource == null || c.bridge.adapterSource.isBlank()) c.bridge.adapterSource = "minecraft";
         if (c.bridge.httpHost == null || c.bridge.httpHost.isBlank()) c.bridge.httpHost = "127.0.0.1";

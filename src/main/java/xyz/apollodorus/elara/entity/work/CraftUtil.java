@@ -161,16 +161,19 @@ public final class CraftUtil {
     /** Places a utility workstation (Crafting Table / Furnace) on a clean solid adjacent spot without suffocating anyone. */
     public static BlockPos placeUtilityBlockNearby(ServerWorld sw, ElaraEntity elara, Block block, Item consumeItem) {
         BlockPos center = elara.getBlockPos();
-        for (int r = 1; r <= 3; r++) {
+        for (int r = 1; r <= 4; r++) {
             for (int dx = -r; dx <= r; dx++) {
                 for (int dz = -r; dz <= r; dz++) {
                     if (dx == 0 && dz == 0) continue;
-                    for (int dy = -1; dy <= 1; dy++) {
+                    for (int dy = -1; dy <= 2; dy++) {
                         BlockPos pos = center.add(dx, dy, dz);
                         BlockState cur = sw.getBlockState(pos);
                         BlockState below = sw.getBlockState(pos.down());
                         if (!(cur.isAir() || cur.isReplaceable())) continue;
-                        if (!below.isSolidBlock(sw, pos.down())) continue;
+                        if (!below.isSolidBlock(sw, pos.down())
+                                && !below.isSideSolidFullSquare(sw, pos.down(), net.minecraft.util.math.Direction.UP)) {
+                            continue;
+                        }
                         if (!sw.getOtherEntities(null, new Box(pos)).isEmpty()) continue;
 
                         if (consumeItem != null && !consumeOneItem(elara.getInventory(), consumeItem)) {
