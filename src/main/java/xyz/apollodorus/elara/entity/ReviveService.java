@@ -22,7 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** Handles summon / capture / release / revive for 「星契棱晶」 (Astral Locket). */
+/** Handles summon / capture / release / revive for 「同行怀表」 (Pocket Watch). */
 public final class ReviveService {
     private ReviveService() {}
 
@@ -38,7 +38,7 @@ public final class ReviveService {
         restore(elara, owner, snap, false);
         DownedManager.clearDowned(owner.getUuid());
         starBurst(world, elara.getX(), elara.getY() + 1.0, elara.getZ(), false);
-        speak(elara, "你刚刚不小心倒下，被对方用星契棱晶唤回来了，带点庆幸和俏皮地打个招呼");
+        speak(elara, "你刚刚不小心倒下，被对方叫回来了，带点庆幸和俏皮地打个招呼");
         return elara;
     }
 
@@ -54,7 +54,7 @@ public final class ReviveService {
         long now = world.getTime();
         Long last = LAST_RELEASE.get(owner.getUuid());
         if (last == null || now - last > VOICE_COOLDOWN) {
-            speak(elara, "你从星契棱晶里出来回到他身边了，随性轻快地打个招呼");
+            speak(elara, "你休息完回到他身边了，随性轻快地打个招呼");
             LAST_RELEASE.put(owner.getUuid(), now);
         }
         return elara;
@@ -68,7 +68,7 @@ public final class ReviveService {
         elara.getInventory().addStack(new ItemStack(ModItems.STARBELL_STAFF));
         elara.equipSignatureWeapon();
         starBurst(world, elara.getX(), elara.getY() + 1.0, elara.getZ(), false);
-        speak(elara, "你第一次通过星契棱晶来到这片方块世界见到他，用自然甜俏又有点小机灵的语气打个招呼");
+        speak(elara, "你第一次来到这片方块世界见到他，用自然轻快又有点小机灵的语气打个招呼");
         return elara;
     }
 
@@ -83,7 +83,7 @@ public final class ReviveService {
         long now = elara.getEntityWorld().getTime();
         Long last = LAST_CAPTURE.get(owner.getUuid());
         if (last == null || now - last > VOICE_COOLDOWN) {
-            speak(elara, "对方把你收进星契棱晶里休息啦，随口丢一句轻快的话（比如'行吧那我先去眯会儿~'）");
+            speak(elara, "对方让你先回去歇会儿啦，随口丢一句轻快的话（比如'行吧那我先去眯会儿~'）");
             LAST_CAPTURE.put(owner.getUuid(), now);
         }
         elara.discard();

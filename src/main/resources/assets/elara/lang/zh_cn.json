@@ -1,16 +1,16 @@
 {
   "entity.elara.companion": "Elara",
-  "entity.elara.star_bolt": "星辉光矢",
-  "entity.elara.star_beacon": "星标",
-  "item.elara.astral_locket": "星契棱晶",
-  "item.elara.starbell_staff": "星铃法杖",
-  "item.elara.star_beacon": "星标",
-  "block.elara.starlight_block": "星辉晶块",
+  "entity.elara.star_bolt": "魔力飞弹",
+  "entity.elara.star_beacon": "路标石",
+  "item.elara.astral_locket": "同行怀表",
+  "item.elara.starbell_staff": "白银短杖",
+  "item.elara.star_beacon": "路标石",
+  "block.elara.starlight_block": "微光灯块",
   "commands.elara.summoned": "%s 来到了你身边~",
   "commands.elara.come": "来啦来啦~",
   "commands.elara.follow": "好呀，跟着你走~",
   "commands.elara.stop": "行，我先在这儿歇着",
-  "commands.elara.none": "附近没有找到同伴，先用 /elara summon 或右键星契棱晶召唤吧。",
+  "commands.elara.none": "附近没有找到同伴，先用 /elara summon 或右键同行怀表叫她出来吧。",
   "commands.elara.reloaded": "配置已重新加载。",
   "commands.elara.reload_failed": "配置加载失败，请检查 config/elara.json。"
 }

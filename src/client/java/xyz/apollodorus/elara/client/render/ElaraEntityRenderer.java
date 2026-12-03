@@ -27,7 +27,8 @@ public class ElaraEntityRenderer
     @Override
     public void updateRenderState(ElaraEntity entity, ElaraRenderState state, float tickDelta) {
         super.updateRenderState(entity, state, tickDelta);
-        state.formTwo = entity.isFormTwo();
+        Boolean forced = ElaraClient.FORCE_PREVIEW_FORM2;
+        state.formTwo = forced != null ? forced : entity.isFormTwo();
         state.animId = entity.getAnimId();
         state.animDuration = entity.getAnimDuration();
         state.animElapsedTicks = Math.max(0.0f, (entity.age + tickDelta) - entity.getAnimStartAge());

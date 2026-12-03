@@ -1,11 +1,10 @@
 package xyz.apollodorus.elara.entity.goal;
 
-import xyz.apollodorus.elara.entity.work.CraftUtil;
-
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.ai.goal.Goal;
+import net.minecraft.entity.ai.pathing.Path;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
@@ -20,9 +19,13 @@ import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity.Task;
-import xyz.apollodorus.elara.entity.work.WorkUtil;
+import xyz.apollodorus.elara.entity.work.CraftUtil;
+import xyz.apollodorus.elara.entity.work.PathAssist;
 import xyz.apollodorus.elara.entity.work.SmeltUtil;
+import xyz.apollodorus.elara.entity.work.WorkUtil;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,39 +36,35 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Executes the resource-work QUEUE: commanded mine / chop / harvest / obtain jobs, and
- * opportunistic idle gathering when the owner is parked. Walks to the nearest matching block,
- * equips the right tool, breaks it (replanting crops), and vacuums up the drops.
- *
- * <p>Queue semantics: {@link ElaraEntity#getTasks()} holds all pending jobs; this goal works
- * the first one with a reachable target ({@link ElaraEntity#getTask()} is the active one). When
- * a commanded job has work left but nothing reachable nearby, it is RELEASED back to "waiting" rather
- * than abandoned — so she retries it automatically once a target is in range / she's relocated. Dead
- * ends (no pickaxe, pickaxe too weak, unminable item) finish the job with a line and move on.
- *
- * <p>She is deliberately NOT omniscient: only ore with an exposed face is targeted, and any block she
- * can't path to is blacklisted. Ports the spirit of plugins/AutonomyAgent.js + plugins/IdleGather.js.
+ * Intelligent Survival Mining &amp; Gathering Engine:
+ * <ul>
+ *   <li><b>Tier-Aware Ore Selection</b>: Never freezes staring at unharvestable diamond ore when iron/coal ore sits next to it; mines what her current tool can harvest while noting higher-tier deposits!</li>
+ *   <li><b>Automatic Tool Progression</b>: Auto-crafts and auto-upgrades Wood -&gt; Stone -&gt; Iron -&gt; Diamond pickaxes/axes from inventory materials (including auto-smelting raw iron when available), and bootstraps wood-&gt;pickaxe if empty-handed near trees.</li>
+ *   <li><b>Connected Vein Continuation</b>: Finishes entire connected ore veins before moving on.</li>
+ *   <li><b>Eye-Distance Reach + PathAssist</b>: Uses 4.8-block eye reach and clears/steps toward wall/ceiling ores instead of standing idle.</li>
+ * </ul>
  */
 public class WorkGoal extends Goal {
-    private static final long BLACKLIST_TICKS = 1200L; // ~1 minute before she'll retry a spot
-    private static final double REACH_SQ = 16.0;       // ~4 blocks: break range
-    private static final double IDLE_ABORT_SQ = 20.0 * 20.0; // 空闲采集时玩家走出这么远才放手去跟随（与 PerceiveChestGoal 一致）
+    private static final long BLACKLIST_TICKS = 600L;       // ~30s retry window (fast recovery once tool upgrades!)
+    private static final double EYE_REACH_SQ  = 4.8 * 4.8;  // 4.8 blocks from eye position
+    private static final double BODY_REACH_SQ = 4.5 * 4.5;
+    private static final double IDLE_ABORT_SQ = 22.0 * 22.0;
 
     private final ElaraEntity elara;
+    private final PathAssist assist = new PathAssist();
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
+    private final Deque<BlockPos> veinQueue = new ArrayDeque<>();
     private BlockPos target;
     private int repathCd;
     private int rescanCd;
     private int stuckTicks;
+    private long lastTierHintTick = Long.MIN_VALUE / 2;
+    private long lastNoPickHintTick = Long.MIN_VALUE / 2;
 
-    // mining-in-progress state (vanilla-paced, with block-cracking feedback)
     private double breakProgress;
     private int lastStage = -1;
     private int swingTick;
 
-    /** Which ore/source blocks drop a given item, for obtain_item sourcing — incl. blocks whose
-     *  drop differs from the block itself (stone→圆石, deepslate→深层圆石, grass→泥土), which是
-     *  "她不知道石头掉圆石" 的根因：没有这张反查表她只会去找名为 cobblestone 的方块（自然界没有）。 */
     private static final Map<Item, Set<Block>> ORE_SOURCES = Map.ofEntries(
         Map.entry(Items.COAL, Set.of(Blocks.COAL_ORE, Blocks.DEEPSLATE_COAL_ORE)),
         Map.entry(Items.RAW_IRON, Set.of(Blocks.IRON_ORE, Blocks.DEEPSLATE_IRON_ORE)),
@@ -76,9 +75,8 @@ public class WorkGoal extends Goal {
         Map.entry(Items.REDSTONE, Set.of(Blocks.REDSTONE_ORE, Blocks.DEEPSLATE_REDSTONE_ORE)),
         Map.entry(Items.LAPIS_LAZULI, Set.of(Blocks.LAPIS_ORE, Blocks.DEEPSLATE_LAPIS_ORE)),
         Map.entry(Items.QUARTZ, Set.of(Blocks.NETHER_QUARTZ_ORE)),
-        // 方块掉落物 ≠ 方块本身的常见情况：让她明白要去挖什么。
-        Map.entry(Items.COBBLESTONE, Set.of(Blocks.STONE)),
-        Map.entry(Items.COBBLED_DEEPSLATE, Set.of(Blocks.DEEPSLATE)),
+        Map.entry(Items.COBBLESTONE, Set.of(Blocks.STONE, Blocks.COBBLESTONE)),
+        Map.entry(Items.COBBLED_DEEPSLATE, Set.of(Blocks.DEEPSLATE, Blocks.COBBLED_DEEPSLATE)),
         Map.entry(Items.DIRT, Set.of(Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT)),
         Map.entry(Items.FLINT, Set.of(Blocks.GRAVEL)),
         Map.entry(Items.WHEAT, Set.of(Blocks.WHEAT)),
@@ -87,12 +85,12 @@ public class WorkGoal extends Goal {
         Map.entry(Items.BEETROOT, Set.of(Blocks.BEETROOTS))
     );
 
-    /** Reverse of {@link #ORE_SOURCES}: source block → the item it yields, used to honor the gather blacklist. */
     private static final Map<Block, Item> BLOCK_ITEM = buildBlockItem();
     private static Map<Block, Item> buildBlockItem() {
         Map<Block, Item> m = new HashMap<>();
-        for (Map.Entry<Item, Set<Block>> e : ORE_SOURCES.entrySet())
+        for (Map.Entry<Item, Set<Block>> e : ORE_SOURCES.entrySet()) {
             for (Block b : e.getValue()) m.put(b, e.getKey());
+        }
         return m;
     }
 
@@ -103,24 +101,23 @@ public class WorkGoal extends Goal {
 
     @Override
     public boolean canStart() {
-        if (elara.getTarget() != null) return false;       // fighting takes priority
-        if (elara.getTask() != null) return true;            // a job is already active → run it
-        if (pickActiveTask()) return true;                // promote a now-doable queued job ("空闲自动重试")
+        if (elara.getTarget() != null) return false;
+        if (elara.getTask() != null) return true;
+        if (pickActiveTask()) return true;
         if (!idleGatherAllowed()) return false;
-        return findIdleTarget() != null;                  // idle gather
+        tryUpgradeToolsQuietly();
+        return findIdleTarget() != null;
     }
 
     @Override
     public boolean shouldContinue() {
         if (elara.getTarget() != null) return false;
-        if (elara.getTask() != null) return true;            // commanded work always continues
-        // 空闲采集：开始后不再因玩家走动而中止（像「带玩家去箱子边」那样），只有采集被关掉、
-        // 或玩家走出 IDLE_ABORT 距离时才放手——届时 idleWorking 清掉，跟随/传送接管。
+        if (elara.getTask() != null) return true;
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!elara.isGatherEnabled() || !b.autoIdleGather) return false;
         PlayerEntity owner = elara.getOwner();
         if (owner != null && elara.squaredDistanceTo(owner) > IDLE_ABORT_SQ) return false;
-        return elara.isIdleWorking();
+        return elara.isIdleWorking() || !veinQueue.isEmpty();
     }
 
     @Override
@@ -129,7 +126,8 @@ public class WorkGoal extends Goal {
         this.breakProgress = 0;
         this.lastStage = -1;
         this.stuckTicks = 0;
-        elara.setIdleWorking(elara.getTask() == null); // 空闲采集 → 专心干活，跟随让位（指令任务本就让位）
+        this.assist.reset();
+        elara.setIdleWorking(elara.getTask() == null);
         elara.setActivity(activityLabel());
     }
 
@@ -137,6 +135,8 @@ public class WorkGoal extends Goal {
     public void stop() {
         if (elara.getEntityWorld() instanceof ServerWorld sw) resetMining(sw);
         this.target = null;
+        this.veinQueue.clear();
+        this.assist.reset();
         elara.setIdleWorking(false);
         elara.getNavigation().stop();
         if (elara.getTask() == null) elara.setActivity("闲着");
@@ -148,15 +148,20 @@ public class WorkGoal extends Goal {
         long now = sw.getTime();
         Task active = elara.getTask();
         elara.setActivity(activityLabel());
-        if (active != null) elara.setIdleWorking(false); // 有指令任务时不算空闲采集
+        if (active != null) elara.setIdleWorking(false);
 
         if (target == null || sw.getBlockState(target).isAir()) {
-            if (--rescanCd > 0) return;
-            rescanCd = 8;
+            if (--rescanCd > 0 && veinQueue.isEmpty()) return;
+            rescanCd = 6;
             resetMining(sw);
-            target = (active != null) ? findTargetFor(active) : findIdleTarget();
-            if (active == null) elara.setIdleWorking(target != null); // 空闲采集：有活就专心干，没活就放手
+            tryUpgradeToolsQuietly();
+            target = popValidVeinBlock(sw);
+            if (target == null) {
+                target = (active != null) ? findTargetFor(active) : findIdleTarget();
+            }
+            if (active == null) elara.setIdleWorking(target != null);
             stuckTicks = 0;
+            assist.reset();
             if (target == null) {
                 if (active != null) onActiveNoTarget(active);
                 return;
@@ -165,25 +170,38 @@ public class WorkGoal extends Goal {
 
         Vec3d center = Vec3d.ofCenter(target);
         elara.getLookControl().lookAt(center);
-        double distSq = elara.squaredDistanceTo(center);
+        Vec3d eyes = elara.getEyePos();
+        boolean inReach = eyes.squaredDistanceTo(center) <= EYE_REACH_SQ
+            || elara.squaredDistanceTo(center) <= BODY_REACH_SQ;
 
-        if (distSq > REACH_SQ) {
-            resetMining(sw); // walked off → drop any half-dug progress
-            // 阶梯挖掘防卡头前置检测：如果在行进路上被头顶或面前方块卡住，优先挖掘清空头顶保护格
-            BlockPos obstruction = findHeadClearingBlock(sw, target);
-            if (obstruction != null && elara.getBlockPos().isWithinDistance(obstruction, 4.0)) {
-                // 暂时将挖掘目标切换为卡头方块，清除路障
-                target = obstruction;
+        if (!inReach) {
+            resetMining(sw);
+            BlockPos stepClear = findStepClearingBlock(sw, target);
+            if (stepClear != null && eyes.squaredDistanceTo(Vec3d.ofCenter(stepClear)) <= EYE_REACH_SQ) {
+                target = stepClear;
                 center = Vec3d.ofCenter(target);
                 elara.getLookControl().lookAt(center);
             } else {
+                ElaraConfig.Behavior b = ConfigManager.get().behavior;
                 if (--repathCd <= 0) {
                     repathCd = 10;
-                    boolean ok = elara.getNavigation().startMovingTo(center.x, center.y, center.z,
-                        ConfigManager.get().behavior.moveSpeed);
-                    if (!ok) { blacklist(now, target); target = null; return; } // unreachable → ignore
+                    elara.getNavigation().startMovingTo(center.x, center.y, center.z, b.moveSpeed);
                 }
-                if (++stuckTicks > 140) { blacklist(now, target); target = null; } // keeps failing → give up
+                Path path = elara.getNavigation().getCurrentPath();
+                boolean reaches = path != null && path.reachesTarget();
+                if (elara.getNavigation().isIdle() && !reaches) {
+                    boolean assisted = elara.squaredDistanceTo(center) < b.bridgeMaxDistance * b.bridgeMaxDistance
+                        && assist.tickToward(sw, elara, b, target);
+                    if (assisted) {
+                        stuckTicks = 0;
+                        return;
+                    }
+                }
+                if (++stuckTicks > 55) {
+                    blacklist(now, target);
+                    target = null;
+                    assist.reset();
+                }
                 return;
             }
         }
@@ -195,38 +213,36 @@ public class WorkGoal extends Goal {
         if (st.isAir()) { resetMining(sw); target = null; return; }
 
         WorkUtil.ToolKind kind = WorkUtil.toolFor(st);
-        // 智能工具检查与自动合成：如果缺少相应工具，尝试从背包原料现场合成工作台与斧/镐
-        checkAndCraftNeededTool(kind);
+        checkAndCraftOrUpgradeTool(kind, st);
+        WorkUtil.equipBestForBlock(elara, st);
 
-        if (kind == WorkUtil.ToolKind.PICKAXE && WorkUtil.isOre(st)
-            && !WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
-            if (active != null && (active.kind == Task.Kind.MINE
-                || (active.kind == Task.Kind.OBTAIN && active.item != null && ORE_SOURCES.containsKey(active.item)))) {
-                finishActive("我没有镐子呀，挖不动矿…给我个镐子嘛~");
-            } else {
-                resetMining(sw);
-                blacklist(now, target);
-                target = null;
+        if (kind == WorkUtil.ToolKind.PICKAXE && st.isToolRequired() && !WorkUtil.heldCanHarvest(elara, st)) {
+            // Cannot harvest this block right now — blacklist it and try bootstrapping or mining lower-tier ore!
+            blacklist(now, target);
+            BlockPos skipped = target;
+            resetMining(sw);
+            target = null;
+
+            if (!WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
+                if (tryBootstrapFromTrees(sw, now)) return;
+                if (active != null) {
+                    finishActive("我身上还没镐子也没木头呢，借我把镐子或几块木头我就帮你挖~");
+                } else if (now - lastNoPickHintTick > 2400L) {
+                    lastNoPickHintTick = now;
+                    SpeechBus.speak(elara, "看到矿啦，不过我包里还没镐子，给我一把我就帮你全挖下来~");
+                }
+            } else if (active != null && active.kind == Task.Kind.OBTAIN && active.item != null
+                    && ORE_SOURCES.containsKey(active.item)) {
+                // Player specifically asked for e.g. diamond with only a stone pickaxe -> try mining iron nearby first!
+                if (tryAutoQueueIronForDiamond(sw, now)) return;
+                finishActive("我的镐子等级还不够挖" + WorkUtil.displayName(active.item) + "，换把铁镐给我嘛~");
+            } else if (now - lastTierHintTick > 1800L) {
+                lastTierHintTick = now;
+                SpeechBus.speak(elara, "发现" + sw.getBlockState(skipped).getBlock().getName().getString() + "啦，我先把周围能挖的矿收了升级镐子~");
             }
             return;
         }
-        WorkUtil.equipTool(elara, kind);
 
-        // Pickaxe too low-tier to actually harvest this ore (e.g. stone vs diamond) — don't grind it
-        // drop-lessly. A specific obtain job is a dead end (report it); otherwise skip this deposit.
-        if (kind == WorkUtil.ToolKind.PICKAXE && WorkUtil.isOre(st) && !WorkUtil.heldCanHarvest(elara, st)) {
-            if (active != null && active.kind == Task.Kind.OBTAIN && active.item != null
-                && ORE_SOURCES.containsKey(active.item)) {
-                finishActive("我的镐子不够硬，挖不到" + WorkUtil.displayName(active.item) + "呀…换把更好的给我嘛~");
-            } else {
-                resetMining(sw);
-                blacklist(now, target);
-                target = null;
-            }
-            return;
-        }
-
-        // Mine at vanilla player pace: accumulate progress, swing, and show cracks.
         float delta = WorkUtil.breakDelta(sw, elara, target);
         if (delta <= 0f) { resetMining(sw); blacklist(now, target); target = null; return; }
         breakProgress += delta * ConfigManager.get().behavior.miningSpeedMultiplier;
@@ -240,17 +256,27 @@ public class WorkGoal extends Goal {
         }
         if (breakProgress < 1.0) return;
 
-        // Finished this block.
+        // Block broken! Enqueue connected vein blocks before clearing target!
+        BlockPos minedPos = target.toImmutable();
+        boolean wasOre = WorkUtil.isOre(st);
         sw.setBlockBreakingInfo(elara.getId(), target, -1);
         WorkUtil.breakBlock(sw, elara, target);
-        WorkUtil.vacuumDrops(sw, elara, 4.0);
+        WorkUtil.vacuumDrops(sw, elara, 4.5);
         breakProgress = 0;
         lastStage = -1;
         target = null;
 
+        if (wasOre) {
+            enqueueConnectedVein(sw, minedPos);
+            // Auto-smelt raw iron if she doesn't have an iron/diamond pickaxe yet so she upgrades automatically!
+            if (!hasIronOrBetterPickaxe()) {
+                SmeltUtil.trySmeltInInventory(elara, Items.IRON_INGOT);
+                tryUpgradeToolsQuietly();
+            }
+        }
+
         if (active != null && active.kind != Task.Kind.HARVEST) {
             active.remaining--;
-            // 自动烧炼检查：如果当前开采完成，且目标是烧炼产物（例如铁锭），自动将背包粗矿烧炼
             if (active.kind == Task.Kind.OBTAIN && active.item != null && SmeltUtil.isSmeltableResult(active.item)) {
                 SmeltUtil.trySmeltInInventory(elara, active.item);
             }
@@ -258,32 +284,56 @@ public class WorkGoal extends Goal {
         }
     }
 
-    /** The active job ran out of reachable targets. HARVEST / finished → complete; else keep it waiting. */
+    private void enqueueConnectedVein(ServerWorld sw, BlockPos origin) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    BlockPos np = origin.add(dx, dy, dz);
+                    if (veinQueue.contains(np)) continue;
+                    BlockState nst = sw.getBlockState(np);
+                    if (WorkUtil.isOre(nst) && !isBlacklistedBlock(nst) && WorkUtil.canAnyOwnedToolHarvest(elara, nst)) {
+                        veinQueue.addLast(np);
+                    }
+                }
+            }
+        }
+    }
+
+    private BlockPos popValidVeinBlock(ServerWorld sw) {
+        long now = sw.getTime();
+        Set<BlockPos> bl = currentBlacklist(now);
+        while (!veinQueue.isEmpty()) {
+            BlockPos p = veinQueue.pollFirst();
+            if (bl.contains(p)) continue;
+            BlockState st = sw.getBlockState(p);
+            if (!st.isAir() && WorkUtil.isOre(st) && WorkUtil.canAnyOwnedToolHarvest(elara, st)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
     private void onActiveNoTarget(Task t) {
         if (t.kind == Task.Kind.HARVEST) { finishActive("这附近的庄稼收完啦~"); return; }
         if (t.remaining <= 0) { finishActive(doneMessage(t)); return; }
-        releaseToWaiting(); // work left but nothing reachable now → re-tried automatically when possible
+        releaseToWaiting();
     }
 
-    /** Clear any in-progress block-cracking overlay and reset the mining accumulator. */
     private void resetMining(ServerWorld sw) {
         if (lastStage >= 0 && target != null) sw.setBlockBreakingInfo(elara.getId(), target, -1);
         breakProgress = 0;
         lastStage = -1;
     }
 
-    // --- queue / target selection ---
-
     private boolean idleGatherAllowed() {
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!elara.isGatherEnabled() || !b.autoIdleGather) return false;
-        // 用 isOwnerLoitering()（主人在一片区域逗留）而非 isOwnerStationary()（死站），与钓鱼/种田等自主活动
-        // 口径一致——主人走走停停地忙时她也能顺手采集，不被几步移动打断。
         return !elara.isFollowing() || elara.isOwnerLoitering();
     }
 
-    /** Lock the first queued job that currently has a reachable target as the active one. */
     private boolean pickActiveTask() {
+        tryUpgradeToolsQuietly();
         List<Task> queue = elara.getTasks();
         for (Task t : queue) {
             if (findTargetFor(t) != null) {
@@ -296,26 +346,44 @@ public class WorkGoal extends Goal {
 
     private BlockPos findIdleTarget() { return findTargetFor(null); }
 
-    /** Nearest reachable, sensible target for a job ({@code null} = idle gather); skips buried ore. */
+    /**
+     * Scans for the nearest valid, harvestable target first!
+     * If high-tier ores (e.g. diamond) are close by while harvestable ores (e.g. iron/coal) sit right next to them,
+     * she immediately picks the harvestable iron/coal ore instead of staring at the diamond ore!
+     */
     private BlockPos findTargetFor(Task t) {
-        Predicate<BlockState> pred = (t == null) ? idlePredicate() : predicateForTask(t);
-        if (pred == null) return null;
+        Predicate<BlockState> basePred = (t == null) ? idlePredicate() : predicateForTask(t);
+        if (basePred == null) return null;
         int radius = (t == null) ? ConfigManager.get().behavior.idleGatherRadius
                                  : ConfigManager.get().behavior.workSearchRadius;
         World world = elara.getEntityWorld();
-        Set<BlockPos> exclude = currentBlacklist(world.getTime());
-        for (int tries = 0; tries < 8; tries++) {
+        long now = world.getTime();
+        Set<BlockPos> exclude = currentBlacklist(now);
+        Vec3d eyes = elara.getEyePos();
+
+        // Pass 1: strictly prefer blocks that her owned tools can ACTUALLY harvest right now!
+        Predicate<BlockState> harvestablePred = st -> basePred.test(st) && WorkUtil.canAnyOwnedToolHarvest(elara, st);
+        BlockPos found = scanVisibleTarget(world, eyes, radius, harvestablePred, exclude, now);
+        if (found != null) return found;
+
+        // Pass 2: if she has no pickaxe yet or needs a higher tier for a commanded task, inspect any matching block
+        // so tick() can trigger tool-crafting / tree-bootstrapping / helpful feedback once and blacklist it.
+        if (t != null || !WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
+            return scanVisibleTarget(world, eyes, radius, basePred, exclude, now);
+        }
+        return null;
+    }
+
+    private BlockPos scanVisibleTarget(World world, Vec3d eyes, int radius,
+                                       Predicate<BlockState> pred, Set<BlockPos> exclude, long now) {
+        for (int tries = 0; tries < 14; tries++) {
             BlockPos p = WorkUtil.findNearestBlock(world, elara.getBlockPos(), radius, pred, exclude);
             if (p == null) return null;
             BlockState st = world.getBlockState(p);
             if (WorkUtil.isOre(st)) {
-                // 严格反矿透：不仅要求有空气面暴露，还要求不隔着大山看透
-                // 如果矿石不在视线范围内或未暴露，则必须像真人一样忽略它，杜绝穿墙矿透！
-                boolean exposed = WorkUtil.isExposed(world, p);
-                boolean visible = WorkUtil.isTrulyVisibleOrExposed(world, elara.getEyePos() == null ? elara.getEntityPos().add(0, 1.6, 0) : elara.getEyePos(), p);
-                if (!exposed || !visible) {
+                if (!WorkUtil.isExposed(world, p) || !WorkUtil.isTrulyVisibleOrExposed(world, eyes, p)) {
                     exclude.add(p);
-                    blacklist(world.getTime(), p);
+                    blacklist(now, p);
                     continue;
                 }
             }
@@ -324,16 +392,17 @@ public class WorkGoal extends Goal {
         return null;
     }
 
-    /** Idle gathering picks up ore (if she has a pickaxe), logs (if auto-wood on), and ripe crops (if auto-crops on). */
     private Predicate<BlockState> idlePredicate() {
-        boolean pick = WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE);
+        boolean canGetPick = WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE) || canCraftAnyPickaxe();
         boolean wood = ConfigManager.get().behavior.autoGatherWood;
         boolean crops = ConfigManager.get().behavior.autoGatherCrops;
+        // Notice ores even without a pickaxe if trees are around to bootstrap, or to give a 1-time heads-up!
         return st -> !isBlacklistedBlock(st)
-            && ((pick && WorkUtil.isOre(st)) || (wood && WorkUtil.isLog(st)) || (crops && WorkUtil.isMatureCrop(st)));
+            && (((canGetPick || ConfigManager.get().behavior.autoIdleGather) && WorkUtil.isOre(st))
+                || (wood && WorkUtil.isLog(st))
+                || (crops && WorkUtil.isMatureCrop(st)));
     }
 
-    /** Map a candidate block to the item it yields and check the elara's gather blacklist (e.g. "别采铜矿了"). */
     private boolean isBlacklistedBlock(BlockState st) {
         if (elara.getGatherBlacklist().isEmpty()) return false;
         Block block = st.getBlock();
@@ -357,7 +426,6 @@ public class WorkGoal extends Goal {
     private static Predicate<BlockState> predicateForItem(Item item) {
         if (item == null) return null;
         Set<Block> ores = ORE_SOURCES.get(item);
-        // 递归配方链探测：如果目标物品是烧炼产物（如铁锭由粗铁/铁矿烧炼而成），优先寻找原料矿石
         if (SmeltUtil.isSmeltableResult(item)) {
             Item rawSource = SmeltUtil.getRawSourceFor(item);
             if (rawSource != null && ORE_SOURCES.containsKey(rawSource)) {
@@ -373,27 +441,22 @@ public class WorkGoal extends Goal {
         }
         if (item instanceof BlockItem bi) {
             Block block = bi.getBlock();
-            // "木头/wood/oak_log" → harvest ANY log, not just oak, so she uses whatever tree is near.
             if (WorkUtil.isLog(block.getDefaultState())) return WorkUtil::isLog;
             return st -> st.getBlock() == block;
         }
         return null;
     }
 
-    /** Can this job be sourced at all (ore/crop/block she knows how to gather)? Used by the commands/tools. */
     public static boolean isGettable(Task t) {
         return t != null && predicateForTask(t) != null;
     }
 
-    /** Best-effort: is there a matching block within work radius right now (for the "去弄/先记下来" reply)? */
     public static boolean hasNearbyTarget(ElaraEntity elara, Task t) {
         Predicate<BlockState> pred = (t == null) ? null : predicateForTask(t);
         if (pred == null) return false;
         int radius = ConfigManager.get().behavior.workSearchRadius;
         return WorkUtil.findNearestBlock(elara.getEntityWorld(), elara.getBlockPos(), radius, pred, null) != null;
     }
-
-    // --- blacklist of unreachable / buried spots ---
 
     private void blacklist(long now, BlockPos pos) {
         blacklist.put(pos.toImmutable(), now);
@@ -410,29 +473,26 @@ public class WorkGoal extends Goal {
         return live;
     }
 
-    // --- chat / labels ---
-
     private String activityLabel() {
         Task t = elara.getTask();
-        if (t == null) return elara.getTasks().isEmpty() ? "顺手转转采点东西" : "等会儿去弄你交代的事";
+        if (t == null) return elara.getTasks().isEmpty() ? "顺手采矿收东西" : "准备干你交代的活";
         return switch (t.kind) {
             case MINE -> "挖矿中";
             case CHOP -> "砍树中";
             case HARVEST -> "收庄稼中";
-            case OBTAIN -> "去找" + WorkUtil.displayName(t.item);
+            case OBTAIN -> "收集" + WorkUtil.displayName(t.item);
         };
     }
 
     private String doneMessage(Task t) {
         return switch (t.kind) {
-            case MINE -> "矿挖好啦，都在我这儿~";
+            case MINE -> "这片矿挖好啦，都在我包里~";
             case CHOP -> "木头砍够咯~";
-            case OBTAIN -> "你要的" + WorkUtil.displayName(t.item) + "我弄到啦，给你~";
-            case HARVEST -> "收好啦~";
+            case OBTAIN -> "你要的" + WorkUtil.displayName(t.item) + "弄好啦，给你~";
+            case HARVEST -> "庄稼收好补种完啦~";
         };
     }
 
-    /** Finish the ACTIVE job: hand over obtain items, drop it from the queue, speak. Other jobs remain. */
     private void finishActive(String message) {
         Task t = elara.getTask();
         if (t != null && t.kind == Task.Kind.OBTAIN && t.item != null) {
@@ -445,74 +505,107 @@ public class WorkGoal extends Goal {
         if (message != null && !message.isBlank()) SpeechBus.speak(elara, message);
     }
 
-    /** Release the active job back to "waiting" (no reachable target now); auto-retried later. */
     private void releaseToWaiting() {
         elara.setActiveTask(null);
         elara.getNavigation().stop();
         target = null;
     }
-    /** 缺少工具时智能手搓合成工作台与工具 */
-    private void checkAndCraftNeededTool(WorkUtil.ToolKind kind) {
-        if (kind == WorkUtil.ToolKind.AXE && !WorkUtil.hasTool(elara, WorkUtil.ToolKind.AXE)) {
-            if (CraftUtil.craft(elara, Items.DIAMOND_AXE, 1).ok()) return;
-            if (CraftUtil.craft(elara, Items.IRON_AXE, 1).ok()) {
-                SpeechBus.speak(elara, "手搓了一把铁斧，砍树飞快~");
+
+    private boolean hasIronOrBetterPickaxe() {
+        return WorkUtil.canAnyOwnedToolHarvest(elara, Blocks.DIAMOND_ORE.getDefaultState());
+    }
+
+    private boolean hasStoneOrBetterPickaxe() {
+        return WorkUtil.canAnyOwnedToolHarvest(elara, Blocks.IRON_ORE.getDefaultState());
+    }
+
+    private boolean canCraftAnyPickaxe() {
+        return elara.countItem(Items.DIAMOND) >= 3 || elara.countItem(Items.IRON_INGOT) >= 3
+            || elara.countItem(Items.COBBLESTONE) >= 3 || elara.countItem(Items.COBBLED_DEEPSLATE) >= 3
+            || elara.countItem(Items.OAK_PLANKS) >= 3 || elara.countItem(Items.OAK_LOG) >= 1;
+    }
+
+    /** Quietly upgrades Wooden -> Stone -> Iron -> Diamond pickaxes whenever materials accumulate! */
+    private void tryUpgradeToolsQuietly() {
+        if (!WorkUtil.canAnyOwnedToolHarvest(elara, Blocks.OBSIDIAN.getDefaultState())
+                && elara.countItem(Items.DIAMOND) >= 3) {
+            if (CraftUtil.craft(elara, Items.DIAMOND_PICKAXE, 1).ok()) {
+                blacklist.clear();
                 return;
             }
-            if (CraftUtil.craft(elara, Items.STONE_AXE, 1).ok()) return;
-            if (CraftUtil.craft(elara, Items.WOODEN_AXE, 1).ok()) {
-                SpeechBus.speak(elara, "先做把木斧过渡一下，马上开工砍树！");
+        }
+        if (!hasIronOrBetterPickaxe()) {
+            if (elara.countItem(Items.IRON_INGOT) < 3 && elara.countItem(Items.RAW_IRON) >= 3) {
+                SmeltUtil.trySmeltInInventory(elara, Items.IRON_INGOT);
+            }
+            if (elara.countItem(Items.IRON_INGOT) >= 3 && CraftUtil.craft(elara, Items.IRON_PICKAXE, 1).ok()) {
+                blacklist.clear(); // Clear skipped diamond/gold ores so she mines them immediately!
+                SpeechBus.speak(elara, "做出铁镐啦，刚才挖不动的矿现在都能挖咯~");
                 return;
             }
-        } else if (kind == WorkUtil.ToolKind.PICKAXE && !WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
-            if (CraftUtil.craft(elara, Items.DIAMOND_PICKAXE, 1).ok()) return;
-            if (CraftUtil.craft(elara, Items.IRON_PICKAXE, 1).ok()) {
-                SpeechBus.speak(elara, "手搓了把铁镐，挖矿效率大提升！");
-                return;
-            }
+        }
+        if (!hasStoneOrBetterPickaxe()
+                && (elara.countItem(Items.COBBLESTONE) >= 3 || elara.countItem(Items.COBBLED_DEEPSLATE) >= 3)) {
             if (CraftUtil.craft(elara, Items.STONE_PICKAXE, 1).ok()) {
-                SpeechBus.speak(elara, "做好了石镐，可以挖铁矿啦~");
+                blacklist.clear();
                 return;
             }
+        }
+        if (!WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
             if (CraftUtil.craft(elara, Items.WOODEN_PICKAXE, 1).ok()) {
-                SpeechBus.speak(elara, "先做个木镐挖点石头~");
-                return;
+                blacklist.clear();
             }
         }
     }
 
-    /**
-     * 阶梯式与防窒息挖掘预处理（Safe Staircase Excavation）：
-     * 向上挖掘或向前掘进时：必须开辟面前垂直 3 格（脚下、腰部、头部）以及自己头顶上方 1 格，
-     * 确保 2 格高的Elara在上下阶梯推进时绝对不会发生方块塞头卡顿或窒息！
-     * 向下挖掘时：必须先破除身体站立空间，绝对禁止直接垂直下挖自己脚下方块。
-     */
-    private BlockPos findHeadClearingBlock(ServerWorld sw, BlockPos tPos) {
-        BlockPos elaraPos = elara.getBlockPos();
-        // 1. 先检查Elara自己头顶是否被方块压顶（卡头）
-        BlockPos headPos = elaraPos.up(2);
-        BlockState headState = sw.getBlockState(headPos);
-        if (!headState.isAir() && headState.isOpaqueFullCube()) {
-            return headPos;
+    private void checkAndCraftOrUpgradeTool(WorkUtil.ToolKind kind, BlockState st) {
+        tryUpgradeToolsQuietly();
+        if (kind == WorkUtil.ToolKind.AXE && !WorkUtil.hasTool(elara, WorkUtil.ToolKind.AXE)) {
+            if (CraftUtil.craft(elara, Items.DIAMOND_AXE, 1).ok()) return;
+            if (CraftUtil.craft(elara, Items.IRON_AXE, 1).ok()) return;
+            if (CraftUtil.craft(elara, Items.STONE_AXE, 1).ok()) return;
+            CraftUtil.craft(elara, Items.WOODEN_AXE, 1);
         }
+    }
 
-        // 2. 如果目标矿石或方块位于高处（向上掘进阶梯），检查前进路径垂直空间
+    /** If she has zero pickaxes and trees + stone are nearby, bootstrap Wood -> Stone Pickaxe automatically! */
+    private boolean tryBootstrapFromTrees(ServerWorld sw, long now) {
+        if (elara.getTasks().size() >= 3) return false;
+        BlockPos tree = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, WorkUtil::isLog, null);
+        if (tree == null) return false;
+        elara.enqueueTask(Task.chop(2));
+        elara.enqueueTask(Task.obtain(Items.COBBLESTONE, 3));
+        if (now - lastNoPickHintTick > 1200L) {
+            lastNoPickHintTick = now;
+            SpeechBus.speak(elara, "还没镐子呢，我先去旁边砍两块木头搓把石镐再来挖~");
+        }
+        return true;
+    }
+
+    /** If asked for diamonds while holding a stone pickaxe and iron ore is nearby, mine the iron first! */
+    private boolean tryAutoQueueIronForDiamond(ServerWorld sw, long now) {
+        if (!hasStoneOrBetterPickaxe()) return false;
+        BlockPos iron = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16,
+            s -> s.isOf(Blocks.IRON_ORE) || s.isOf(Blocks.DEEPSLATE_IRON_ORE), null);
+        if (iron == null) return false;
+        elara.setActiveTask(null);
+        elara.getTasks().add(0, Task.obtain(Items.RAW_IRON, 3));
+        SpeechBus.speak(elara, "镐子还挖不动钻石，旁边正好有铁矿，我先把铁挖了升级铁镐~");
+        return true;
+    }
+
+    /** Only clears obstructing step-up head blocks when climbing; NEVER digs the ceiling of a flat 2-high tunnel! */
+    private BlockPos findStepClearingBlock(ServerWorld sw, BlockPos tPos) {
+        BlockPos elaraPos = elara.getBlockPos();
         if (tPos.getY() > elaraPos.getY()) {
-            // 向上阶梯：检查面前这一格从 y 到 y+2 的空间
             int dx = Integer.compare(tPos.getX(), elaraPos.getX());
             int dz = Integer.compare(tPos.getZ(), elaraPos.getZ());
-            BlockPos stepFoot = elaraPos.add(dx, 0, dz);
-            BlockPos stepBody = elaraPos.add(dx, 1, dz);
+            if (dx == 0 && dz == 0) return null;
             BlockPos stepHead = elaraPos.add(dx, 2, dz);
-
-            // 优先清除挡路的头部空间，防止撞头卡住
+            BlockPos stepBody = elaraPos.add(dx, 1, dz);
             if (!sw.getBlockState(stepHead).isAir() && sw.getBlockState(stepHead).isOpaqueFullCube()) return stepHead;
             if (!sw.getBlockState(stepBody).isAir() && sw.getBlockState(stepBody).isOpaqueFullCube() && !stepBody.equals(tPos)) return stepBody;
-        } else if (tPos.getY() < elaraPos.getY() && tPos.getX() == elaraPos.getX() && tPos.getZ() == elaraPos.getZ()) {
-            // 向下挖掘防自陷：禁止直接挖正脚下方块，先稍微往旁边挪一步或侧向挖掘
-            return null;
         }
         return null;
     }
-
 }

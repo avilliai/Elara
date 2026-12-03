@@ -3,7 +3,7 @@
   "id": "elara",
   "version": "${version}",
   "name": "Elara",
-  "description": "独立的 AI Minecraft 伴随少女模组「Elara」：原创双形态星辉战斗与动作、双模型自主陪伴游玩、Breeze TTS 语音、支持自定义皮肤与人设，并预留 Eridanus QQ 机器人联动桥接接口。",
+  "description": "独立的 AI Minecraft 同伴模组「Elara」：双形态战斗与动作、自主挖矿建筑与整合包机关交互、双模型协同陪玩、Breeze TTS 语音、内置皮肤选择器与外部导入，并支持 Eridanus QQ 机器人联动。",
   "authors": [
     "avilliai"
   ],

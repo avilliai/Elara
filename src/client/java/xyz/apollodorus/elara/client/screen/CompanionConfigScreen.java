@@ -78,8 +78,12 @@ public class CompanionConfigScreen extends Screen {
         toggle(c3, y, third, () -> Text.literal("打理菜地:" + onOff(farmEnabled)), () -> farmEnabled = !farmEnabled);
 
         int btnY = this.height - 24;
-        addDrawableChild(ButtonWidget.builder(Text.literal("保存并应用"), b -> save()).dimensions(x, btnY, half, 18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("取消"), b -> closeToGame()).dimensions(rightX, btnY, half, 18).build());
+        int thirdBtn = (w - 8) / 3;
+        addDrawableChild(ButtonWidget.builder(Text.literal("保存并应用"), b -> save()).dimensions(x, btnY, thirdBtn, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("皮肤选择器..."), b -> {
+            if (this.client != null) this.client.setScreen(new SkinSelectorScreen(this, -1));
+        }).dimensions(x + thirdBtn + 4, btnY, thirdBtn, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("取消"), b -> closeToGame()).dimensions(x + (thirdBtn + 4) * 2, btnY, thirdBtn, 18).build());
     }
 
     private static String onOff(boolean v) { return v ? "开" : "关"; }

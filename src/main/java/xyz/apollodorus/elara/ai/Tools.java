@@ -3,17 +3,20 @@ package xyz.apollodorus.elara.ai;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.block.BedBlock;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.enums.BedPart;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.passive.AnimalEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.server.MinecraftServer;
@@ -22,17 +25,26 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity.Task;
+import xyz.apollodorus.elara.entity.goal.BuildStructureGoal;
+import xyz.apollodorus.elara.entity.goal.OperateStationGoal;
 import xyz.apollodorus.elara.entity.goal.WorkGoal;
 import xyz.apollodorus.elara.entity.work.ActionExecutor;
+import xyz.apollodorus.elara.entity.work.BlueprintManager;
 import xyz.apollodorus.elara.entity.work.BoatUtil;
 import xyz.apollodorus.elara.entity.work.ContainerInteractUtil;
 import xyz.apollodorus.elara.entity.work.CraftUtil;
 import xyz.apollodorus.elara.entity.work.ItemAppraiser;
 import xyz.apollodorus.elara.entity.work.WorkUtil;
+import xyz.apollodorus.elara.modpack.FakePlayerBridge;
+import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore;
+import xyz.apollodorus.elara.modpack.ModpackIntrospector;
 
 import java.util.List;
 import java.util.function.Predicate;
@@ -74,7 +86,7 @@ public final class Tools {
         arr.add(fn("go_fishing", "去附近水边钓会儿鱼（没鱼竿够料会自动现做）。", emptyParams()));
         arr.add(fn("tend_farm", "去打理自家菜地补种种子。", emptyParams()));
         arr.add(fn("sleep_now", "找附近的一张空床躺下打个盹。", emptyParams()));
-        arr.add(fn("unleash_astral_form", "主动展开星穹圣域、切换至星穹觉醒二形态（危险或玩家想看时用）。", emptyParams()));
+        arr.add(fn("unleash_astral_form", "主动进入认真作战状态（二形态，危险或玩家想看时用）。", emptyParams()));
         arr.add(fn("avoid_item", "把某物品加入采集黑名单，以后不再顺手采集。", itemOnlyParams("物品名")));
         arr.add(fn("allow_item", "把某物品移出采集黑名单。", itemOnlyParams("物品名")));
 
@@ -102,6 +114,38 @@ public final class Tools {
         arr.add(fn("interact_chest", "和身旁的箱子存取物资。", object(chestProps)));
 
         arr.add(fn("evaluate_inventory", "检查并自动换上背包里最好的护甲/装备，并返回背包摘要。", emptyParams()));
+
+        JsonObject buildProps = new JsonObject();
+        buildProps.add("blueprint", prop("string", "蓝图名：cabin(小木屋)/bridge(搭桥)/platform(平台)/stairs_up(上阶梯)/stairs_down(下矿阶梯)/wall(围墙) 或已学会的自定义蓝图名"));
+        buildProps.add("size", prop("integer", "可选长度/尺寸（如桥长10、平台7）"));
+        arr.add(fn("build_structure", "按内置或已学会的蓝图动手建造结构（会自动从背包拿木板/圆石等方块逐格搭建）。", object(buildProps)));
+
+        JsonObject learnBuildProps = new JsonObject();
+        learnBuildProps.add("name", prop("string", "给这个结构起个名字（如 哨塔、小亭子）"));
+        learnBuildProps.add("radius", prop("integer", "扫描半径（默认4，范围2-10）"));
+        arr.add(fn("learn_structure", "扫描并记住玩家身边刚搭好的建筑结构，保存成蓝图以后随时能复刻建造。", object(learnBuildProps)));
+
+        JsonObject stationProps = new JsonObject();
+        stationProps.add("block", prop("string", "方块名或ID（如 摇杆/手摇曲柄/create:hand_crank/拉杆；留空则取玩家准星看着的方块）"));
+        stationProps.add("mode", prop("string", "操作方式：hold_use(持续右键，适合摇杆)/pulse_use(间隔右键)/sneak_use(潜行右键)/attack(左键敲击)"));
+        stationProps.add("interval_ticks", prop("integer", "操作间隔tick（默认按知识库或5tick）"));
+        stationProps.add("duration_seconds", prop("integer", "持续秒数（0或留空表示一直守着操作直到被叫停）"));
+        arr.add(fn("operate_block_station", "走到指定方块或模组机关旁（如机械动力手摇曲柄、阀门、拉杆等）守着持续操作。", object(stationProps)));
+
+        JsonObject modItemProps = new JsonObject();
+        modItemProps.add("item", prop("string", "模组物品/枪械/法杖名称或ID（留空则直接用当前主手物品）"));
+        modItemProps.add("mode", prop("string", "right_click(直接右键激发) 或 charge_release(蓄力松开)"));
+        arr.add(fn("use_modded_item", "装备并使用任意原版或整合包拓展物品（枪械、法杖、主动饰品等）。", object(modItemProps)));
+
+        arr.add(fn("inspect_modded_stuff", "查看背包与玩家手中的整合包物品ID、周围模组方块以及已掌握的技能知识库。", emptyParams()));
+
+        JsonObject saveSkillProps = new JsonObject();
+        saveSkillProps.add("id", prop("string", "物品或方块的注册ID（如 create:hand_crank 或 tacz:modern_kinetic_gun）"));
+        saveSkillProps.add("category", prop("string", "block_station | ranged_weapon | melee_weapon | accessory | utility_item"));
+        saveSkillProps.add("mode", prop("string", "hold_use | pulse_use | sneak_use | attack | charge_release | passive_curio"));
+        saveSkillProps.add("interval_ticks", prop("integer", "推荐触发间隔tick（如曲柄4、半自动枪10）"));
+        saveSkillProps.add("note", prop("string", "简短用法笔记"));
+        arr.add(fn("save_learned_skill", "把玩家教你的整合包机关/枪械/饰品用法永久记入知识库。", object(saveSkillProps)));
         return arr;
     }
 
@@ -217,6 +261,18 @@ public final class Tools {
                     int up = elara.evaluateAndEquipBest();
                     return "{\"ok\":true,\"upgraded\":" + up + ",\"summary\":\"" + ItemAppraiser.summarizeInventory(elara).replace('"', ' ') + "\"}";
                 }
+                case "build_structure":
+                    return startBuildStructure(elara, owner, args);
+                case "learn_structure":
+                    return learnStructure(elara, owner, args);
+                case "operate_block_station":
+                    return startOperateStation(elara, owner, args);
+                case "use_modded_item":
+                    return useModdedItemNow(elara, args);
+                case "inspect_modded_stuff":
+                    return ModpackIntrospector.inspectModdedEnvironment(elara, owner);
+                case "save_learned_skill":
+                    return saveLearnedSkill(args);
                 default:
                     return "{\"ok\":false,\"error\":\"unknown tool\"}";
             }
@@ -425,6 +481,128 @@ public final class Tools {
 
     private static String queued(ElaraEntity elara, Task t) {
         return "{\"ok\":true,\"nearby\":" + WorkGoal.hasNearbyTarget(elara, t) + "}";
+    }
+
+    // --- Building, Station Duty & Modpack Extensibility Implementations ---
+
+    public static String startBuildStructure(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
+        String bpName = str(args, "blueprint");
+        int size = (args != null && args.has("size") && args.get("size").isJsonPrimitive()) ? args.get("size").getAsInt() : 0;
+        BlueprintManager.Blueprint bp = BlueprintManager.resolve(bpName, size);
+        if (bp == null) {
+            return err("未知蓝图，可用：" + String.join("/", BlueprintManager.listAvailableNames()));
+        }
+        BlockPos anchor = owner != null ? owner.getBlockPos() : elara.getBlockPos();
+        Direction facing = owner != null ? owner.getHorizontalFacing() : elara.getHorizontalFacing();
+        elara.setStationDuty(null);
+        elara.setActiveBuildJob(new BuildStructureGoal.BuildJob(bp, anchor, facing));
+        return "{\"ok\":true,\"building\":\"" + bp.name() + "\",\"steps\":" + bp.steps().size() + "}";
+    }
+
+    public static String learnStructure(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+        String name = str(args, "name");
+        if (name == null || name.isBlank()) name = "learned_build";
+        int radius = (args != null && args.has("radius") && args.get("radius").isJsonPrimitive()) ? args.get("radius").getAsInt() : 4;
+        BlockPos origin = owner != null ? owner.getBlockPos() : elara.getBlockPos();
+        Direction facing = owner != null ? owner.getHorizontalFacing() : elara.getHorizontalFacing();
+        try {
+            BlueprintManager.Blueprint bp = BlueprintManager.learnFromWorld(sw, origin, facing, radius, name);
+            return "{\"ok\":true,\"learned\":\"" + bp.name() + "\",\"blocks\":" + bp.steps().size() + "}";
+        } catch (Exception e) {
+            return err(e.getMessage());
+        }
+    }
+
+    public static String startOperateStation(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+        String blockQuery = str(args, "block");
+        BlockPos targetPos = null;
+
+        // 1. If blank or "crosshair", use the block the player is currently looking at!
+        if (owner != null && (blockQuery == null || blockQuery.isBlank() || "crosshair".equalsIgnoreCase(blockQuery))) {
+            HitResult hit = owner.raycast(6.5, 0.0f, false);
+            if (hit instanceof BlockHitResult bhr && !sw.getBlockState(bhr.getBlockPos()).isAir()) {
+                targetPos = bhr.getBlockPos().toImmutable();
+            }
+        }
+
+        // 2. Otherwise search within 16 blocks by Block ID or localized name
+        if (targetPos == null && blockQuery != null && !blockQuery.isBlank()) {
+            Block resolved = WorkUtil.resolveBlock(blockQuery);
+            if (resolved != null) {
+                targetPos = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, st -> st.isOf(resolved), null);
+            }
+            if (targetPos == null) {
+                String q = blockQuery.trim().toLowerCase();
+                targetPos = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, st -> {
+                    String bid = Registries.BLOCK.getId(st.getBlock()).toString().toLowerCase();
+                    String loc = st.getBlock().getName().getString().toLowerCase();
+                    return bid.contains(q) || loc.contains(q);
+                }, null);
+            }
+        }
+
+        if (targetPos == null) {
+            return err("附近 16 格内没找到对应机关方块（可对着它或报出方块名）");
+        }
+
+        Block block = sw.getBlockState(targetPos).getBlock();
+        String idStr = Registries.BLOCK.getId(block).toString();
+        String locName = block.getName().getString();
+        var learned = LearnedKnowledgeStore.get(idStr);
+
+        String mode = str(args, "mode");
+        if (mode == null || mode.isBlank()) {
+            mode = learned != null ? learned.mode : "hold_use";
+        }
+        int interval = (args != null && args.has("interval_ticks") && args.get("interval_ticks").isJsonPrimitive())
+            ? Math.max(1, args.get("interval_ticks").getAsInt())
+            : (learned != null ? learned.intervalTicks : 5);
+        int durSec = (args != null && args.has("duration_seconds") && args.get("duration_seconds").isJsonPrimitive())
+            ? args.get("duration_seconds").getAsInt() : 0;
+        long endTick = durSec > 0 ? sw.getTime() + durSec * 20L : 0L;
+
+        elara.setActiveBuildJob(null);
+        elara.setStationDuty(new OperateStationGoal.StationDuty(targetPos, locName, mode, interval, endTick));
+        return "{\"ok\":true,\"station\":\"" + locName + "\",\"id\":\"" + idStr + "\",\"mode\":\"" + mode + "\",\"intervalTicks\":" + interval + "}";
+    }
+
+    private static String useModdedItemNow(ElaraEntity elara, JsonObject args) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+        String query = str(args, "item");
+        if (query != null && !query.isBlank()) {
+            Item targetItem = WorkUtil.resolveItem(query);
+            if (targetItem != null) {
+                var inv = elara.getInventory();
+                for (int i = 0; i < inv.size(); i++) {
+                    if (inv.getStack(i).isOf(targetItem)) {
+                        ItemStack prev = elara.getEquippedStack(EquipmentSlot.MAINHAND);
+                        elara.equipStack(EquipmentSlot.MAINHAND, inv.removeStack(i));
+                        if (!prev.isEmpty()) inv.addStack(prev);
+                        break;
+                    }
+                }
+            }
+        }
+        String mode = str(args, "mode");
+        boolean charge = "charge_release".equalsIgnoreCase(mode);
+        boolean used = FakePlayerBridge.useHeldItem(sw, elara, elara.getTarget(), false, charge);
+        return "{\"ok\":" + used + ",\"held\":\"" + elara.getEquippedStack(EquipmentSlot.MAINHAND).getName().getString() + "\"}";
+    }
+
+    private static String saveLearnedSkill(JsonObject args) {
+        String id = str(args, "id");
+        if (id == null || id.isBlank()) return err("缺少物品或方块注册ID");
+        String cat = str(args, "category");
+        if (cat == null || cat.isBlank()) cat = "block_station";
+        String mode = str(args, "mode");
+        if (mode == null || mode.isBlank()) mode = "hold_use";
+        int interval = (args != null && args.has("interval_ticks") && args.get("interval_ticks").isJsonPrimitive())
+            ? args.get("interval_ticks").getAsInt() : 5;
+        String note = str(args, "note");
+        LearnedKnowledgeStore.learn(id, cat, mode, interval, note);
+        return "{\"ok\":true,\"saved\":\"" + id + "\"}";
     }
 
     private static final Predicate<BlockState> IS_WATER = st -> st.getFluidState().isIn(FluidTags.WATER);

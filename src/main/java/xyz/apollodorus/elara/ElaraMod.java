@@ -37,6 +37,8 @@ import xyz.apollodorus.elara.entity.DownedManager;
 import xyz.apollodorus.elara.entity.ElaraEntities;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.item.ModItems;
+import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore;
+import xyz.apollodorus.elara.modpack.ModpackIntrospector;
 import xyz.apollodorus.elara.net.ConfigUpdatePayload;
 import xyz.apollodorus.elara.net.ModNetworking;
 import xyz.apollodorus.elara.net.TaskCancelPayload;
@@ -60,6 +62,8 @@ public class ElaraMod implements ModInitializer {
         DownedManager.load();
         ModNetworking.registerCommon();
         BRAIN = new ChatBrain();
+        LearnedKnowledgeStore.ensureLoaded();
+        ModpackIntrospector.registerObservationHooks();
         ElaraCommands.register();
 
         // In-game config screen sync (C2S)

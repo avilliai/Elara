@@ -319,8 +319,8 @@ public final class ChatBrain {
 
         StringBuilder sb = new StringBuilder();
         sb.append("你的生命：").append((int) elara.getHealth()).append('/').append((int) elara.getMaxHealth())
-          .append("，形态：").append(elara.isFormTwo() ? "星穹觉醒(二形态)" : "晨星(一形态)")
-          .append("，星辉印记：").append(elara.getStarSigils()).append("/3\n");
+          .append("，模式：").append(elara.isFormTwo() ? "认真作战状态" : "日常状态")
+          .append("，蓄力层数：").append(elara.getStarSigils()).append("/3\n");
         sb.append("你的坐标：(").append(pos.getX()).append(", ").append(pos.getY()).append(", ").append(pos.getZ())
           .append(")，群系：").append(biome).append("，").append(daypart).append("，天气：").append(weather).append('\n');
         if (player != null) {

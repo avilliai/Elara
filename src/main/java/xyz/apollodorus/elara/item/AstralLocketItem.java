@@ -16,10 +16,10 @@ import xyz.apollodorus.elara.entity.ReviveService;
 import java.util.UUID;
 
 /**
- * 「星契棱晶」 (Astral Locket) — reusable personal bond crystal. Right-click:
+ * 「同行怀表」 (Pocket Watch) — reusable personal companion keepsake. Right-click:
  * <ol>
- *   <li>Live companion nearby -> fold into the locket;</li>
- *   <li>Stored in locket -> release back to your side (free);</li>
+ *   <li>Live companion nearby -> tuck away to rest;</li>
+ *   <li>Stored -> bring her back to your side (free);</li>
  *   <li>Downed -> revive with escalating XP cost (capped at 30 levels);</li>
  *   <li>No companion yet -> summon + bind Elara!</li>
  * </ol>
@@ -39,14 +39,14 @@ public class AstralLocketItem extends Item {
         ElaraEntity live = findOwned(sp);
         if (live != null) {
             ReviveService.capture(sp, live);
-            sp.sendMessage(Text.literal("已把 " + name + " 收进星契棱晶里暂歇，路上当心~"), true);
+            sp.sendMessage(Text.literal("已让 " + name + " 先回怀表里歇会儿，路上当心~"), true);
             return ActionResult.SUCCESS;
         }
 
         if (DownedManager.isStored(id)) {
             ElaraEntity elara = ReviveService.release(sw, sp);
             if (elara == null) return ActionResult.FAIL;
-            sp.sendMessage(Text.literal("星契棱晶亮起——" + name + " 回到了你身边~"), true);
+            sp.sendMessage(Text.literal("咔哒——" + name + " 回到了你身边~"), true);
             return ActionResult.SUCCESS;
         }
 
@@ -54,7 +54,7 @@ public class AstralLocketItem extends Item {
             int baseCost = ConfigManager.get().behavior.reviveBaseCost;
             int cost = Math.min(baseCost + DownedManager.getReviveCount(id), 30);
             if (sp.experienceLevel < cost) {
-                sp.sendMessage(Text.literal("星契能量还不够呢，唤回需要 " + cost + " 级经验。"), true);
+                sp.sendMessage(Text.literal("经验还差一点，叫回她需要 " + cost + " 级经验。"), true);
                 return ActionResult.FAIL;
             }
             sp.addExperienceLevels(-cost);
@@ -64,13 +64,13 @@ public class AstralLocketItem extends Item {
                 return ActionResult.FAIL;
             }
             DownedManager.incrementReviveCount(id);
-            sp.sendMessage(Text.literal("星辉重聚——" + name + " 平安回来了~"), true);
+            sp.sendMessage(Text.literal(name + " 拍拍灰尘平安回来啦~"), true);
             return ActionResult.SUCCESS;
         }
 
         ElaraEntity elara = ReviveService.summonNew(sw, sp);
         if (elara == null) return ActionResult.FAIL;
-        sp.sendMessage(Text.literal("星契缔结成功——" + name + " 从此陪你一起玩啦~"), true);
+        sp.sendMessage(Text.literal("咔哒——" + name + " 来陪你一起玩啦~"), true);
         return ActionResult.SUCCESS;
     }
 

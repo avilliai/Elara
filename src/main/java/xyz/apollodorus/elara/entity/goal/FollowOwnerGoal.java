@@ -32,6 +32,7 @@ public class FollowOwnerGoal extends Goal {
     @Override
     public boolean canStart() {
         if (!elara.isFollowing() || elara.getTask() != null || elara.getTarget() != null) return false;
+        if (elara.getActiveBuildJob() != null || elara.getStationDuty() != null) return false;
         if (elara.isGarrisoned()) return false;   // 驻守优先于跟随：被命令留守时不跟去
         // While she's leading the owner over to a noticed chest, let that goal finish (she leads him there)
         // instead of follow yanking her back — PerceiveChestGoal bails on its own if he strays too far.
@@ -54,6 +55,7 @@ public class FollowOwnerGoal extends Goal {
     @Override
     public boolean shouldContinue() {
         if (!elara.isFollowing() || target == null || elara.getTask() != null || elara.getTarget() != null) return false;
+        if (elara.getActiveBuildJob() != null || elara.getStationDuty() != null) return false;
         if (elara.isGarrisoned()) return false;   // 驻守优先于跟随
         if (elara.isLeadingChest()) return false;
         if (elara.isIdleWorking()) return false;

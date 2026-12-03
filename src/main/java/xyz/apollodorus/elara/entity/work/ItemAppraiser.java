@@ -76,7 +76,7 @@ public final class ItemAppraiser {
         for (String sweet : SWEET_KEYS) {
             if (path.contains(sweet)) {
                 preference += 60;
-                comment = "热熔属性的核心！暖洋洋的，我很中意哦~";
+                comment = "甜甜的点心！闻起来就好香~";
                 break;
             }
         }
@@ -84,7 +84,7 @@ public final class ItemAppraiser {
         for (String sea : SEA_KEYS) {
             if (path.contains(sea)) {
                 preference += 45;
-                if (comment == null) comment = "闪闪发光的星辉结晶，感觉能做成好看的坠饰呢";
+                if (comment == null) comment = "透亮的海边结晶，颜色真好看~";
                 break;
             }
         }
@@ -119,7 +119,7 @@ public final class ItemAppraiser {
             cat = ItemCategory.ORE_GEM;
             baseScore = getMineralScore(path);
             preference += 30;
-            if (comment == null) comment = "闪闪发光的星辉结晶，感觉能做成好看的坠饰呢";
+            if (comment == null) comment = "亮晶晶的宝石矿产，今天运气不错嘛~";
         } else if (item instanceof BlockItem) {
             cat = ItemCategory.BUILDING;
             baseScore = 25;

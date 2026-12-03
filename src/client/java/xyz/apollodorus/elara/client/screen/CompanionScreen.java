@@ -43,17 +43,20 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
     @Override
     protected void init() {
         super.init();
-        // Two buttons in the extra bottom row: the in-game config editor (so players never have to find
-        // config/elara.json by hand) and the task list (view / cancel her queued jobs).
-        int bw = 80, bh = 18, gap = 6;
-        int bx = this.x + (this.backgroundWidth - (bw * 2 + gap)) / 2;
+        // Three buttons in the bottom row: Skin Selector, API Config, and Task Queue.
+        int bw = 52, bh = 18, gap = 4;
+        int bx = this.x + (this.backgroundWidth - (bw * 3 + gap * 2)) / 2;
         int by = this.y + 206;
+        int eid = this.handler.data() != null ? this.handler.data().entityId() : -1;
+        addDrawableChild(ButtonWidget.builder(Text.literal("换装皮肤"),
+                b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new SkinSelectorScreen(null, eid)); } })
+            .dimensions(bx, by, bw, bh).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("接口配置"),
                 b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new CompanionConfigScreen()); } })
-            .dimensions(bx, by, bw, bh).build());
+            .dimensions(bx + bw + gap, by, bw, bh).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("任务列表"),
                 b -> { if (this.client != null) { if (this.client.player != null) this.client.player.closeHandledScreen(); this.client.setScreen(new CompanionTaskScreen(this.handler.data())); } })
-            .dimensions(bx + bw + gap, by, bw, bh).build());
+            .dimensions(bx + (bw + gap) * 2, by, bw, bh).build());
     }
 
     @Override

@@ -11,8 +11,12 @@ import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.registry.tag.TagKey;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
@@ -55,10 +59,24 @@ public final class WorkUtil {
         Blocks.NETHER_QUARTZ_ORE, Blocks.ANCIENT_DEBRIS
     );
 
-    // --- block classification ---
+    private static final TagKey<Block> C_ORES = TagKey.of(RegistryKeys.BLOCK, Identifier.of("c", "ores"));
+    private static final TagKey<Block> FORGE_ORES = TagKey.of(RegistryKeys.BLOCK, Identifier.of("forge", "ores"));
+
+    // --- block classification (Vanilla + Modpack compatible) ---
 
     public static boolean isOre(BlockState st) {
-        return ORES.contains(st.getBlock());
+        if (st == null || st.isAir()) return false;
+        Block b = st.getBlock();
+        if (ORES.contains(b)) return true;
+        if (st.isIn(C_ORES) || st.isIn(FORGE_ORES)
+            || st.isIn(BlockTags.COAL_ORES) || st.isIn(BlockTags.IRON_ORES)
+            || st.isIn(BlockTags.COPPER_ORES) || st.isIn(BlockTags.GOLD_ORES)
+            || st.isIn(BlockTags.REDSTONE_ORES) || st.isIn(BlockTags.LAPIS_ORES)
+            || st.isIn(BlockTags.DIAMOND_ORES) || st.isIn(BlockTags.EMERALD_ORES)) {
+            return true;
+        }
+        String p = Registries.BLOCK.getId(b).getPath();
+        return p.endsWith("_ore") || p.endsWith("_ores");
     }
 
     public static boolean isLog(BlockState st) {
@@ -88,42 +106,41 @@ public final class WorkUtil {
         return false;
     }
 
-        public static boolean isTrulyVisibleOrExposed(World world, Vec3d eyes, BlockPos targetPos) {
+    public static boolean isTrulyVisibleOrExposed(World world, Vec3d eyes, BlockPos targetPos) {
         if (world == null || eyes == null || targetPos == null) return true;
-        // 先检查是否有暴露在空气中的面
-        Direction exposedDir = null;
+        boolean hasAnyExposedFace = false;
         for (Direction dir : Direction.values()) {
             BlockPos side = targetPos.offset(dir);
             BlockState sideState = world.getBlockState(side);
-            if (sideState.isAir() || sideState.isReplaceable()) {
-                exposedDir = dir;
-                break;
+            if (!sideState.isAir() && !sideState.isReplaceable()) continue;
+            hasAnyExposedFace = true;
+
+            try {
+                Vec3d facePoint = Vec3d.ofCenter(targetPos).add(
+                    dir.getOffsetX() * 0.48,
+                    dir.getOffsetY() * 0.48,
+                    dir.getOffsetZ() * 0.48
+                );
+                RaycastContext ctx = new RaycastContext(
+                    eyes,
+                    facePoint,
+                    RaycastContext.ShapeType.COLLIDER,
+                    RaycastContext.FluidHandling.NONE,
+                    net.minecraft.block.ShapeContext.absent()
+                );
+                HitResult hit = world.raycast(ctx);
+                if (hit == null || hit.getType() == HitResult.Type.MISS) return true;
+                if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult bhr) {
+                    BlockPos hitPos = bhr.getBlockPos();
+                    if (hitPos.equals(targetPos) || hitPos.equals(side)) return true;
+                }
+            } catch (Throwable ignored) {
+                return true;
             }
         }
-        if (exposedDir == null) return false; // 没有任何暴露面，属于实心岩体深处，拒绝矿透！
-
-        try {
-            // 从视线向该暴露面中心投射射线
-            Vec3d targetCenter = Vec3d.ofCenter(targetPos).add(
-                exposedDir.getOffsetX() * 0.45,
-                exposedDir.getOffsetY() * 0.45,
-                exposedDir.getOffsetZ() * 0.45
-            );
-            RaycastContext ctx = new RaycastContext(
-                eyes,
-                targetCenter,
-                RaycastContext.ShapeType.COLLIDER,
-                RaycastContext.FluidHandling.NONE,
-                net.minecraft.block.ShapeContext.absent()
-            );
-            HitResult hit = world.raycast(ctx);
-            if (hit == null || hit.getType() == HitResult.Type.MISS) return true;
-            if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult bhr) {
-                BlockPos hitPos = bhr.getBlockPos();
-                return hitPos.equals(targetPos) || hitPos.equals(targetPos.offset(exposedDir));
-            }
-        } catch (Throwable ignored) {
-            return true; // 射线异常时优雅降级为允许，绝不导致实体tick崩溃
+        // Within close cave proximity (<= 6.5 blocks), any air-exposed ore in the same room is naturally noticeable
+        if (hasAnyExposedFace && eyes.squaredDistanceTo(Vec3d.ofCenter(targetPos)) <= 42.25) {
+            return true;
         }
         return false;
     }
@@ -208,10 +225,54 @@ public final class WorkUtil {
         return true;
     }
 
+    /** Equips the fastest harvest-capable tool in hand/backpack for {@code st} (supports modded drills/paxels too!). */
+    public static boolean equipBestForBlock(ElaraEntity elara, BlockState st) {
+        if (st == null) return false;
+        SimpleInventory inv = elara.getInventory();
+        ItemStack held = elara.getEquippedStack(EquipmentSlot.MAINHAND);
+
+        float bestScore = scoreToolForBlock(held, st);
+        int bestSlot = -1;
+        for (int i = 0; i < inv.size(); i++) {
+            ItemStack s = inv.getStack(i);
+            float sc = scoreToolForBlock(s, st);
+            if (sc > bestScore + 0.01f) {
+                bestScore = sc;
+                bestSlot = i;
+            }
+        }
+        if (bestSlot >= 0) {
+            ItemStack chosen = inv.removeStack(bestSlot);
+            elara.equipStack(EquipmentSlot.MAINHAND, chosen);
+            if (!held.isEmpty()) inv.addStack(held);
+            return true;
+        }
+        return equipTool(elara, toolFor(st));
+    }
+
+    private static float scoreToolForBlock(ItemStack s, BlockState st) {
+        if (s == null || s.isEmpty()) return 0f;
+        boolean suitable = !st.isToolRequired() || s.isSuitableFor(st);
+        float speed = s.getMiningSpeedMultiplier(st);
+        if (!suitable) return 0f;
+        return speed * 10f + tierRank(s.getItem());
+    }
+
+    /** True if {@code st} requires no special tool OR any tool in Elara's hand/backpack can harvest its drops. */
+    public static boolean canAnyOwnedToolHarvest(ElaraEntity elara, BlockState st) {
+        if (!st.isToolRequired()) return true;
+        ItemStack held = elara.getEquippedStack(EquipmentSlot.MAINHAND);
+        if (!held.isEmpty() && held.isSuitableFor(st)) return true;
+        SimpleInventory inv = elara.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            ItemStack s = inv.getStack(i);
+            if (!s.isEmpty() && s.isSuitableFor(st)) return true;
+        }
+        return false;
+    }
+
     /**
      * Can the tool she's currently holding actually harvest (yield drops from) this block?
-     * False when the block requires a tool she isn't holding or that's too low-tier — e.g. a
-     * stone pickaxe on diamond ore — so callers can avoid a useless drop-less grind.
      */
     public static boolean heldCanHarvest(ElaraEntity elara, BlockState st) {
         if (!st.isToolRequired()) return true;
@@ -222,25 +283,38 @@ public final class WorkUtil {
     /** Does she own a tool of this kind (in hand or inventory)? */
     public static boolean hasTool(ElaraEntity elara, ToolKind kind) {
         if (kind == ToolKind.NONE) return true;
-        if (matchesKind(elara.getEquippedStack(EquipmentSlot.MAINHAND).getItem(), kind)
-            && !elara.getEquippedStack(EquipmentSlot.MAINHAND).isEmpty()) return true;
+        ItemStack held = elara.getEquippedStack(EquipmentSlot.MAINHAND);
+        if (!held.isEmpty() && matchesKindStack(held, kind)) return true;
         SimpleInventory inv = elara.getInventory();
         for (int i = 0; i < inv.size(); i++) {
             ItemStack s = inv.getStack(i);
-            if (!s.isEmpty() && matchesKind(s.getItem(), kind)) return true;
+            if (!s.isEmpty() && matchesKindStack(s, kind)) return true;
         }
         return false;
     }
 
+    private static boolean matchesKindStack(ItemStack s, ToolKind kind) {
+        if (s == null || s.isEmpty()) return false;
+        return switch (kind) {
+            case PICKAXE -> s.isIn(ItemTags.PICKAXES) || matchesKind(s.getItem(), kind) || s.isSuitableFor(Blocks.STONE.getDefaultState());
+            case AXE     -> s.isIn(ItemTags.AXES) || matchesKind(s.getItem(), kind);
+            case SHOVEL  -> s.isIn(ItemTags.SHOVELS) || matchesKind(s.getItem(), kind);
+            case HOE     -> s.isIn(ItemTags.HOES) || matchesKind(s.getItem(), kind);
+            case SWORD   -> s.isIn(ItemTags.SWORDS) || matchesKind(s.getItem(), kind) || s.contains(DataComponentTypes.WEAPON);
+            case NONE    -> true;
+        };
+    }
+
     private static boolean matchesKind(Item item, ToolKind kind) {
+        ItemStack probe = new ItemStack(item);
         String p = path(item);
         return switch (kind) {
-            case PICKAXE -> p.endsWith("_pickaxe");
-            case AXE -> p.endsWith("_axe");
-            case SHOVEL -> p.endsWith("_shovel");
-            case HOE -> p.endsWith("_hoe");
-            case SWORD -> p.endsWith("_sword");
-            case NONE -> true;
+            case PICKAXE -> probe.isIn(ItemTags.PICKAXES) || p.endsWith("_pickaxe") || p.contains("drill") || p.contains("paxel");
+            case AXE     -> probe.isIn(ItemTags.AXES) || p.endsWith("_axe") || p.contains("paxel");
+            case SHOVEL  -> probe.isIn(ItemTags.SHOVELS) || p.endsWith("_shovel") || p.contains("paxel");
+            case HOE     -> probe.isIn(ItemTags.HOES) || p.endsWith("_hoe");
+            case SWORD   -> probe.isIn(ItemTags.SWORDS) || p.endsWith("_sword");
+            case NONE    -> true;
         };
     }
 
@@ -379,34 +453,103 @@ public final class WorkUtil {
         Map.entry("emerald_ore", "emerald"), Map.entry("redstone_ore", "redstone"), Map.entry("lapis_ore", "lapis_lazuli")
     );
 
-    /** Resolve a free-text item name (中/英) to a vanilla Item, or null. */
+    /** Resolve a free-text item name (中/英/modid:item_id) to a vanilla or modded Item, or null. */
     public static Item resolveItem(String name) {
         if (name == null) return null;
         String trimmed = name.trim();
+        if (trimmed.isEmpty()) return null;
+
+        // 0. Full namespace:path (e.g. create:hand_crank, tacz:modern_kinetic_gun)
+        if (trimmed.contains(":")) {
+            Identifier id = Identifier.tryParse(trimmed.toLowerCase());
+            if (id != null && Registries.ITEM.containsId(id)) {
+                Item direct = Registries.ITEM.get(id);
+                if (direct != Items.AIR) return direct;
+            }
+        }
+
         String key = trimmed.toLowerCase().replace(' ', '_').replace("-", "_").replace("minecraft:", "");
         if (key.isEmpty()) return null;
 
         // 1. Direct ALIASES lookup
         String mapped = ALIASES.get(trimmed);
         if (mapped == null) mapped = ALIASES.get(key);
-
         if (mapped == null) {
-            // Normalize common English prefixes (wood_axe -> wooden_axe, gold_pickaxe -> golden_pickaxe)
             if (key.startsWith("wood_")) mapped = "wooden_" + key.substring(5);
             else if (key.startsWith("gold_")) mapped = "golden_" + key.substring(5);
             else mapped = key;
         }
 
-        Item item = Registries.ITEM.get(Identifier.of("minecraft", mapped));
-        if (item != null && item != Items.AIR) return item;
+        Identifier mcId = Identifier.tryParse("minecraft:" + mapped);
+        if (mcId != null && Registries.ITEM.containsId(mcId)) {
+            Item item = Registries.ITEM.get(mcId);
+            if (item != Items.AIR) return item;
+        }
+        Identifier mcKey = Identifier.tryParse("minecraft:" + key);
+        if (mcKey != null && Registries.ITEM.containsId(mcKey)) {
+            Item item = Registries.ITEM.get(mcKey);
+            if (item != Items.AIR) return item;
+        }
 
-        // Try direct lookup with original key
-        item = Registries.ITEM.get(Identifier.of("minecraft", key));
-        return item == Items.AIR ? null : item;
+        // 2. Modpack fallback: exact path match or localized display name match across ALL namespaces!
+        Item partialMatch = null;
+        String lowerTrim = trimmed.toLowerCase();
+        for (Item candidate : Registries.ITEM) {
+            if (candidate == Items.AIR) continue;
+            Identifier cid = Registries.ITEM.getId(candidate);
+            if (cid.getPath().equals(key) || cid.getPath().equals(mapped)) return candidate;
+            String locName = candidate.getName().getString().toLowerCase();
+            if (locName.equals(lowerTrim)) return candidate;
+            if (partialMatch == null && (locName.contains(lowerTrim) || cid.getPath().contains(key))) {
+                partialMatch = candidate;
+            }
+        }
+        return partialMatch;
+    }
+
+    /** Resolve a free-text block name (中/英/modid:block_id, e.g. "create:hand_crank" / "手摇曲柄" / "摇杆") to a Block, or null. */
+    public static Block resolveBlock(String name) {
+        if (name == null || name.isBlank()) return null;
+        String trimmed = name.trim();
+        if (trimmed.contains(":")) {
+            Identifier id = Identifier.tryParse(trimmed.toLowerCase());
+            if (id != null && Registries.BLOCK.containsId(id)) {
+                Block b = Registries.BLOCK.get(id);
+                if (b != Blocks.AIR) return b;
+            }
+        }
+        String key = trimmed.toLowerCase().replace(' ', '_').replace('-', '_').replace("minecraft:", "");
+        if ("摇杆".equals(trimmed) || "曲柄".equals(trimmed) || "手摇曲柄".equals(trimmed) || "crank".equals(key)) {
+            for (Block b : Registries.BLOCK) {
+                String p = Registries.BLOCK.getId(b).getPath();
+                if (p.contains("hand_crank") || p.contains("crank")) return b;
+            }
+            return Blocks.LEVER;
+        }
+        if ("拉杆".equals(trimmed) || "开关".equals(trimmed)) return Blocks.LEVER;
+
+        Identifier mcId = Identifier.tryParse("minecraft:" + key);
+        if (mcId != null && Registries.BLOCK.containsId(mcId)) {
+            Block b = Registries.BLOCK.get(mcId);
+            if (b != Blocks.AIR) return b;
+        }
+        Block partial = null;
+        String lower = trimmed.toLowerCase();
+        for (Block b : Registries.BLOCK) {
+            if (b == Blocks.AIR) continue;
+            Identifier bid = Registries.BLOCK.getId(b);
+            if (bid.getPath().equals(key)) return b;
+            String loc = b.getName().getString().toLowerCase();
+            if (loc.equals(lower)) return b;
+            if (partial == null && (loc.contains(lower) || bid.getPath().contains(key))) partial = b;
+        }
+        return partial;
     }
 
     public static String displayName(Item item) {
-        return path(item);
+        if (item == null) return "未知物品";
+        String n = item.getName().getString();
+        return (n == null || n.isBlank()) ? path(item) : n;
     }
 
     private static String path(Item item) {

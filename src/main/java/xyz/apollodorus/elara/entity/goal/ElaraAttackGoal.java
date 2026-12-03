@@ -18,6 +18,9 @@ import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.work.ItemAppraiser;
 import xyz.apollodorus.elara.item.ModItems;
+import xyz.apollodorus.elara.modpack.FakePlayerBridge;
+import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore;
+import xyz.apollodorus.elara.modpack.ModpackIntrospector;
 
 import java.util.EnumSet;
 
@@ -144,6 +147,22 @@ public class ElaraAttackGoal extends Goal {
         boolean canAttack = formTwo || !fleeing || elara.getNavigation().isIdle();
         if (rangedCd > 0) { rangedCd--; return; }
         if (canAttack && dist <= maxRange && canSee) {
+            // If carrying a modded gun/wand in Form 1, prioritize firing it via FakePlayerBridge!
+            if (!formTwo) {
+                ItemStack moddedGun = ModpackIntrospector.findAndEquipModdedRanged(elara);
+                if (!moddedGun.isEmpty()) {
+                    String gid = Registries.ITEM.getId(moddedGun.getItem()).toString();
+                    var learned = LearnedKnowledgeStore.get(gid);
+                    int fireCd = learned != null ? learned.intervalTicks : 12;
+                    boolean charge = learned != null && "charge_release".equals(learned.mode);
+                    if (FakePlayerBridge.useHeldItem(sw, elara, target, false, charge)) {
+                        rangedCd = Math.max(4, fireCd);
+                        elara.gainEnergy(b.energyPerHit);
+                        idleAttackTicks = 0;
+                        return;
+                    }
+                }
+            }
             rangedCd = Math.max(10, b.rangedIntervalTicks);
             // Prefer Form 2 Astral Judgment when holding >=2 sigils, or Form 1 Starveil Waltz when crowded/hurt!
             boolean wantSkill = formTwo

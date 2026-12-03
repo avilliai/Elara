@@ -69,6 +69,7 @@ import xyz.apollodorus.elara.entity.goal.*;
 import xyz.apollodorus.elara.entity.work.ItemAppraiser;
 import xyz.apollodorus.elara.entity.work.WorkUtil;
 import xyz.apollodorus.elara.item.ModItems;
+import xyz.apollodorus.elara.modpack.ModpackIntrospector;
 import xyz.apollodorus.elara.screen.ModScreens;
 
 import java.util.*;
@@ -122,6 +123,8 @@ public class ElaraEntity extends PathAwareEntity {
     private final Set<Item> gatherBlacklist = new HashSet<>();
     private final List<Task> tasks = new ArrayList<>();
     private Task activeTask;
+    private BuildStructureGoal.BuildJob activeBuildJob;
+    private OperateStationGoal.StationDuty stationDuty;
     private String activity = "闲着";
     private int affection;
     private int energy;
@@ -191,6 +194,8 @@ public class ElaraEntity extends PathAwareEntity {
         this.goalSelector.add(2, new StarShieldGoal(this));
         this.goalSelector.add(3, new ElaraAttackGoal(this));
         this.goalSelector.add(3, new GuideToBeaconGoal(this));
+        this.goalSelector.add(3, new BuildStructureGoal(this));
+        this.goalSelector.add(3, new OperateStationGoal(this));
         this.goalSelector.add(4, new GarrisonGoal(this));
         this.goalSelector.add(4, new FollowOwnerGoal(this));
         this.goalSelector.add(5, new PerceiveChestGoal(this));
@@ -252,7 +257,9 @@ public class ElaraEntity extends PathAwareEntity {
         if (--gearCooldown <= 0) {
             gearCooldown = 40;
             gearUp();
+            ModpackIntrospector.tickAccessoryBuffs(this);
             if (!isFormTwo() && !isSelfBusy() && getTarget() == null && getTask() == null
+                    && activeBuildJob == null && stationDuty == null
                     && getEquippedStack(EquipmentSlot.MAINHAND).isEmpty()) {
                 equipSignatureWeapon();
             }
@@ -382,7 +389,7 @@ public class ElaraEntity extends PathAwareEntity {
 
     private void announceDomainEnter() {
         MoodManager.tryEventProactive(this, ElaraConfig.pickOne(ConfigManager.get().prompts.domainEnter));
-        EridanusBridge.notifyEvent("form_awakened", getOwner(), "Elara 展开了星穹圣域（二形态觉醒）");
+        EridanusBridge.notifyEvent("form_awakened", getOwner(), "Elara 进入了认真作战状态");
     }
 
     public boolean tryDeployDomain() {
@@ -618,7 +625,7 @@ public class ElaraEntity extends PathAwareEntity {
                 sp.giveItemStack(new ItemStack(ModItems.ASTRAL_LOCKET));
             }
             SpeechBus.speak(this, DEATH_LINES[getRandom().nextInt(DEATH_LINES.length)]);
-            EridanusBridge.notifyEvent("companion_downed", owner, "Elara 倒下了，等待用星契棱晶唤回");
+            EridanusBridge.notifyEvent("companion_downed", owner, "Elara 倒下了，等待用同行怀表唤回");
         }
         super.onDeath(source);
     }
@@ -632,8 +639,8 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     private static final String[] DEATH_LINES = {
-        "唔，不小心翻车了…记得拿星契棱晶叫我回来呀",
-        "哎呀大意了，我先回棱晶里缓口气…",
+        "唔，不小心翻车了…记得拿同行怀表叫我回来呀",
+        "哎呀大意了，我先回去缓口气…",
         "痛痛痛…下次一定注意走位，别丢下我不管哦"
     };
 
@@ -826,7 +833,19 @@ public class ElaraEntity extends PathAwareEntity {
         if (removed == activeTask) activeTask = null;
         return true;
     }
-    public void clearTask() { tasks.clear(); activeTask = null; clearGuide(); this.activity = "闲着"; }
+    public BuildStructureGoal.BuildJob getActiveBuildJob() { return activeBuildJob; }
+    public void setActiveBuildJob(BuildStructureGoal.BuildJob job) { this.activeBuildJob = job; }
+    public OperateStationGoal.StationDuty getStationDuty() { return stationDuty; }
+    public void setStationDuty(OperateStationGoal.StationDuty duty) { this.stationDuty = duty; }
+
+    public void clearTask() {
+        tasks.clear();
+        activeTask = null;
+        activeBuildJob = null;
+        stationDuty = null;
+        clearGuide();
+        this.activity = "闲着";
+    }
     public List<String> taskLabels() {
         List<String> out = new ArrayList<>();
         for (Task t : tasks) out.add(t.label() + (t == activeTask ? " ·进行中" : ""));
