@@ -22,6 +22,9 @@ import xyz.apollodorus.elara.entity.ElaraEntity.Task;
 import xyz.apollodorus.elara.entity.work.CraftUtil;
 import xyz.apollodorus.elara.entity.work.PathAssist;
 import xyz.apollodorus.elara.entity.work.SmeltUtil;
+import xyz.apollodorus.elara.entity.work.SurvivalTechPlanner;
+import xyz.apollodorus.elara.entity.work.SurvivalTechPlanner.PlanOutcome;
+import xyz.apollodorus.elara.entity.work.SurvivalTechPlanner.Status;
 import xyz.apollodorus.elara.entity.work.WorkUtil;
 
 import java.util.ArrayDeque;
@@ -36,17 +39,17 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Intelligent Survival Mining &amp; Gathering Engine:
+ * Survival-Aware Mining, Gathering &amp; Tech-Tree Execution Goal:
  * <ul>
- *   <li><b>Tier-Aware Ore Selection</b>: Never freezes staring at unharvestable diamond ore when iron/coal ore sits next to it; mines what her current tool can harvest while noting higher-tier deposits!</li>
- *   <li><b>Automatic Tool Progression</b>: Auto-crafts and auto-upgrades Wood -&gt; Stone -&gt; Iron -&gt; Diamond pickaxes/axes from inventory materials (including auto-smelting raw iron when available), and bootstraps wood-&gt;pickaxe if empty-handed near trees.</li>
- *   <li><b>Connected Vein Continuation</b>: Finishes entire connected ore veins before moving on.</li>
- *   <li><b>Eye-Distance Reach + PathAssist</b>: Uses 4.8-block eye reach and clears/steps toward wall/ceiling ores instead of standing idle.</li>
+ *   <li>Uses {@link SurvivalTechPlanner} when encountering high-tier ores (e.g. {@code diamond_ore}):
+ *       automatically chains {@code iron_ore -> 8 stone -> Furnace -> coal fuel -> physical SmeltInFurnaceGoal -> iron_pickaxe -> diamond_ore}!</li>
+ *   <li>Caps opportunistic idle gathering to polite short bursts ({@code idleGatherMaxPerBurst} blocks + cooldown)
+ *       so she never compulsively strip-mines the world forever.</li>
  * </ul>
  */
 public class WorkGoal extends Goal {
-    private static final long BLACKLIST_TICKS = 600L;       // ~30s retry window (fast recovery once tool upgrades!)
-    private static final double EYE_REACH_SQ  = 4.8 * 4.8;  // 4.8 blocks from eye position
+    private static final long BLACKLIST_TICKS = 600L;
+    private static final double EYE_REACH_SQ  = 4.8 * 4.8;
     private static final double BODY_REACH_SQ = 4.5 * 4.5;
     private static final double IDLE_ABORT_SQ = 22.0 * 22.0;
 
@@ -58,8 +61,15 @@ public class WorkGoal extends Goal {
     private int repathCd;
     private int rescanCd;
     private int stuckTicks;
-    private long lastTierHintTick = Long.MIN_VALUE / 2;
-    private long lastNoPickHintTick = Long.MIN_VALUE / 2;
+    private int lastSeenToolUpgradeEpoch = -1;
+
+    // Polite idle-gather burst limiter (prevents endless compulsive strip-mining)
+    private int idleBlocksThisBurst = 0;
+    private long idleCooldownUntilTick = Long.MIN_VALUE / 2;
+    private long lastBlockedSpeechTick = Long.MIN_VALUE / 2;
+
+    // Remembering a spotted high-tier ore (e.g. diamond_ore) so she auto-returns after smelting/crafting iron_pickaxe!
+    private BlockPos pendingHighTierOrePos = null;
 
     private double breakProgress;
     private int lastStage = -1;
@@ -79,6 +89,8 @@ public class WorkGoal extends Goal {
         Map.entry(Items.COBBLED_DEEPSLATE, Set.of(Blocks.DEEPSLATE, Blocks.COBBLED_DEEPSLATE)),
         Map.entry(Items.DIRT, Set.of(Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT)),
         Map.entry(Items.FLINT, Set.of(Blocks.GRAVEL)),
+        Map.entry(Items.SAND, Set.of(Blocks.SAND, Blocks.RED_SAND)),
+        Map.entry(Items.OBSIDIAN, Set.of(Blocks.OBSIDIAN)),
         Map.entry(Items.WHEAT, Set.of(Blocks.WHEAT)),
         Map.entry(Items.CARROT, Set.of(Blocks.CARROTS)),
         Map.entry(Items.POTATO, Set.of(Blocks.POTATOES)),
@@ -101,23 +113,31 @@ public class WorkGoal extends Goal {
 
     @Override
     public boolean canStart() {
-        if (elara.getTarget() != null) return false;
+        if (elara.getTarget() != null || elara.getActiveSmeltJob() != null
+                || elara.getActiveBuildJob() != null || elara.getStationDuty() != null
+                || elara.getExpedition() != null) {
+            return false;
+        }
+        syncToolUpgradeEpoch();
         if (elara.getTask() != null) return true;
         if (pickActiveTask()) return true;
         if (!idleGatherAllowed()) return false;
-        tryUpgradeToolsQuietly();
         return findIdleTarget() != null;
     }
 
     @Override
     public boolean shouldContinue() {
-        if (elara.getTarget() != null) return false;
+        if (elara.getTarget() != null || elara.getActiveSmeltJob() != null
+                || elara.getActiveBuildJob() != null || elara.getStationDuty() != null
+                || elara.getExpedition() != null) {
+            return false;
+        }
         if (elara.getTask() != null) return true;
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!elara.isGatherEnabled() || !b.autoIdleGather) return false;
         PlayerEntity owner = elara.getOwner();
         if (owner != null && elara.squaredDistanceTo(owner) > IDLE_ABORT_SQ) return false;
-        return elara.isIdleWorking() || !veinQueue.isEmpty();
+        return elara.isIdleWorking();
     }
 
     @Override
@@ -126,6 +146,7 @@ public class WorkGoal extends Goal {
         this.breakProgress = 0;
         this.lastStage = -1;
         this.stuckTicks = 0;
+        this.idleBlocksThisBurst = 0;
         this.assist.reset();
         elara.setIdleWorking(elara.getTask() == null);
         elara.setActivity(activityLabel());
@@ -139,31 +160,57 @@ public class WorkGoal extends Goal {
         this.assist.reset();
         elara.setIdleWorking(false);
         elara.getNavigation().stop();
-        if (elara.getTask() == null) elara.setActivity("闲着");
+        if (elara.getTask() == null && elara.getActiveSmeltJob() == null) elara.setActivity("闲着");
+    }
+
+    private void syncToolUpgradeEpoch() {
+        int ep = elara.getToolUpgradeEpoch();
+        if (ep != lastSeenToolUpgradeEpoch) {
+            lastSeenToolUpgradeEpoch = ep;
+            blacklist.clear();
+        }
     }
 
     @Override
     public void tick() {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return;
+        syncToolUpgradeEpoch();
         long now = sw.getTime();
         Task active = elara.getTask();
         elara.setActivity(activityLabel());
         if (active != null) elara.setIdleWorking(false);
 
         if (target == null || sw.getBlockState(target).isAir()) {
+            // Check idle burst limit (allow finishing at most up to +4 vein blocks, then rest!)
+            int maxBurst = Math.max(1, ConfigManager.get().behavior.idleGatherMaxPerBurst);
+            if (active == null && idleBlocksThisBurst >= maxBurst && (veinQueue.isEmpty() || idleBlocksThisBurst >= maxBurst + 4)) {
+                idleCooldownUntilTick = now + Math.max(20, ConfigManager.get().behavior.idleGatherCooldownSeconds) * 20L;
+                elara.setIdleWorking(false);
+                return;
+            }
+
             if (--rescanCd > 0 && veinQueue.isEmpty()) return;
             rescanCd = 6;
             resetMining(sw);
-            tryUpgradeToolsQuietly();
-            target = popValidVeinBlock(sw);
-            if (target == null) {
-                target = (active != null) ? findTargetFor(active) : findIdleTarget();
+
+            // If we remembered a high-tier ore (e.g. diamond_ore) and now have the tool to harvest it, go mine it!
+            if (pendingHighTierOrePos != null) {
+                BlockState pst = sw.getBlockState(pendingHighTierOrePos);
+                if (pst.isAir()) {
+                    pendingHighTierOrePos = null;
+                } else if (WorkUtil.canAnyOwnedToolHarvest(elara, pst)) {
+                    target = pendingHighTierOrePos;
+                    pendingHighTierOrePos = null;
+                }
             }
+            if (target == null) target = popValidVeinBlock(sw);
+            if (target == null) target = (active != null) ? findTargetFor(active) : findIdleTarget();
+
             if (active == null) elara.setIdleWorking(target != null);
             stuckTicks = 0;
             assist.reset();
             if (target == null) {
-                if (active != null) onActiveNoTarget(active);
+                if (active != null) onActiveNoTarget(sw, active, now);
                 return;
             }
         }
@@ -212,33 +259,30 @@ public class WorkGoal extends Goal {
         BlockState st = sw.getBlockState(target);
         if (st.isAir()) { resetMining(sw); target = null; return; }
 
-        WorkUtil.ToolKind kind = WorkUtil.toolFor(st);
-        checkAndCraftOrUpgradeTool(kind, st);
         WorkUtil.equipBestForBlock(elara, st);
 
-        if (kind == WorkUtil.ToolKind.PICKAXE && st.isToolRequired() && !WorkUtil.heldCanHarvest(elara, st)) {
-            // Cannot harvest this block right now — blacklist it and try bootstrapping or mining lower-tier ore!
-            blacklist(now, target);
-            BlockPos skipped = target;
+        // If her current best tool cannot harvest this block (e.g. diamond_ore with stone_pickaxe or empty hands):
+        // Run SurvivalTechPlanner to automatically mine iron -> build furnace -> mine coal -> smelt -> craft iron_pickaxe!
+        if (st.isToolRequired() && !WorkUtil.heldCanHarvest(elara, st)) {
+            BlockPos highPos = target.toImmutable();
+            blacklist(now, highPos);
             resetMining(sw);
             target = null;
 
-            if (!WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
-                if (tryBootstrapFromTrees(sw, now)) return;
-                if (active != null) {
-                    finishActive("我身上还没镐子也没木头呢，借我把镐子或几块木头我就帮你挖~");
-                } else if (now - lastNoPickHintTick > 2400L) {
-                    lastNoPickHintTick = now;
-                    SpeechBus.speak(elara, "看到矿啦，不过我包里还没镐子，给我一把我就帮你全挖下来~");
+            if (WorkUtil.isOre(st)) {
+                pendingHighTierOrePos = highPos;
+            }
+            PlanOutcome plan = SurvivalTechPlanner.planForHarvestingBlock(sw, elara, st);
+            if (plan.status() == Status.READY_NOW) {
+                blacklist.remove(highPos);
+                target = highPos;
+            } else if (plan.status() == Status.BLOCKED && now - lastBlockedSpeechTick > 1600L) {
+                lastBlockedSpeechTick = now;
+                if (active != null && active.kind == Task.Kind.OBTAIN) {
+                    finishActive(plan.detail());
+                } else {
+                    SpeechBus.speak(elara, plan.detail());
                 }
-            } else if (active != null && active.kind == Task.Kind.OBTAIN && active.item != null
-                    && ORE_SOURCES.containsKey(active.item)) {
-                // Player specifically asked for e.g. diamond with only a stone pickaxe -> try mining iron nearby first!
-                if (tryAutoQueueIronForDiamond(sw, now)) return;
-                finishActive("我的镐子等级还不够挖" + WorkUtil.displayName(active.item) + "，换把铁镐给我嘛~");
-            } else if (now - lastTierHintTick > 1800L) {
-                lastTierHintTick = now;
-                SpeechBus.speak(elara, "发现" + sw.getBlockState(skipped).getBlock().getName().getString() + "啦，我先把周围能挖的矿收了升级镐子~");
             }
             return;
         }
@@ -256,7 +300,6 @@ public class WorkGoal extends Goal {
         }
         if (breakProgress < 1.0) return;
 
-        // Block broken! Enqueue connected vein blocks before clearing target!
         BlockPos minedPos = target.toImmutable();
         boolean wasOre = WorkUtil.isOre(st);
         sw.setBlockBreakingInfo(elara.getId(), target, -1);
@@ -266,22 +309,52 @@ public class WorkGoal extends Goal {
         lastStage = -1;
         target = null;
 
+        if (active == null) {
+            idleBlocksThisBurst++;
+        }
         if (wasOre) {
             enqueueConnectedVein(sw, minedPos);
-            // Auto-smelt raw iron if she doesn't have an iron/diamond pickaxe yet so she upgrades automatically!
-            if (!hasIronOrBetterPickaxe()) {
-                SmeltUtil.trySmeltInInventory(elara, Items.IRON_INGOT);
-                tryUpgradeToolsQuietly();
-            }
         }
 
         if (active != null && active.kind != Task.Kind.HARVEST) {
             active.remaining--;
-            if (active.kind == Task.Kind.OBTAIN && active.item != null && SmeltUtil.isSmeltableResult(active.item)) {
-                SmeltUtil.trySmeltInInventory(elara, active.item);
+            if (active.remaining <= 0) {
+                Task completed = active;
+                finishActive(null);
+                // Advance any multi-step tech chain (e.g. just finished mining 3 raw_iron or 8 stone or 2 coal -> next step toward iron_pickaxe & diamond_ore!)
+                if (!advancePendingTechChain(sw)) {
+                    String msg = doneMessage(completed);
+                    if (msg != null && !msg.isBlank()) SpeechBus.speak(elara, msg);
+                }
             }
-            if (active.remaining <= 0) finishActive(doneMessage(active));
+        } else if (pendingHighTierOrePos != null && veinQueue.isEmpty()) {
+            advancePendingTechChain(sw);
         }
+    }
+
+    /** After finishing a sub-task (like gathering 3 raw_iron, 8 stone, or 2 coal), automatically trigger the next step in the tech chain! */
+    private boolean advancePendingTechChain(ServerWorld sw) {
+        if (pendingHighTierOrePos != null) {
+            BlockState pst = sw.getBlockState(pendingHighTierOrePos);
+            if (!pst.isAir() && !WorkUtil.canAnyOwnedToolHarvest(elara, pst)) {
+                PlanOutcome out = SurvivalTechPlanner.planForHarvestingBlock(sw, elara, pst);
+                return out.status() == Status.STEP_QUEUED || out.status() == Status.READY_NOW;
+            }
+        }
+        // Also check if the next queued task in elara.getTasks() needs smelting/tech-up (e.g. OBTAIN diamond or iron_ingot)
+        if (!elara.getTasks().isEmpty()) {
+            Task next = elara.getTasks().get(0);
+            if (next.kind == Task.Kind.OBTAIN && next.item != null) {
+                PlanOutcome out = SurvivalTechPlanner.planForItem(sw, elara, next.item, next.remaining);
+                if (out.status() == Status.READY_NOW && elara.countItem(next.item) >= next.remaining) {
+                    elara.setActiveTask(next);
+                    finishActive(doneMessage(next));
+                    return true;
+                }
+                return out.status() == Status.STEP_QUEUED;
+            }
+        }
+        return false;
     }
 
     private void enqueueConnectedVein(ServerWorld sw, BlockPos origin) {
@@ -314,9 +387,18 @@ public class WorkGoal extends Goal {
         return null;
     }
 
-    private void onActiveNoTarget(Task t) {
+    private void onActiveNoTarget(ServerWorld sw, Task t, long now) {
         if (t.kind == Task.Kind.HARVEST) { finishActive("这附近的庄稼收完啦~"); return; }
         if (t.remaining <= 0) { finishActive(doneMessage(t)); return; }
+        // Before giving up on OBTAIN/MINE, check if there is a high-tier deposit nearby that triggered SurvivalTechPlanner!
+        if (t.kind == Task.Kind.OBTAIN && t.item != null) {
+            PlanOutcome plan = SurvivalTechPlanner.planForItem(sw, elara, t.item, t.remaining);
+            if (plan.status() == Status.READY_NOW && elara.countItem(t.item) >= t.remaining) {
+                finishActive(doneMessage(t));
+                return;
+            }
+            if (plan.status() == Status.STEP_QUEUED) return;
+        }
         releaseToWaiting();
     }
 
@@ -329,11 +411,11 @@ public class WorkGoal extends Goal {
     private boolean idleGatherAllowed() {
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!elara.isGatherEnabled() || !b.autoIdleGather) return false;
+        if (elara.getEntityWorld().getTime() < idleCooldownUntilTick) return false;
         return !elara.isFollowing() || elara.isOwnerLoitering();
     }
 
     private boolean pickActiveTask() {
-        tryUpgradeToolsQuietly();
         List<Task> queue = elara.getTasks();
         for (Task t : queue) {
             if (findTargetFor(t) != null) {
@@ -346,11 +428,6 @@ public class WorkGoal extends Goal {
 
     private BlockPos findIdleTarget() { return findTargetFor(null); }
 
-    /**
-     * Scans for the nearest valid, harvestable target first!
-     * If high-tier ores (e.g. diamond) are close by while harvestable ores (e.g. iron/coal) sit right next to them,
-     * she immediately picks the harvestable iron/coal ore instead of staring at the diamond ore!
-     */
     private BlockPos findTargetFor(Task t) {
         Predicate<BlockState> basePred = (t == null) ? idlePredicate() : predicateForTask(t);
         if (basePred == null) return null;
@@ -361,17 +438,13 @@ public class WorkGoal extends Goal {
         Set<BlockPos> exclude = currentBlacklist(now);
         Vec3d eyes = elara.getEyePos();
 
-        // Pass 1: strictly prefer blocks that her owned tools can ACTUALLY harvest right now!
+        // Pass 1: blocks harvestable right now with owned tools
         Predicate<BlockState> harvestablePred = st -> basePred.test(st) && WorkUtil.canAnyOwnedToolHarvest(elara, st);
         BlockPos found = scanVisibleTarget(world, eyes, radius, harvestablePred, exclude, now);
         if (found != null) return found;
 
-        // Pass 2: if she has no pickaxe yet or needs a higher tier for a commanded task, inspect any matching block
-        // so tick() can trigger tool-crafting / tree-bootstrapping / helpful feedback once and blacklist it.
-        if (t != null || !WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
-            return scanVisibleTarget(world, eyes, radius, basePred, exclude, now);
-        }
-        return null;
+        // Pass 2: high-tier blocks (like diamond_ore) so tick() invokes SurvivalTechPlanner to tech up!
+        return scanVisibleTarget(world, eyes, radius, basePred, exclude, now);
     }
 
     private BlockPos scanVisibleTarget(World world, Vec3d eyes, int radius,
@@ -393,14 +466,10 @@ public class WorkGoal extends Goal {
     }
 
     private Predicate<BlockState> idlePredicate() {
-        boolean canGetPick = WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE) || canCraftAnyPickaxe();
         boolean wood = ConfigManager.get().behavior.autoGatherWood;
         boolean crops = ConfigManager.get().behavior.autoGatherCrops;
-        // Notice ores even without a pickaxe if trees are around to bootstrap, or to give a 1-time heads-up!
         return st -> !isBlacklistedBlock(st)
-            && (((canGetPick || ConfigManager.get().behavior.autoIdleGather) && WorkUtil.isOre(st))
-                || (wood && WorkUtil.isLog(st))
-                || (crops && WorkUtil.isMatureCrop(st)));
+            && (WorkUtil.isOre(st) || (wood && WorkUtil.isLog(st)) || (crops && WorkUtil.isMatureCrop(st)));
     }
 
     private boolean isBlacklistedBlock(BlockState st) {
@@ -475,7 +544,7 @@ public class WorkGoal extends Goal {
 
     private String activityLabel() {
         Task t = elara.getTask();
-        if (t == null) return elara.getTasks().isEmpty() ? "顺手采矿收东西" : "准备干你交代的活";
+        if (t == null) return elara.getTasks().isEmpty() ? "顺手采几块矿" : "准备干你交代的活";
         return switch (t.kind) {
             case MINE -> "挖矿中";
             case CHOP -> "砍树中";
@@ -495,7 +564,8 @@ public class WorkGoal extends Goal {
 
     private void finishActive(String message) {
         Task t = elara.getTask();
-        if (t != null && t.kind == Task.Kind.OBTAIN && t.item != null) {
+        // Only hand over items if no further tech-chain tasks are waiting behind this sub-step!
+        if (t != null && t.kind == Task.Kind.OBTAIN && t.item != null && elara.getTasks().size() <= 1 && pendingHighTierOrePos == null) {
             elara.giveToOwner(t.item, Integer.MAX_VALUE);
             elara.addAffection(2);
         }
@@ -511,90 +581,6 @@ public class WorkGoal extends Goal {
         target = null;
     }
 
-    private boolean hasIronOrBetterPickaxe() {
-        return WorkUtil.canAnyOwnedToolHarvest(elara, Blocks.DIAMOND_ORE.getDefaultState());
-    }
-
-    private boolean hasStoneOrBetterPickaxe() {
-        return WorkUtil.canAnyOwnedToolHarvest(elara, Blocks.IRON_ORE.getDefaultState());
-    }
-
-    private boolean canCraftAnyPickaxe() {
-        return elara.countItem(Items.DIAMOND) >= 3 || elara.countItem(Items.IRON_INGOT) >= 3
-            || elara.countItem(Items.COBBLESTONE) >= 3 || elara.countItem(Items.COBBLED_DEEPSLATE) >= 3
-            || elara.countItem(Items.OAK_PLANKS) >= 3 || elara.countItem(Items.OAK_LOG) >= 1;
-    }
-
-    /** Quietly upgrades Wooden -> Stone -> Iron -> Diamond pickaxes whenever materials accumulate! */
-    private void tryUpgradeToolsQuietly() {
-        if (!WorkUtil.canAnyOwnedToolHarvest(elara, Blocks.OBSIDIAN.getDefaultState())
-                && elara.countItem(Items.DIAMOND) >= 3) {
-            if (CraftUtil.craft(elara, Items.DIAMOND_PICKAXE, 1).ok()) {
-                blacklist.clear();
-                return;
-            }
-        }
-        if (!hasIronOrBetterPickaxe()) {
-            if (elara.countItem(Items.IRON_INGOT) < 3 && elara.countItem(Items.RAW_IRON) >= 3) {
-                SmeltUtil.trySmeltInInventory(elara, Items.IRON_INGOT);
-            }
-            if (elara.countItem(Items.IRON_INGOT) >= 3 && CraftUtil.craft(elara, Items.IRON_PICKAXE, 1).ok()) {
-                blacklist.clear(); // Clear skipped diamond/gold ores so she mines them immediately!
-                SpeechBus.speak(elara, "做出铁镐啦，刚才挖不动的矿现在都能挖咯~");
-                return;
-            }
-        }
-        if (!hasStoneOrBetterPickaxe()
-                && (elara.countItem(Items.COBBLESTONE) >= 3 || elara.countItem(Items.COBBLED_DEEPSLATE) >= 3)) {
-            if (CraftUtil.craft(elara, Items.STONE_PICKAXE, 1).ok()) {
-                blacklist.clear();
-                return;
-            }
-        }
-        if (!WorkUtil.hasTool(elara, WorkUtil.ToolKind.PICKAXE)) {
-            if (CraftUtil.craft(elara, Items.WOODEN_PICKAXE, 1).ok()) {
-                blacklist.clear();
-            }
-        }
-    }
-
-    private void checkAndCraftOrUpgradeTool(WorkUtil.ToolKind kind, BlockState st) {
-        tryUpgradeToolsQuietly();
-        if (kind == WorkUtil.ToolKind.AXE && !WorkUtil.hasTool(elara, WorkUtil.ToolKind.AXE)) {
-            if (CraftUtil.craft(elara, Items.DIAMOND_AXE, 1).ok()) return;
-            if (CraftUtil.craft(elara, Items.IRON_AXE, 1).ok()) return;
-            if (CraftUtil.craft(elara, Items.STONE_AXE, 1).ok()) return;
-            CraftUtil.craft(elara, Items.WOODEN_AXE, 1);
-        }
-    }
-
-    /** If she has zero pickaxes and trees + stone are nearby, bootstrap Wood -> Stone Pickaxe automatically! */
-    private boolean tryBootstrapFromTrees(ServerWorld sw, long now) {
-        if (elara.getTasks().size() >= 3) return false;
-        BlockPos tree = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, WorkUtil::isLog, null);
-        if (tree == null) return false;
-        elara.enqueueTask(Task.chop(2));
-        elara.enqueueTask(Task.obtain(Items.COBBLESTONE, 3));
-        if (now - lastNoPickHintTick > 1200L) {
-            lastNoPickHintTick = now;
-            SpeechBus.speak(elara, "还没镐子呢，我先去旁边砍两块木头搓把石镐再来挖~");
-        }
-        return true;
-    }
-
-    /** If asked for diamonds while holding a stone pickaxe and iron ore is nearby, mine the iron first! */
-    private boolean tryAutoQueueIronForDiamond(ServerWorld sw, long now) {
-        if (!hasStoneOrBetterPickaxe()) return false;
-        BlockPos iron = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16,
-            s -> s.isOf(Blocks.IRON_ORE) || s.isOf(Blocks.DEEPSLATE_IRON_ORE), null);
-        if (iron == null) return false;
-        elara.setActiveTask(null);
-        elara.getTasks().add(0, Task.obtain(Items.RAW_IRON, 3));
-        SpeechBus.speak(elara, "镐子还挖不动钻石，旁边正好有铁矿，我先把铁挖了升级铁镐~");
-        return true;
-    }
-
-    /** Only clears obstructing step-up head blocks when climbing; NEVER digs the ceiling of a flat 2-high tunnel! */
     private BlockPos findStepClearingBlock(ServerWorld sw, BlockPos tPos) {
         BlockPos elaraPos = elara.getBlockPos();
         if (tPos.getY() > elaraPos.getY()) {

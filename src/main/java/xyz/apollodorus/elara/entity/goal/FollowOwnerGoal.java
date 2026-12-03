@@ -32,7 +32,8 @@ public class FollowOwnerGoal extends Goal {
     @Override
     public boolean canStart() {
         if (!elara.isFollowing() || elara.getTask() != null || elara.getTarget() != null) return false;
-        if (elara.getActiveBuildJob() != null || elara.getStationDuty() != null) return false;
+        if (elara.getActiveBuildJob() != null || elara.getStationDuty() != null
+                || elara.getActiveSmeltJob() != null || elara.getExpedition() != null) return false;
         if (elara.isGarrisoned()) return false;   // 驻守优先于跟随：被命令留守时不跟去
         // While she's leading the owner over to a noticed chest, let that goal finish (she leads him there)
         // instead of follow yanking her back — PerceiveChestGoal bails on its own if he strays too far.
@@ -55,7 +56,8 @@ public class FollowOwnerGoal extends Goal {
     @Override
     public boolean shouldContinue() {
         if (!elara.isFollowing() || target == null || elara.getTask() != null || elara.getTarget() != null) return false;
-        if (elara.getActiveBuildJob() != null || elara.getStationDuty() != null) return false;
+        if (elara.getActiveBuildJob() != null || elara.getStationDuty() != null
+                || elara.getActiveSmeltJob() != null || elara.getExpedition() != null) return false;
         if (elara.isGarrisoned()) return false;   // 驻守优先于跟随
         if (elara.isLeadingChest()) return false;
         if (elara.isIdleWorking()) return false;
@@ -146,7 +148,8 @@ public class FollowOwnerGoal extends Goal {
             // 只在「已基本走到主人正下方(±2格)且他在上方」时才就地垫高——像正常人一样：先尽量走/破障
             // 靠到目标正下方，再往上垫，省方块。离得还远时不在这里垫，落到下面用普通寻路 + 终端的破障
             // 协助(assist.tick)横向靠近，等贴到正下方这一支再触发垫高。
-            if (dy >= 1.5 && horiz2 <= 4.0) {
+            // Vertical height mismatch in caves/Nether: pillar straight up when owner is above, or hop-clutch down when owner is below!
+            if ((dy >= 2.0 && horiz2 <= 16.0) || (dy <= -3.0 && elara.getNavigation().isIdle())) {
                 elara.getNavigation().stop();
                 assist.tickToward(sw, elara, b, target.getBlockPos());
                 return;

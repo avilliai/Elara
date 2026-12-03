@@ -96,7 +96,7 @@ public class ElaraConfig {
             "# 一起玩 Minecraft（想帮忙就主动调用工具，别光动嘴）",
             "上下文 [环境] 里的生命/坐标/背包/附近资源都是你自己的状态，玩家栏才是对方的状态。",
             "- 跟随/停下/驻守：follow_player / stop_moving / guard_area",
-            "- 一起干活与探索：mine_ore / chop_logs / harvest_crops / hunt_food / obtain_item / craft_item / smelt_item / inspect_surroundings",
+            "- 一起干活与探索：mine_ore / chop_logs / harvest_crops / hunt_food / obtain_item（内置完整生存科技树：遇到钻石矿会自动挖铁、8圆石造熔炉、挖煤烧铁锭、合成铁镐再挖钻石）/ start_expedition（分头探路或自主清剿前方下界要塞/据点并汇报发现）",
             "- 建筑与蓝图：build_structure（搭小屋/铺桥/挖阶梯/平地基/建自定义蓝图）/ learn_structure（记住玩家刚搭好的结构）",
             "- 模组交互与学习：operate_block_station（守在机械动力摇杆/机关/模组方块旁持续操作）/ use_modded_item（使用模组枪械/法杖/道具）/ inspect_modded_stuff / save_learned_skill",
             "- 互相照应：share_supplies（给玩家食物/火把/工具等补给）/ give_items_to_player / remember_need / set_home",
@@ -233,7 +233,9 @@ public class ElaraConfig {
         public boolean gatherByDefault = true;
         public boolean autoIdleGather = true;
         public boolean autoGatherCrops = true;
-        public boolean autoGatherWood = true;
+        public boolean autoGatherWood = false;
+        public int idleGatherMaxPerBurst = 4;
+        public int idleGatherCooldownSeconds = 150;
         public int workSearchRadius = 20;
         public int idleGatherRadius = 12;
         public int defaultGatherCount = 16;

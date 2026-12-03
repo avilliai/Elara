@@ -13,54 +13,60 @@ import net.minecraft.screen.slot.Slot;
 import xyz.apollodorus.elara.item.ModItems;
 
 /**
- * Server/common handler for the companion panel. Lays out her 6 equipment slots
- * + 27 backpack slots, then the player's inventory + hotbar. The client builds the
- * same layout against a stand-in inventory; vanilla syncs the stack contents over.
+ * Expanded 54-Slot ({@code 9x6}) Companion ScreenHandler (`200 x 244` compact layout):
+ * <ul>
+ *   <li>Left vertical equipment column ({@code x=8, y=28}): Head, Chest, Legs, Feet, Mainhand, Offhand</li>
+ *   <li>Right {@code 9x6} 54-slot backpack ({@code x=30, y=28..136})</li>
+ *   <li>Player {@code 9x3} inventory ({@code x=30, y=142..196}) + {@code 9x1} hotbar ({@code x=30, y=200})</li>
+ *   <li>Waystone dispenser slot at ({@code x=8, y=142})</li>
+ * </ul>
  */
 public class CompanionScreenHandler extends ScreenHandler {
     private final Inventory companion;
     private final CompanionScreenData data;
-    /** Always-full, take-only source of 星标 — the player can pull beacons from it without limit. */
     private final Inventory beaconSource = new BeaconSource();
 
-    /** Client constructor — registered with the {@code ExtendedScreenHandlerType}. */
     public CompanionScreenHandler(int syncId, PlayerInventory playerInv, CompanionScreenData data) {
         this(syncId, playerInv, new SimpleInventory(CompanionInventory.SIZE), data);
     }
 
-    /** Shared constructor — the server passes the live {@link CompanionInventory}. */
     public CompanionScreenHandler(int syncId, PlayerInventory playerInv, Inventory companion, CompanionScreenData data) {
         super(ModScreens.COMPANION, syncId);
         checkSize(companion, CompanionInventory.SIZE);
         this.companion = companion;
         this.data = data;
 
-        // Her equipment row (y=40): mainhand, offhand, then head/chest/legs/feet.
-        // The four armor slots only accept the matching armor piece (like a player's
-        // armor slots), so a sword can't be jammed into the helmet slot.
-        addSlot(new Slot(companion, 32, 26, 40));
-        addSlot(new Slot(companion, 31, 44, 40));
-        addSlot(new ArmorSlot(companion, 27, 80, 40, EquipmentSlot.HEAD));
-        addSlot(new ArmorSlot(companion, 28, 98, 40, EquipmentSlot.CHEST));
-        addSlot(new ArmorSlot(companion, 29, 116, 40, EquipmentSlot.LEGS));
-        addSlot(new ArmorSlot(companion, 30, 134, 40, EquipmentSlot.FEET));
+        int bp = CompanionInventory.BACKPACK; // 54
 
-        // Her backpack, 9x3 (y=64).
-        for (int row = 0; row < 3; row++)
-            for (int col = 0; col < 9; col++)
-                addSlot(new Slot(companion, row * 9 + col, 8 + col * 18, 64 + row * 18));
+        // Left vertical equipment column (x=8, y=28 + i*18): Head, Chest, Legs, Feet, Mainhand, Offhand
+        addSlot(new ArmorSlot(companion, bp,     8, 28,      EquipmentSlot.HEAD));
+        addSlot(new ArmorSlot(companion, bp + 1, 8, 28 + 18, EquipmentSlot.CHEST));
+        addSlot(new ArmorSlot(companion, bp + 2, 8, 28 + 36, EquipmentSlot.LEGS));
+        addSlot(new ArmorSlot(companion, bp + 3, 8, 28 + 54, EquipmentSlot.FEET));
+        addSlot(new Slot(companion,      bp + 5, 8, 28 + 72)); // Mainhand
+        addSlot(new Slot(companion,      bp + 4, 8, 28 + 90)); // Offhand
 
-        // Player inventory, 9x3 (y=126).
-        for (int row = 0; row < 3; row++)
-            for (int col = 0; col < 9; col++)
-                addSlot(new Slot(playerInv, 9 + row * 9 + col, 8 + col * 18, 126 + row * 18));
+        // Her expanded 9x6 (54-slot) backpack (x=30, y=28)
+        for (int row = 0; row < 6; row++) {
+            for (int col = 0; col < 9; col++) {
+                addSlot(new Slot(companion, row * 9 + col, 30 + col * 18, 28 + row * 18));
+            }
+        }
 
-        // Player hotbar (y=184).
-        for (int col = 0; col < 9; col++)
-            addSlot(new Slot(playerInv, col, 8 + col * 18, 184));
+        // Player inventory, 9x3 (x=30, y=142)
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                addSlot(new Slot(playerInv, 9 + row * 9 + col, 30 + col * 18, 142 + row * 18));
+            }
+        }
 
-        // 专属信标槽（最后一个槽，索引在玩家物品之后）：永远有一组星标，take-only，玩家可无限拿取。
-        addSlot(new BeaconSlot(beaconSource, 0, 152, 40));
+        // Player hotbar, 9x1 (x=30, y=200)
+        for (int col = 0; col < 9; col++) {
+            addSlot(new Slot(playerInv, col, 30 + col * 18, 200));
+        }
+
+        // Infinite Waystone slot (x=8, y=142)
+        addSlot(new BeaconSlot(beaconSource, 0, 8, 142));
     }
 
     public CompanionScreenData data() { return data; }
@@ -75,11 +81,9 @@ public class CompanionScreenHandler extends ScreenHandler {
         Slot slot = this.slots.get(index);
         if (slot == null || !slot.hasStack()) return ItemStack.EMPTY;
 
-        int companionEnd = CompanionInventory.SIZE;   // her slots: 0..32
-        int playerEnd = companionEnd + 36;            // + player inv + hotbar
+        int companionEnd = CompanionInventory.SIZE; // 60 (6 gear + 54 backpack)
+        int playerEnd = companionEnd + 36;
 
-        // Shift-click the infinite beacon slot → hand the player ONE stack of beacons, then stop the
-        // quick-move loop (return EMPTY) so it doesn't keep dumping beacons into every free slot.
         if (slot instanceof BeaconSlot) {
             ItemStack give = new ItemStack(ModItems.STAR_BEACON, 16);
             insertItem(give, companionEnd, playerEnd, true);
@@ -90,8 +94,11 @@ public class CompanionScreenHandler extends ScreenHandler {
         ItemStack original = stack.copy();
         if (index < companionEnd) {
             if (!insertItem(stack, companionEnd, playerEnd, true)) return ItemStack.EMPTY;
-        } else if (!insertItem(stack, 0, companionEnd, false)) {
-            return ItemStack.EMPTY;
+        } else {
+            // Try armor slots (0..3) first, then 54-slot backpack (6..59)
+            if (!insertItem(stack, 0, 4, false) && !insertItem(stack, 6, companionEnd, false)) {
+                return ItemStack.EMPTY;
+            }
         }
 
         if (stack.isEmpty()) slot.setStack(ItemStack.EMPTY);
@@ -99,7 +106,6 @@ public class CompanionScreenHandler extends ScreenHandler {
         return original;
     }
 
-    /** An armor slot that only accepts an item equippable in its specific slot. */
     private static class ArmorSlot extends Slot {
         private final EquipmentSlot slot;
 
@@ -120,34 +126,21 @@ public class CompanionScreenHandler extends ScreenHandler {
         }
     }
 
-    /** A take-only slot over the always-full beacon source: can't accept inserts, and taking never depletes it. */
     private static class BeaconSlot extends Slot {
-        BeaconSlot(Inventory inv, int index, int x, int y) {
-            super(inv, index, x, y);
-        }
-
-        @Override
-        public boolean canInsert(ItemStack stack) {
-            return false;   // pure source, not a storage slot
-        }
-
-        @Override
-        public ItemStack takeStack(int amount) {
-            // Hand out beacons without ever touching/depleting the (always-full) backing inventory.
-            return new ItemStack(ModItems.STAR_BEACON, Math.min(amount, 16));
-        }
+        BeaconSlot(Inventory inv, int index, int x, int y) { super(inv, index, x, y); }
+        @Override public boolean canInsert(ItemStack stack) { return false; }
+        @Override public ItemStack takeStack(int amount) { return new ItemStack(ModItems.STAR_BEACON, Math.min(amount, 16)); }
     }
 
-    /** One-slot inventory that always reports a full stack of beacons — an inexhaustible dispenser. */
     private static class BeaconSource implements Inventory {
         @Override public int size() { return 1; }
         @Override public boolean isEmpty() { return false; }
         @Override public ItemStack getStack(int slot) { return new ItemStack(ModItems.STAR_BEACON, 16); }
         @Override public ItemStack removeStack(int slot, int amount) { return new ItemStack(ModItems.STAR_BEACON, Math.min(amount, 16)); }
         @Override public ItemStack removeStack(int slot) { return new ItemStack(ModItems.STAR_BEACON, 16); }
-        @Override public void setStack(int slot, ItemStack stack) { /* read-only source */ }
-        @Override public void markDirty() { }
+        @Override public void setStack(int slot, ItemStack stack) {}
+        @Override public void markDirty() {}
         @Override public boolean canPlayerUse(PlayerEntity player) { return true; }
-        @Override public void clear() { }
+        @Override public void clear() {}
     }
 }

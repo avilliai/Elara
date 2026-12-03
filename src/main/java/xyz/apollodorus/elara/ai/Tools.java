@@ -33,6 +33,7 @@ import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity.Task;
 import xyz.apollodorus.elara.entity.goal.BuildStructureGoal;
+import xyz.apollodorus.elara.entity.goal.ExpeditionGoal;
 import xyz.apollodorus.elara.entity.goal.OperateStationGoal;
 import xyz.apollodorus.elara.entity.goal.WorkGoal;
 import xyz.apollodorus.elara.entity.work.ActionExecutor;
@@ -41,6 +42,8 @@ import xyz.apollodorus.elara.entity.work.BoatUtil;
 import xyz.apollodorus.elara.entity.work.ContainerInteractUtil;
 import xyz.apollodorus.elara.entity.work.CraftUtil;
 import xyz.apollodorus.elara.entity.work.ItemAppraiser;
+import xyz.apollodorus.elara.entity.work.SmeltUtil;
+import xyz.apollodorus.elara.entity.work.SurvivalTechPlanner;
 import xyz.apollodorus.elara.entity.work.WorkUtil;
 import xyz.apollodorus.elara.modpack.FakePlayerBridge;
 import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore;
@@ -146,6 +149,14 @@ public final class Tools {
         saveSkillProps.add("interval_ticks", prop("integer", "推荐触发间隔tick（如曲柄4、半自动枪10）"));
         saveSkillProps.add("note", prop("string", "简短用法笔记"));
         arr.add(fn("save_learned_skill", "把玩家教你的整合包机关/枪械/饰品用法永久记入知识库。", object(saveSkillProps)));
+
+        JsonObject expProps = new JsonObject();
+        expProps.add("mode", prop("string", "scout(分头向前侦察探路并汇报发现) 或 raid(自主推进清剿下界要塞/刷怪笼/据点并搜刮战利品)"));
+        expProps.add("target", prop("string", "可选探索目标描述（如 下界要塞、刷怪笼、前方洞穴）"));
+        expProps.add("direction", prop("string", "可选方向：forward(玩家朝向，默认)/north/south/east/west"));
+        expProps.add("distance", prop("integer", "探索推进距离（默认72格，范围24-140）"));
+        expProps.add("duration_seconds", prop("integer", "最长外派秒数（默认75秒，结束后自动返回玩家身边汇报）"));
+        arr.add(fn("start_expedition", "当玩家让你分头探索、去前面探路或去把前面的地狱要塞/据点刷了时调用：独立远征战斗搜刮并在归来后汇报所有发现！", object(expProps)));
         return arr;
     }
 
@@ -273,6 +284,8 @@ public final class Tools {
                     return ModpackIntrospector.inspectModdedEnvironment(elara, owner);
                 case "save_learned_skill":
                     return saveLearnedSkill(args);
+                case "start_expedition":
+                    return startExpedition(elara, owner, args);
                 default:
                     return "{\"ok\":false,\"error\":\"unknown tool\"}";
             }
@@ -331,10 +344,25 @@ public final class Tools {
 
     private static String smeltNearby(ElaraEntity elara) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
-        List<BlockPos> furnaces = ContainerInteractUtil.findNearbyFurnaces(sw, elara.getBlockPos(), 10);
-        if (furnaces.isEmpty()) return err("附近10格内没有熔炉");
-        String res = ContainerInteractUtil.interactWithFurnace(sw, furnaces.get(0), elara);
-        return "{\"ok\":true,\"result\":\"" + res.replace('"', ' ') + "\"}";
+        // Auto-detect smeltable raw ore/food in Elara's inventory and run the full Furnace + Fuel + Smelt chain!
+        Item[] candidates = {
+            Items.IRON_INGOT, Items.GOLD_INGOT, Items.COPPER_INGOT,
+            Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.COOKED_MUTTON, Items.COOKED_CHICKEN, Items.GLASS
+        };
+        for (Item out : candidates) {
+            if (SmeltUtil.countMatchingRawInput(sw, elara, out) > 0) {
+                int rawCnt = SmeltUtil.countMatchingRawInput(sw, elara, out);
+                var plan = SurvivalTechPlanner.planForItem(sw, elara, out, elara.countItem(out) + rawCnt);
+                return "{\"ok\":" + (plan.status() != SurvivalTechPlanner.Status.BLOCKED)
+                    + ",\"detail\":\"" + plan.detail().replace('"', ' ') + "\"}";
+            }
+        }
+        List<BlockPos> furnaces = ContainerInteractUtil.findNearbyFurnaces(sw, elara.getBlockPos(), 12);
+        if (!furnaces.isEmpty()) {
+            String res = ContainerInteractUtil.interactWithFurnace(sw, furnaces.get(0), elara);
+            return "{\"ok\":true,\"result\":\"" + res.replace('"', ' ') + "\"}";
+        }
+        return err("背包里暂时没有需要烧炼的粗矿或生肉");
     }
 
     private static String sleepNow(ElaraEntity elara) {
@@ -421,22 +449,29 @@ public final class Tools {
         int given = elara.countItem(item) > 0 ? elara.giveToOwner(item, Math.min(elara.countItem(item), want)) : 0;
         int remaining = want - given;
         if (remaining <= 0) return "{\"ok\":true,\"gave\":" + given + "}";
-        Task t = Task.obtain(item, remaining);
-        if (!WorkGoal.isGettable(t)) {
-            CraftUtil.Result cr = CraftUtil.craft(elara, item, remaining);
-            if (cr.ok() && cr.crafted() > 0) {
-                int more = elara.giveToOwner(item, cr.crafted());
+
+        if (elara.getEntityWorld() instanceof ServerWorld sw) {
+            var plan = SurvivalTechPlanner.planForItem(sw, elara, item, remaining);
+            if (plan.status() == SurvivalTechPlanner.Status.READY_NOW && elara.countItem(item) > 0) {
+                int more = elara.giveToOwner(item, Math.min(elara.countItem(item), remaining));
                 return "{\"ok\":true,\"gave\":" + (given + more) + ",\"crafted\":true}";
             }
-            List<Item> missing = CraftUtil.getMissingRawMaterials(elara, item);
-            if (missing != null && !missing.isEmpty()) {
-                Task rawTask = Task.obtain(missing.get(0), Math.max(1, remaining));
-                if (WorkGoal.isGettable(rawTask)) {
-                    elara.enqueueTask(rawTask);
-                    elara.enqueueTask(t);
-                    return "{\"ok\":true,\"gave\":" + given + ",\"needRaw\":\"" + WorkUtil.displayName(missing.get(0)) + "\"}";
+            if (plan.status() == SurvivalTechPlanner.Status.STEP_QUEUED) {
+                // Keep final obtain goal at tail of queue so she hands it over when all prerequisites complete!
+                Task finalTask = Task.obtain(item, remaining);
+                boolean alreadyTail = elara.getTasks().stream().anyMatch(x -> x.kind == Task.Kind.OBTAIN && x.item == item);
+                if (!alreadyTail && WorkGoal.isGettable(finalTask)) {
+                    elara.enqueueTask(finalTask);
                 }
+                return "{\"ok\":true,\"gave\":" + given + ",\"techPlan\":\"" + plan.detail().replace('"', ' ') + "\"}";
             }
+            if (plan.status() == SurvivalTechPlanner.Status.BLOCKED && !WorkGoal.isGettable(Task.obtain(item, remaining))) {
+                return "{\"ok\":false,\"reason\":\"" + plan.detail().replace('"', ' ') + "\"}";
+            }
+        }
+
+        Task t = Task.obtain(item, remaining);
+        if (!WorkGoal.isGettable(t)) {
             return "{\"ok\":true,\"gave\":" + given + ",\"canSource\":false}";
         }
         boolean nearby = WorkGoal.hasNearbyTarget(elara, t);
@@ -448,13 +483,25 @@ public final class Tools {
         Item item = WorkUtil.resolveItem(str(args, "item"));
         if (item == null) return err("不认识这个物品");
         if (!ConfigManager.get().behavior.autoCraft) return err("合成未开启");
-        CraftUtil.Result r = CraftUtil.craft(elara, item, count(args, 1));
-        if (r.ok()) { craftFx(elara); MemoryStore.record(elara, "一起做了" + WorkUtil.displayName(item) + "。"); }
-        StringBuilder sb = new StringBuilder("{\"ok\":").append(r.ok())
-            .append(",\"crafted\":").append(r.crafted())
-            .append(",\"item\":\"").append(WorkUtil.displayName(item)).append('"');
-        if (r.missing() != null) sb.append(",\"missing\":\"").append(r.missing().replace('"', ' ')).append('"');
-        return sb.append('}').toString();
+        int want = count(args, 1);
+        CraftUtil.Result r = CraftUtil.craft(elara, item, want);
+        if (r.ok()) {
+            craftFx(elara);
+            MemoryStore.record(elara, "一起做了" + WorkUtil.displayName(item) + "。");
+            return "{\"ok\":true,\"crafted\":" + r.crafted() + ",\"item\":\"" + WorkUtil.displayName(item) + "\"}";
+        }
+        // If missing smelted/mined sub-ingredients (e.g. iron_pickaxe missing smelted iron_ingot + furnace + coal!), run SurvivalTechPlanner!
+        if (elara.getEntityWorld() instanceof ServerWorld sw) {
+            var plan = SurvivalTechPlanner.planForItem(sw, elara, item, elara.countItem(item) + want);
+            if (plan.status() == SurvivalTechPlanner.Status.READY_NOW) {
+                craftFx(elara);
+                return "{\"ok\":true,\"crafted\":" + want + ",\"item\":\"" + WorkUtil.displayName(item) + "\"}";
+            }
+            return "{\"ok\":" + (plan.status() == SurvivalTechPlanner.Status.STEP_QUEUED)
+                + ",\"crafted\":0,\"item\":\"" + WorkUtil.displayName(item)
+                + "\",\"plan\":\"" + plan.detail().replace('"', ' ') + "\"}";
+        }
+        return "{\"ok\":false,\"crafted\":0,\"missing\":\"" + (r.missing() == null ? "" : r.missing()) + "\"}";
     }
 
     private static void craftFx(ElaraEntity elara) {
@@ -603,6 +650,34 @@ public final class Tools {
         String note = str(args, "note");
         LearnedKnowledgeStore.learn(id, cat, mode, interval, note);
         return "{\"ok\":true,\"saved\":\"" + id + "\"}";
+    }
+
+    public static String startExpedition(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
+        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
+        String mode = str(args, "mode");
+        if (mode == null || mode.isBlank()) mode = "scout";
+        String target = str(args, "target");
+        String dirStr = str(args, "direction");
+        Direction heading = (owner != null) ? owner.getHorizontalFacing() : elara.getHorizontalFacing();
+        if (dirStr != null) {
+            switch (dirStr.trim().toLowerCase()) {
+                case "north", "北" -> heading = Direction.NORTH;
+                case "south", "南" -> heading = Direction.SOUTH;
+                case "east",  "东" -> heading = Direction.EAST;
+                case "west",  "西" -> heading = Direction.WEST;
+                default -> {}
+            }
+        }
+        int dist = (args != null && args.has("distance") && args.get("distance").isJsonPrimitive())
+            ? args.get("distance").getAsInt() : 72;
+        int durSec = (args != null && args.has("duration_seconds") && args.get("duration_seconds").isJsonPrimitive())
+            ? args.get("duration_seconds").getAsInt() : 75;
+        long endTick = sw.getTime() + Math.clamp(durSec, 15, 300) * 20L;
+
+        elara.clearTask();
+        elara.setExpedition(new ExpeditionGoal.ExpeditionState(mode, target, elara.getBlockPos(), heading, dist, endTick));
+        elara.setActivity("raid".equalsIgnoreCase(mode) ? "自主清剿探索中" : "前方独立探路中");
+        return "{\"ok\":true,\"mode\":\"" + mode + "\",\"heading\":\"" + heading.asString() + "\",\"distance\":" + dist + "}";
     }
 
     private static final Predicate<BlockState> IS_WATER = st -> st.getFluidState().isIn(FluidTags.WATER);

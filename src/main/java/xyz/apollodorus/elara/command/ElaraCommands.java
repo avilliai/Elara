@@ -96,6 +96,16 @@ public final class ElaraCommands {
                     .executes(ctx -> operateCmd(ctx, ""))
                     .then(CommandManager.argument("block", StringArgumentType.greedyString())
                         .executes(ctx -> operateCmd(ctx, StringArgumentType.getString(ctx, "block")))))
+                .then(CommandManager.literal("explore")
+                    .executes(ctx -> exploreCmd(ctx, "scout", 72))
+                    .then(CommandManager.literal("scout")
+                        .executes(ctx -> exploreCmd(ctx, "scout", 72))
+                        .then(CommandManager.argument("distance", IntegerArgumentType.integer(24, 140))
+                            .executes(ctx -> exploreCmd(ctx, "scout", IntegerArgumentType.getInteger(ctx, "distance")))))
+                    .then(CommandManager.literal("raid")
+                        .executes(ctx -> exploreCmd(ctx, "raid", 80))
+                        .then(CommandManager.argument("distance", IntegerArgumentType.integer(24, 140))
+                            .executes(ctx -> exploreCmd(ctx, "raid", IntegerArgumentType.getInteger(ctx, "distance"))))))
                 .then(CommandManager.literal("say")
                     .then(CommandManager.argument("text", StringArgumentType.greedyString())
                         .executes(ElaraCommands::say))));
@@ -336,6 +346,18 @@ public final class ElaraCommands {
         String res = Tools.startOperateStation(comp, ctx.getSource().getPlayer(), args);
         ctx.getSource().sendFeedback(() -> Text.literal("[看守操作] " + res), false);
         return res.contains("\"ok\":true") ? 1 : 0;
+    }
+
+    private static int exploreCmd(CommandContext<ServerCommandSource> ctx, String mode, int distance) {
+        ElaraEntity comp = require(ctx);
+        if (comp == null) return 0;
+        JsonObject args = new JsonObject();
+        args.addProperty("mode", mode);
+        args.addProperty("distance", distance);
+        String res = Tools.startExpedition(comp, ctx.getSource().getPlayer(), args);
+        SpeechBus.speak(comp, "raid".equals(mode) ? "包在我身上，我去前边把怪清了搜一波回来向你汇报~" : "好呀，我往前面探探路，有发现马上喊你~");
+        ctx.getSource().sendFeedback(() -> Text.literal("[自主远征] " + res), false);
+        return 1;
     }
 
     private static int say(CommandContext<ServerCommandSource> ctx) {

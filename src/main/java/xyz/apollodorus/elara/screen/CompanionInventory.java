@@ -7,14 +7,16 @@ import net.minecraft.item.ItemStack;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
 /**
- * Inventory view over a companion for the panel: slots 0..26 are her 27-slot
- * backpack, 27..32 are her live equipment (head/chest/legs/feet/offhand/mainhand).
- * Bridging the equipment in means the held tool (e.g. her pickaxe) is finally
- * VISIBLE and removable, instead of disappearing into an equipment slot the old
- * chest GUI never showed.
+ * Inventory view over Elara for the companion panel:
+ * <ul>
+ *   <li>Slots {@code 0..53}: 54-slot large backpack ({@code 9x6} Double Chest capacity!)</li>
+ *   <li>Slots {@code 54..59}: live equipment ({@code head, chest, legs, feet, offhand, mainhand})</li>
+ * </ul>
  */
 public class CompanionInventory implements Inventory {
-    public static final int SIZE = 33;
+    public static final int BACKPACK = ElaraEntity.BACKPACK_SIZE; // 54
+    public static final int SIZE = BACKPACK + 6;                  // 60
+
     private static final EquipmentSlot[] GEAR = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
         EquipmentSlot.FEET, EquipmentSlot.OFFHAND, EquipmentSlot.MAINHAND
@@ -24,8 +26,8 @@ public class CompanionInventory implements Inventory {
 
     public CompanionInventory(ElaraEntity elara) { this.elara = elara; }
 
-    private static boolean isGear(int slot) { return slot >= 27 && slot < SIZE; }
-    private static EquipmentSlot gearSlot(int slot) { return GEAR[slot - 27]; }
+    private static boolean isGear(int slot) { return slot >= BACKPACK && slot < SIZE; }
+    private static EquipmentSlot gearSlot(int slot) { return GEAR[slot - BACKPACK]; }
 
     @Override
     public int size() { return SIZE; }

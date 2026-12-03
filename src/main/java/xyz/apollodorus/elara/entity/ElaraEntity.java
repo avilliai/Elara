@@ -118,13 +118,17 @@ public class ElaraEntity extends PathAwareEntity {
     private BlockPos homePos;
     private BlockPos garrisonPos;
 
-    private final SimpleInventory inventory = new SimpleInventory(27);
+    public static final int BACKPACK_SIZE = 54;
+    private final SimpleInventory inventory = new SimpleInventory(BACKPACK_SIZE);
     private final Map<Item, Integer> needs = new LinkedHashMap<>();
     private final Set<Item> gatherBlacklist = new HashSet<>();
     private final List<Task> tasks = new ArrayList<>();
     private Task activeTask;
     private BuildStructureGoal.BuildJob activeBuildJob;
     private OperateStationGoal.StationDuty stationDuty;
+    private SmeltInFurnaceGoal.SmeltJob activeSmeltJob;
+    private ExpeditionGoal.ExpeditionState expedition;
+    private int toolUpgradeEpoch = 0;
     private String activity = "闲着";
     private int affection;
     private int energy;
@@ -196,6 +200,8 @@ public class ElaraEntity extends PathAwareEntity {
         this.goalSelector.add(3, new GuideToBeaconGoal(this));
         this.goalSelector.add(3, new BuildStructureGoal(this));
         this.goalSelector.add(3, new OperateStationGoal(this));
+        this.goalSelector.add(3, new SmeltInFurnaceGoal(this));
+        this.goalSelector.add(4, new ExpeditionGoal(this));
         this.goalSelector.add(4, new GarrisonGoal(this));
         this.goalSelector.add(4, new FollowOwnerGoal(this));
         this.goalSelector.add(5, new PerceiveChestGoal(this));
@@ -259,11 +265,13 @@ public class ElaraEntity extends PathAwareEntity {
             gearUp();
             ModpackIntrospector.tickAccessoryBuffs(this);
             if (!isFormTwo() && !isSelfBusy() && getTarget() == null && getTask() == null
-                    && activeBuildJob == null && stationDuty == null
+                    && activeBuildJob == null && stationDuty == null && activeSmeltJob == null
                     && getEquippedStack(EquipmentSlot.MAINHAND).isEmpty()) {
                 equipSignatureWeapon();
             }
         }
+        ExpeditionGoal.tickCombatAndRadar(sw, this);
+        tickFallClutch(sw);
         survival(sw, b);
         tickChestPerception(sw, b);
         if (isFormTwo() && !AbilityManager.hasDomain(this)) {
@@ -342,26 +350,111 @@ public class ElaraEntity extends PathAwareEntity {
         }
     }
 
-    private static final double FLOAT_HOVER = 3.2;
+    private static final double FLOAT_HOVER = 2.6;
 
+    /**
+     * Form 2 Levitation Physics (Cave-Ceiling Safe &amp; Fluid-Surface Aware!):
+     * <ul>
+     *   <li>Treats water/lava surfaces as support so she hovers ABOVE lakes/oceans instead of sinking to the seabed!</li>
+     *   <li>Scans upward for cave ceilings and strictly clamps {@code hoverY} below {@code ceilingBottom - height - 0.25}
+     *       so she NEVER pushes her head into blocks in narrow 2–4 block tunnels!</li>
+     * </ul>
+     */
     private void tickFloat() {
         if (!isFormTwo() || inStarShield) return;
         World w = getEntityWorld();
-        BlockPos base = getBlockPos();
-        double groundTop = Double.NaN;
-        for (int dy = 0; dy <= 24; dy++) {
-            BlockPos p = base.down(dy);
-            if (w.getBlockState(p).isSolidBlock(w, p)) { groundTop = p.getY() + 1.0; break; }
+        BlockPos base = BlockPos.ofFloored(getX(), Math.ceil(getY()), getZ());
+
+        // 1. If currently submerged in fluid, rise up to the fluid surface first!
+        double surfaceTop = Double.NaN;
+        if (!w.getFluidState(getBlockPos()).isEmpty()) {
+            for (int up = 0; up <= 24; up++) {
+                BlockPos p = getBlockPos().up(up);
+                if (w.getFluidState(p).isEmpty()) {
+                    surfaceTop = p.getY();
+                    break;
+                }
+            }
         }
+        // 2. Otherwise scan downward for the highest solid block OR fluid surface!
+        if (Double.isNaN(surfaceTop)) {
+            for (int dy = 0; dy <= 24; dy++) {
+                BlockPos p = base.down(dy);
+                if (!w.getFluidState(p).isEmpty()) {
+                    surfaceTop = p.getY() + 1.0;
+                    break;
+                }
+                if (w.getBlockState(p).isSolidBlock(w, p)) {
+                    surfaceTop = p.getY() + 1.0;
+                    break;
+                }
+            }
+        }
+
         double cur = getY();
-        double hoverY = Double.isNaN(groundTop) ? cur : groundTop + FLOAT_HOVER;
+        double desiredHoverY = Double.isNaN(surfaceTop) ? cur : surfaceTop + FLOAT_HOVER;
+
+        // 3. Scan upward for any ceiling block and clamp hoverY so her 1.8m hitbox NEVER clips into ceilings!
+        int scanStartY = (int) Math.floor(Double.isNaN(surfaceTop) ? cur : Math.max(cur, surfaceTop));
+        double ceilingBottom = Double.POSITIVE_INFINITY;
+        for (int y = scanStartY; y <= scanStartY + 7; y++) {
+            BlockPos cp = BlockPos.ofFloored(getX(), y, getZ());
+            BlockState st = w.getBlockState(cp);
+            if (!st.isAir() && !st.getCollisionShape(w, cp).isEmpty()) {
+                ceilingBottom = y;
+                break;
+            }
+        }
+        double maxSafeY = ceilingBottom - this.getHeight() - 0.22;
+        if (!Double.isNaN(surfaceTop)) {
+            maxSafeY = Math.max(surfaceTop, maxSafeY);
+        }
+        double hoverY = Math.min(desiredHoverY, maxSafeY);
+
+        // Anti-suffocation escape if pushed into a block
+        if (this.isInsideWall() && !Double.isNaN(surfaceTop)) {
+            this.setPosition(getX(), surfaceTop, getZ());
+            this.setVelocity(getVelocity().x, 0.0, getVelocity().z);
+            this.fallDistance = 0.0f;
+            return;
+        }
+
         Vec3d v = getVelocity();
         double vy;
-        if (cur < hoverY - 0.05) vy = Math.min(0.18, (hoverY - cur) * 0.3 + 0.05);
-        else if (cur > hoverY + 0.5) vy = -0.08;
-        else vy = Math.sin(w.getTime() * 0.14) * 0.012;
+        if (!Double.isNaN(surfaceTop) && maxSafeY <= surfaceTop + 0.35) {
+            // Tight 2-block tunnel: stay cleanly at floor level with zero upward push!
+            vy = cur > surfaceTop + 0.08 ? -0.08 : 0.0;
+        } else if (cur < hoverY - 0.08) {
+            vy = Math.min(0.16, (hoverY - cur) * 0.28 + 0.04);
+        } else if (cur > hoverY + 0.35) {
+            vy = -0.09;
+        } else {
+            vy = Math.sin(w.getTime() * 0.14) * 0.010;
+        }
         setVelocity(v.x, vy, v.z);
         this.fallDistance = 0.0f;
+    }
+
+    /**
+     * Universal Mid-Air Fall-Clutch Reflex (Nether Cliffs &amp; Ravines):
+     * Whenever Elara falls &gt;= 2.6 blocks in Form 1, she automatically places a transient stepping block
+     * directly beneath her feet to arrest her fall with zero fall damage, allowing safe segmented descent!
+     */
+    private void tickFallClutch(ServerWorld sw) {
+        if (isFormTwo() || isOnGround() || isTouchingWater() || hasVehicle()) return;
+        if (this.fallDistance < 2.6f || getVelocity().y > -0.12) return;
+
+        BlockPos padPos = BlockPos.ofFloored(getX(), getY() - 0.85, getZ());
+        BlockState padState = sw.getBlockState(padPos);
+        if (padState.isAir() || padState.isReplaceable()) {
+            AbilityManager.blocks().place(sw, padPos, sw.getTime() + 600L, null);
+            this.swingHand(Hand.MAIN_HAND);
+            this.setPosition(getX(), padPos.getY() + 1.02, getZ());
+            Vec3d v = getVelocity();
+            this.setVelocity(v.x * 0.35, 0.0, v.z * 0.35);
+            this.velocityDirty = true;
+            this.fallDistance = 0.0f;
+        }
     }
 
     private void tickDomainDeploy(ServerWorld sw, ElaraConfig.Behavior b) {
@@ -837,12 +930,20 @@ public class ElaraEntity extends PathAwareEntity {
     public void setActiveBuildJob(BuildStructureGoal.BuildJob job) { this.activeBuildJob = job; }
     public OperateStationGoal.StationDuty getStationDuty() { return stationDuty; }
     public void setStationDuty(OperateStationGoal.StationDuty duty) { this.stationDuty = duty; }
+    public SmeltInFurnaceGoal.SmeltJob getActiveSmeltJob() { return activeSmeltJob; }
+    public void setActiveSmeltJob(SmeltInFurnaceGoal.SmeltJob job) { this.activeSmeltJob = job; }
+    public ExpeditionGoal.ExpeditionState getExpedition() { return expedition; }
+    public void setExpedition(ExpeditionGoal.ExpeditionState exp) { this.expedition = exp; }
+    public int getToolUpgradeEpoch() { return toolUpgradeEpoch; }
+    public void notifyToolUpgraded() { this.toolUpgradeEpoch++; }
 
     public void clearTask() {
         tasks.clear();
         activeTask = null;
         activeBuildJob = null;
         stationDuty = null;
+        activeSmeltJob = null;
+        expedition = null;
         clearGuide();
         this.activity = "闲着";
     }

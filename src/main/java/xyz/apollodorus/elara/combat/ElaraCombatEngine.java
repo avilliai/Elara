@@ -92,6 +92,14 @@ public final class ElaraCombatEngine {
         spawnStarAfterimage(sw, from, true);
 
         Vec3d dest = to.subtract(dir.multiply(4.2)).add(0, 2.5, 0);
+        // Clamp aerial dash destination downward if cave ceiling blocks headroom!
+        for (int step = 0; step < 6; step++) {
+            if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(dest))) break;
+            dest = dest.subtract(0, 0.5, 0);
+        }
+        if (!sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(dest))) {
+            return false;
+        }
         elara.requestTeleport(dest.x, dest.y, dest.z);
 
         StarlightAbilities.drawStarBeam(sw, from.add(0, 1.0, 0), dest.add(0, 1.0, 0), AstralAbilities.STAR_GOLD);
