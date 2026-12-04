@@ -164,8 +164,8 @@ public final class ElaraCombatEngine {
         double blinkDist = from.distanceTo(dest);
         if (blinkDist < 3.5) return false;
 
-        // Distance-scaled brief windup: 5 ticks (~0.25s) up close -> up to 13 ticks (~0.65s) at ~26+ blocks
-        int windupTicks = (int) Math.max(5, Math.min(13, Math.round(4.0 + blinkDist * 0.34)));
+        // Distance-scaled windup: 9 ticks (~0.45s) up close -> up to 19 ticks (~0.95s) at ~26+ blocks
+        int windupTicks = (int) Math.max(9, Math.min(19, Math.round(7.0 + blinkDist * 0.45)));
 
         LAST_DASH.put(elara.getUuid(), now + windupTicks);
         TELEPORT_WINDUP_UNTIL.put(elara.getUuid(), now + windupTicks);

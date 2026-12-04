@@ -94,189 +94,157 @@ public final class AstralAbilities {
     }
 
     /**
-     * 3A (奇点牵引 · Event Horizon):
-     * Summons a Black Hole singularity either grounded (~+0.65m) or hovering in mid-air (~+1.6~2.3m),
-     * continuously pulling nearby hostiles smoothly inward for 36 ticks to set up 4A's Gravitational Collapse!
+     * 3A (三连星矛 · Tri-Lance Volley):
+     * Materializes 3 crisp floating starlight lances flanking Elara (left, high-center, right) and fires them
+     * in rapid 3-tick (0.15s) staggered piercing shots, marking &amp; slowing the target for 4A's Celestial Railgun!
      */
     public static void castCombo3(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_3A, 18);
-        // Dynamic height: ~55% mid-air hovering singularity, ~45% low/ground-hugging singularity (never rigidly fixed!)
-        double heightOffset = elara.getRandom().nextFloat() < 0.55f
-            ? (1.55 + elara.getRandom().nextDouble() * 0.75)
-            : (0.55 + elara.getRandom().nextDouble() * 0.25);
-        Vec3d singularity = target.getEntityPos().add(0, heightOffset, 0);
         long t0 = sw.getTime();
-        int dur = 36;
-        ACTIVE_SINGULARITIES.put(elara.getUuid(), new SingularityAnchor(singularity, t0 + dur + 35L));
+        Vec3d lockedPos = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
+        ACTIVE_SINGULARITIES.put(elara.getUuid(), new SingularityAnchor(lockedPos, t0 + 55L));
 
-        ElaraCombatEngine.playSfx(sw, singularity.x, singularity.y, singularity.z,
-            SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.8f, 0.65f);
-        ElaraCombatEngine.playSfx(sw, singularity.x, singularity.y, singularity.z,
-            SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 0.65f, 0.55f);
+        Vec3d eye = elara.getEyePos();
+        Vec3d toTgt = lockedPos.subtract(eye);
+        Vec3d fwd = toTgt.lengthSquared() < 1e-4 ? elara.getRotationVector().normalize() : toTgt.normalize();
+        Vec3d right = new Vec3d(-fwd.z, 0, fwd.x);
+        if (right.lengthSquared() < 1e-4) right = new Vec3d(1, 0, 0);
+        right = right.normalize();
 
-        DustParticleEffect blackCore = new DustParticleEffect(COSMIC_BLACK, 1.85f);
-        DustParticleEffect darkHalo  = new DustParticleEffect(VOID_UMBRA, 1.35f);
-        DustParticleEffect goldDisk  = new DustParticleEffect(STAR_GOLD, 1.05f);
-        DustParticleEffect cyanDisk  = new DustParticleEffect(CYAN_GLOW, 0.95f);
+        Vec3d[] launchPts = {
+            eye.add(right.multiply(-1.15)).add(0, 0.55, 0).add(fwd.multiply(0.35)),
+            eye.add(0, 1.05, 0).add(fwd.multiply(0.45)),
+            eye.add(right.multiply(1.15)).add(0, 0.45, 0).add(fwd.multiply(0.35))
+        };
 
-        AbilityManager.schedule(sw, t0 + dur, () -> {
-            long age = sw.getTime() - t0;
-            double spin = age * 0.24;
+        // Manifest the 3 floating lance focal sparks beside Elara
+        DustParticleEffect blackEdge = new DustParticleEffect(COSMIC_BLACK, 1.15f);
+        for (int i = 0; i < 3; i++) {
+            Vec3d lp = launchPts[i];
+            sw.spawnParticles(ParticleTypes.END_ROD, lp.x, lp.y, lp.z, 4, 0.08, 0.08, 0.08, 0.01);
+            sw.spawnParticles(blackEdge, lp.x, lp.y, lp.z, 3, 0.10, 0.10, 0.10, 0);
+        }
 
-            // 1. Dense obsidian-black event horizon sphere
-            sw.spawnParticles(blackCore, singularity.x, singularity.y, singularity.z, 7, 0.24, 0.24, 0.24, 0.0);
-            if (age % 2 == 0) {
-                sw.spawnParticles(darkHalo, singularity.x, singularity.y, singularity.z, 5, 0.42, 0.36, 0.42, 0.01);
-                // Tilted spinning relativistic accretion disk (gold inner rim + cyan/sapphire outer wisps)
-                for (int i = 0; i < 12; i++) {
-                    double a = spin + i * (Math.PI * 2 / 12);
-                    double rx = Math.cos(a) * 1.45;
-                    double rz = Math.sin(a) * 1.45;
-                    double ry = Math.sin(a + 0.6) * 0.35; // gentle cosmic tilt
-                    sw.spawnParticles(i % 3 == 0 ? goldDisk : cyanDisk,
-                        singularity.x + rx, singularity.y + ry, singularity.z + rz, 1, 0, 0, 0, 0);
+        // Fire the 3 lances in crisp staggered 0.15s intervals (ticks +2, +5, +8)
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            final Vec3d startPt = launchPts[i];
+            AbilityManager.delay(sw, t0 + 2L + idx * 3L, () -> {
+                if (!elara.isAlive()) return;
+                Vec3d hitPt = target.isAlive()
+                    ? target.getEntityPos().add(0, target.getHeight() * 0.52, 0)
+                    : lockedPos;
+                ACTIVE_SINGULARITIES.put(elara.getUuid(), new SingularityAnchor(hitPt, sw.getTime() + 50L));
+
+                int beamColor = (idx == 1) ? STAR_GOLD : CYAN_GLOW;
+                StarlightAbilities.drawStarBeam(sw, startPt, hitPt, beamColor);
+                // Subtle dark-star contrast sparks along the impact point
+                sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.35f), hitPt.x, hitPt.y, hitPt.z, 6, 0.30, 0.30, 0.30, 0.02);
+                sw.spawnParticles(ParticleTypes.END_ROD, hitPt.x, hitPt.y, hitPt.z, 5, 0.22, 0.22, 0.22, 0.05);
+                ElaraCombatEngine.playSfx(sw, startPt.x, startPt.y, startPt.z,
+                    SoundEvents.ENTITY_FIREWORK_ROCKET_LAUNCH, SoundCategory.PLAYERS, 0.72f, 1.55f + idx * 0.15f);
+
+                if (target.isAlive()) {
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 0.68f, null);
+                    target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 55, 1, false, false));
+                    target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 55, 0, false, false));
                 }
-                // Inward-spiraling gravity stream motes being drawn into the core
-                for (int k = 0; k < 3; k++) {
-                    double a = -spin * 1.5 + k * (Math.PI * 2 / 3);
-                    double rIn = 3.2 - ((age * 0.16 + k * 0.9) % 2.6);
-                    double py = singularity.y + Math.sin(a) * 0.45;
-                    sw.spawnParticles(k == 0 ? ParticleTypes.PORTAL : ParticleTypes.END_ROD,
-                        singularity.x + Math.cos(a) * rIn, py, singularity.z + Math.sin(a) * rIn,
-                        1, 0, 0, 0, 0);
-                }
-            }
-
-            // 2. Continuous gravitational pull on all hostiles within 5.6 blocks!
-            if (age % 3 == 0) {
-                List<Entity> mobs = sw.getOtherEntities(elara, Box.of(singularity, 11.2, 7.5, 11.2),
-                    e -> e instanceof HostileEntity && e.isAlive());
-                for (Entity e : mobs) {
-                    LivingEntity le = (LivingEntity) e;
-                    Vec3d mobCenter = le.getEntityPos().add(0, le.getHeight() * 0.5, 0);
-                    Vec3d toCore = singularity.subtract(mobCenter);
-                    double dist = toCore.length();
-                    if (dist > 0.65 && dist <= 5.8) {
-                        double pullStrength = Math.min(0.28, 0.10 + (dist / 5.8) * 0.16);
-                        Vec3d pull = toCore.normalize().multiply(pullStrength);
-                        Vec3d curV = le.getVelocity();
-                        // Blend smoothly toward the singularity so enemies cluster tightly for 4A!
-                        le.setVelocity(curV.x * 0.55 + pull.x, Math.max(-0.25, Math.min(0.32, curV.y * 0.5 + pull.y + 0.04)), curV.z * 0.55 + pull.z);
-                        le.velocityDirty = true;
-                    }
-                    le.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 25, 1, false, false));
-                }
-            }
-
-            // 3. Two gentle gravitational crush ticks during the pull
-            if (age == 14 || age == 30) {
-                StarlightAbilities.damageNearbyHostiles(sw, elara, singularity, 4.2, 0.72f, null);
-                ElaraCombatEngine.playSfx(sw, singularity.x, singularity.y, singularity.z,
-                    SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.75f, 0.72f);
-            }
-        });
+                StarlightAbilities.damageNearbyHostiles(sw, elara, hitPt, 2.2, 0.42f, target);
+            });
+        }
     }
 
     /**
-     * 4A (引力坍缩 · Gravitational Collapse):
-     * Logically detonates 3A's active Singularity (or collapses directly on target):
-     * <ol>
-     *   <li><b>Implosion Phase (0–9 ticks)</b>: rapidly shrinks a dark+sapphire+gold gravity shell inward
-     *       from radius 4.4 → 0.2 while yanking every enemy dead-center;</li>
-     *   <li><b>Collapse Detonation (tick 9)</b>: violent black-core + white-gold relativistic shockwave ring
-     *       &amp; brief polar jets (zero terrain destruction), dealing heavy AoE collapse damage + {@code +1 星辉印记}!</li>
-     * </ol>
+     * 4A (苍穹星枪 · Celestial Railgun):
+     * Logically locks onto 3A's marked target, draws a razor-thin 0.35s targeting laser line, and blasts an angled
+     * ultra-crisp White-Gold + Sapphire + Obsidian high-energy Celestial Railgun lance through the battlefield (+1 星辉印记)!
      */
     public static void castCombo4(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_4A, 20);
         long now = sw.getTime();
 
-        // Chain logically onto 3A's active singularity if it's still live & near the target!
-        Vec3d anchor = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
-        SingularityAnchor activeSing = ACTIVE_SINGULARITIES.remove(elara.getUuid());
-        if (activeSing != null && now <= activeSing.expiresAtTick && activeSing.pos.squaredDistanceTo(anchor) <= 49.0) {
-            anchor = activeSing.pos;
+        Vec3d initialTarget = target.getEntityPos().add(0, target.getHeight() * 0.45, 0);
+        SingularityAnchor marked = ACTIVE_SINGULARITIES.remove(elara.getUuid());
+        if (marked != null && now <= marked.expiresAtTick && !target.isAlive()) {
+            initialTarget = marked.pos;
         }
-        final Vec3d collapseCore = anchor;
+        final Vec3d fallbackPos = initialTarget;
 
-        ElaraCombatEngine.playSfx(sw, collapseCore.x, collapseCore.y, collapseCore.z,
-            SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.PLAYERS, 1.0f, 0.55f);
+        // Compute an angled high-sky origin slightly toward Elara so the diagonal railgun reads dramatically in 3D!
+        Vec3d backDir = elara.getEntityPos().subtract(fallbackPos).multiply(1.0, 0.0, 1.0);
+        if (backDir.lengthSquared() < 1e-3) backDir = new Vec3d(1, 0, 0);
+        final Vec3d towardElara = backDir.normalize();
+        final Vec3d sidePerp = new Vec3d(-towardElara.z, 0, towardElara.x).normalize();
 
-        DustParticleEffect blackDust = new DustParticleEffect(COSMIC_BLACK, 1.95f);
-        DustParticleEffect umbraDust = new DustParticleEffect(VOID_UMBRA, 1.55f);
-        DustParticleEffect goldDust  = new DustParticleEffect(STAR_GOLD, 1.5f);
-        DustParticleEffect sapDust   = new DustParticleEffect(SAPPHIRE, 1.45f);
-        DustParticleEffect whtDust   = new DustParticleEffect(PURE_WHT, 1.65f);
+        ElaraCombatEngine.playSfx(sw, fallbackPos.x, fallbackPos.y, fallbackPos.z,
+            SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.85f, 1.75f);
 
-        // Phase 1: 9-tick rapid inward gravitational implosion (radius 4.4 -> 0.25)
-        final int windup = 9;
-        AbilityManager.schedule(sw, now + windup - 1L, () -> {
-            double u = Math.min(1.0, (sw.getTime() - now) / (double) windup);
-            double r = Math.max(0.25, 4.4 * (1.0 - u * u));
-            double spin = u * Math.PI * 2.5;
-            sw.spawnParticles(blackDust, collapseCore.x, collapseCore.y, collapseCore.z, 8, 0.18 + (1.0 - u) * 0.25, 0.18 + (1.0 - u) * 0.25, 0.18 + (1.0 - u) * 0.25, 0);
-            for (int i = 0; i < 16; i++) {
-                double a = spin + i * (Math.PI * 2 / 16);
-                double elev = ((i % 4) - 1.5) * 0.45 * (1.0 - u * 0.7);
-                DustParticleEffect p = (i % 3 == 0) ? blackDust : ((i % 3 == 1) ? sapDust : goldDust);
-                sw.spawnParticles(p, collapseCore.x + Math.cos(a) * r, collapseCore.y + elev, collapseCore.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
+        DustParticleEffect aimBlue  = new DustParticleEffect(CYAN_GLOW, 0.85f);
+        DustParticleEffect aimBlack = new DustParticleEffect(COSMIC_BLACK, 1.15f);
+        DustParticleEffect goldDust = new DustParticleEffect(STAR_GOLD, 1.65f);
+        DustParticleEffect sapDust  = new DustParticleEffect(SAPPHIRE, 1.55f);
+        DustParticleEffect whtDust  = new DustParticleEffect(PURE_WHT, 1.85f);
+
+        // Phase 1: 7-tick (0.35s) razor-sharp diagonal targeting laser + tightening golden reticle
+        final int lockTicks = 7;
+        AbilityManager.schedule(sw, now + lockTicks - 1L, () -> {
+            double u = Math.min(1.0, (sw.getTime() - now) / (double) lockTicks);
+            Vec3d c = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.35, 0) : fallbackPos;
+            Vec3d skyOrigin = c.add(towardElara.multiply(3.8)).add(0, 7.2, 0);
+            for (int s = 0; s <= 14; s++) {
+                Vec3d p = skyOrigin.lerp(c, s / 14.0);
+                sw.spawnParticles((s % 3 == 0) ? aimBlack : aimBlue, p.x, p.y, p.z, 1, 0, 0, 0, 0);
             }
-            // Final tight pinch-inward pull right before collapse detonation!
-            if (sw.getTime() == now + 3 || sw.getTime() == now + 6) {
-                List<Entity> mobs = sw.getOtherEntities(elara, Box.of(collapseCore, 9.6, 7.0, 9.6),
-                    e -> e instanceof HostileEntity && e.isAlive());
-                for (Entity e : mobs) {
-                    LivingEntity le = (LivingEntity) e;
-                    Vec3d toC = collapseCore.subtract(le.getEntityPos().add(0, le.getHeight() * 0.5, 0));
-                    if (toC.lengthSquared() > 0.36) {
-                        Vec3d pinch = toC.normalize().multiply(0.38);
-                        le.setVelocity(pinch.x, Math.max(-0.2, Math.min(0.35, pinch.y + 0.08)), pinch.z);
-                        le.velocityDirty = true;
-                    }
-                }
+            double r = Math.max(0.55, 2.3 * (1.0 - u * 0.72));
+            for (int i = 0; i < 12; i++) {
+                double a = u * Math.PI * 1.5 + i * (Math.PI * 2 / 12);
+                sw.spawnParticles((i % 2 == 0) ? goldDust : aimBlue,
+                    c.x + Math.cos(a) * r, c.y + 0.15, c.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
             }
         });
 
-        // Phase 2: Singularity Gravitational Collapse Detonation!
-        AbilityManager.delay(sw, now + windup, () -> {
-            // Compressed black core flash + relativistic polar jets (up & down)
-            sw.spawnParticles(blackDust, collapseCore.x, collapseCore.y, collapseCore.z, 26, 0.75, 0.65, 0.75, 0.04);
-            sw.spawnParticles(whtDust,   collapseCore.x, collapseCore.y, collapseCore.z, 18, 0.45, 0.45, 0.45, 0.05);
-            for (double dy = -3.0; dy <= 5.5; dy += 0.45) {
-                sw.spawnParticles(Math.abs(dy) < 1.2 ? blackDust : (dy > 0 ? goldDust : sapDust),
-                    collapseCore.x, collapseCore.y + dy, collapseCore.z, 2, 0.16, 0.05, 0.16, 0);
-            }
-            // Expanding obsidian + star-gold + cyan equatorial shockwave ring
-            for (int i = 0; i < 34; i++) {
-                double a = i * (Math.PI * 2 / 34);
-                double cx = collapseCore.x + Math.cos(a) * 3.9;
-                double cz = collapseCore.z + Math.sin(a) * 3.9;
-                sw.spawnParticles((i % 3 == 0) ? blackDust : ((i % 3 == 1) ? goldDust : new DustParticleEffect(CYAN_GLOW, 1.55f)),
-                    cx, collapseCore.y, cz, 1, 0, 0.06, 0, 0.02);
-                if (i % 2 == 0) {
-                    sw.spawnParticles(umbraDust, collapseCore.x + Math.cos(a) * 2.2, collapseCore.y + 0.15, collapseCore.z + Math.sin(a) * 2.2, 1, 0, 0.04, 0, 0.01);
+        // Phase 2: High-energy angled Celestial Railgun impact!
+        AbilityManager.delay(sw, now + lockTicks, () -> {
+            Vec3d hit = target.isAlive() ? target.getEntityPos().add(0, 0.35, 0) : fallbackPos;
+            Vec3d skyOrigin = hit.add(towardElara.multiply(3.8)).add(0, 7.2, 0);
+            Vec3d overshot = hit.subtract(towardElara.multiply(0.45));
+
+            // Thick multi-rail diagonal lance: pure-white core + gold/sapphire twin rails + obsidian edge sparks
+            int steps = 34;
+            for (int i = 0; i <= steps; i++) {
+                double frac = i / (double) steps;
+                Vec3d p = skyOrigin.lerp(overshot, frac);
+                sw.spawnParticles(whtDust, p.x, p.y, p.z, 2, 0.08, 0.08, 0.08, 0);
+                Vec3d leftRail = p.add(sidePerp.multiply(-0.30));
+                Vec3d rightRail = p.add(sidePerp.multiply(0.30));
+                sw.spawnParticles(goldDust, leftRail.x, leftRail.y, leftRail.z, 1, 0.05, 0.05, 0.05, 0);
+                sw.spawnParticles(sapDust,  rightRail.x, rightRail.y, rightRail.z, 1, 0.05, 0.05, 0.05, 0);
+                if (i % 3 == 0) {
+                    sw.spawnParticles(aimBlack, p.x, p.y, p.z, 2, 0.22, 0.22, 0.22, 0.01);
+                    sw.spawnParticles(ParticleTypes.END_ROD, p.x, p.y, p.z, 1, 0.16, 0.16, 0.16, 0.02);
                 }
             }
-            sw.spawnParticles(ParticleTypes.END_ROD, collapseCore.x, collapseCore.y, collapseCore.z, 22, 1.1, 0.8, 1.1, 0.11);
-            sw.spawnParticles(ParticleTypes.SMOKE,   collapseCore.x, collapseCore.y, collapseCore.z, 18, 0.9, 0.6, 0.9, 0.06);
 
-            ElaraCombatEngine.playSfx(sw, collapseCore.x, collapseCore.y, collapseCore.z,
-                SoundEvents.ENTITY_GENERIC_EXPLODE.value(), SoundCategory.PLAYERS, 0.85f, 1.35f);
-            ElaraCombatEngine.playSfx(sw, collapseCore.x, collapseCore.y, collapseCore.z,
-                SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 1.0f, 0.8f);
-
-            // Heavy collapse AoE damage + brief shock impulse on all gathered hostiles!
-            List<Entity> victims = sw.getOtherEntities(elara, Box.of(collapseCore, 9.2, 6.5, 9.2),
-                e -> e instanceof HostileEntity && e.isAlive());
-            for (Entity e : victims) {
-                LivingEntity le = (LivingEntity) e;
-                float mult = (le == target) ? 2.25f : 1.90f;
-                ElaraCombatEngine.dealAbilityDamage(sw, elara, le, mult, null);
-                Vec3d out = le.getEntityPos().subtract(collapseCore);
-                Vec3d dir = out.horizontalLengthSquared() < 1e-4 ? new Vec3d(0, 0.35, 0) : out.multiply(1, 0, 1).normalize().multiply(0.55).add(0, 0.32, 0);
-                le.setVelocity(dir);
-                le.velocityDirty = true;
+            // Crisp ground impact shockwave ring
+            for (int i = 0; i < 30; i++) {
+                double a = i * (Math.PI * 2 / 30);
+                double px = hit.x + Math.cos(a) * 3.6;
+                double pz = hit.z + Math.sin(a) * 3.6;
+                DustParticleEffect ringCol = (i % 3 == 0) ? aimBlack : ((i % 3 == 1) ? goldDust : new DustParticleEffect(CYAN_GLOW, 1.55f));
+                sw.spawnParticles(ringCol, px, hit.y + 0.15, pz, 1, 0, 0.06, 0, 0.02);
+                if (i % 3 == 0) {
+                    sw.spawnParticles(ParticleTypes.END_ROD, hit.x + Math.cos(a) * 2.0, hit.y + 0.35, hit.z + Math.sin(a) * 2.0, 1, 0, 0.14, 0, 0.04);
+                }
             }
+            sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y + 0.7, hit.z, 26, 1.1, 0.7, 1.1, 0.11);
+
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
+                SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.15f, 1.05f);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
+                SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.0f, 1.45f);
+
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.25f, null);
+            StarlightAbilities.damageNearbyHostiles(sw, elara, hit.add(0, 0.6, 0), 4.0, 1.75f, target);
         });
         elara.addStarSigil(1);
     }

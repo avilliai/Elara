@@ -211,29 +211,29 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.body.roll += MathHelper.sin(t * (float) Math.PI) * 5f * DEG * env;
     }
 
-    /** 3A (奇点牵引 · Event Horizon): Extends right arm forward & gently beckons inward to pull enemies into the singularity. */
+    /** 3A (三连星矛 · Tri-Lance Volley): Crisp poised aiming stance with subtle 3-beat recoil pulses. */
     private void animF2StarArray(float t, float env) {
-        float reach = easeOutCubic(MathHelper.clamp(t * 1.6f, 0f, 1f));
-        float pull = easeInOutSine(MathHelper.clamp((t - 0.30f) / 0.70f, 0f, 1f));
-        blendRightArm(MathHelper.lerp(pull, -98f, -72f) * DEG * reach, MathHelper.lerp(pull, -14f, 16f) * DEG, MathHelper.lerp(pull, 20f, -6f) * DEG, env);
-        blendLeftArm(18f * DEG * reach, 14f * DEG, -26f * DEG, env);
-        this.body.yaw += MathHelper.lerp(pull, -14f, 10f) * DEG * env;
+        float aim = easeOutCubic(MathHelper.clamp(t * 2.4f, 0f, 1f));
+        float pulse = MathHelper.sin(t * (float) Math.PI * 6.0f) * 4.5f;
+        blendRightArm((-92f + pulse) * DEG * aim, -6f * DEG * aim, 12f * DEG * aim, env);
+        blendLeftArm(16f * DEG * aim, 14f * DEG * aim, -26f * DEG * aim, env);
+        this.body.yaw -= 16f * DEG * aim * env;
     }
 
-    /** 4A (引力坍缩 · Gravitational Collapse): Gathers gravity with open arm -> sharp decisive inward crush/drop! */
+    /** 4A (苍穹星枪 · Celestial Railgun): High sky-lock point -> decisive diagonal downward lance strike! */
     private void animF2StarfallPillar(float t, float env) {
-        if (t < 0.44f) {
-            float c = easeOutCubic(t / 0.44f);
-            blendRightArm(MathHelper.lerp(c, -64f, -126f) * DEG, MathHelper.lerp(c, -6f, -38f) * DEG, MathHelper.lerp(c, 12f, 44f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(c, 12f, -40f) * DEG, 18f * c * DEG, -42f * c * DEG, env);
-            this.body.yaw -= 18f * c * DEG * env;
-            this.head.pitch -= 5f * c * DEG * env;
+        if (t < 0.38f) {
+            float c = easeOutCubic(t / 0.38f);
+            blendRightArm(MathHelper.lerp(c, -68f, -148f) * DEG, -14f * c * DEG, 22f * c * DEG, env);
+            blendLeftArm(18f * c * DEG, 12f * c * DEG, -32f * c * DEG, env);
+            this.body.yaw -= 16f * c * DEG * env;
+            this.head.pitch -= 7f * c * DEG * env;
         } else {
-            float crush = easeOutCubic((t - 0.44f) / 0.56f);
-            blendRightArm(MathHelper.lerp(crush, -126f, -44f) * DEG, MathHelper.lerp(crush, -38f, 34f) * DEG, MathHelper.lerp(crush, 44f, -14f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(crush, -40f, -18f) * DEG, MathHelper.lerp(crush, 18f, -10f) * DEG, MathHelper.lerp(crush, -42f, -16f) * DEG, env);
-            this.body.yaw += MathHelper.lerp(crush, -18f, 22f) * DEG * env;
-            this.body.pitch += 6f * crush * DEG * env;
+            float fire = easeOutCubic((t - 0.38f) / 0.62f);
+            blendRightArm(MathHelper.lerp(fire, -148f, -46f) * DEG, MathHelper.lerp(fire, -14f, 18f) * DEG, MathHelper.lerp(fire, 22f, -6f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(fire, 18f, -24f) * DEG, -10f * fire * DEG, -42f * fire * DEG, env);
+            this.body.yaw += MathHelper.lerp(fire, -16f, 18f) * DEG * env;
+            this.body.pitch += 4f * fire * DEG * env;
         }
     }
 
