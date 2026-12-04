@@ -212,11 +212,69 @@ public final class WorkUtil {
                 return true;
             }
         }
-        // Within close cave proximity (<= 6.5 blocks), any air-exposed ore in the same room is naturally noticeable
-        if (hasAnyExposedFace && eyes.squaredDistanceTo(Vec3d.ofCenter(targetPos)) <= 42.25) {
+        // Within close cave proximity (<= 10 blocks), any air-exposed ore in the same room is naturally noticeable
+        if (hasAnyExposedFace && eyes.squaredDistanceTo(Vec3d.ofCenter(targetPos)) <= 100.0) {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Multi-angle cave visibility check (anti-X-ray yet never blind to corner/ledge ores!):
+     * Requires at least one genuinely air-exposed face, and returns true if visible from:
+     * <ol>
+     *   <li>Elara's current eye position (or within 10 blocks air-exposed);</li>
+     *   <li>Her owner player's eye position (when within 26 blocks — shared cave awareness!);</li>
+     *   <li>Any nearby open-air cave vantage offset (±2.5m horizontally / +1.2m up) that has direct line of sight
+     *       from Elara's eyes, so a protruding cave corner/pillar never hides an exposed diamond right around it!</li>
+     * </ol>
+     */
+    public static boolean isCaveVisible(World world, ElaraEntity elara, BlockPos targetPos) {
+        if (world == null || elara == null || targetPos == null) return false;
+        if (!isExposed(world, targetPos)) return false;
+
+        Vec3d eyes = elara.getEyePos();
+        if (isTrulyVisibleOrExposed(world, eyes, targetPos)) return true;
+
+        // Shared awareness: if the player walking nearby can see this exposed ore from their angle, Elara spots it too!
+        var owner = elara.getOwner();
+        if (owner != null && owner.getEntityWorld() == world
+                && owner.squaredDistanceTo(Vec3d.ofCenter(targetPos)) <= 26.0 * 26.0) {
+            if (isTrulyVisibleOrExposed(world, owner.getEyePos(), targetPos)) return true;
+        }
+
+        // Probe 4 adjacent open-air vantage points around Elara (seeing around a cave stalactite / corner ledge)
+        double[][] offsets = {
+            { 2.4, 0.8,  0.0},
+            {-2.4, 0.8,  0.0},
+            { 0.0, 0.8,  2.4},
+            { 0.0, 0.8, -2.4}
+        };
+        for (double[] off : offsets) {
+            Vec3d probe = eyes.add(off[0], off[1], off[2]);
+            BlockPos probePos = BlockPos.ofFloored(probe.x, probe.y, probe.z);
+            BlockState pst = world.getBlockState(probePos);
+            if (!pst.isAir() && !pst.isReplaceable()) continue;
+            if (hasClearRay(world, eyes, probe) && isTrulyVisibleOrExposed(world, probe, targetPos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasClearRay(World world, Vec3d from, Vec3d to) {
+        try {
+            RaycastContext ctx = new RaycastContext(
+                from, to,
+                RaycastContext.ShapeType.COLLIDER,
+                RaycastContext.FluidHandling.NONE,
+                net.minecraft.block.ShapeContext.absent()
+            );
+            HitResult hit = world.raycast(ctx);
+            return hit == null || hit.getType() == HitResult.Type.MISS;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static ToolKind toolFor(BlockState st) {

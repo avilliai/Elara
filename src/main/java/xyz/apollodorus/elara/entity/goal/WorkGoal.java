@@ -52,7 +52,8 @@ public class WorkGoal extends Goal {
     private static final long BLACKLIST_TICKS = 600L;
     private static final double EYE_REACH_SQ  = 4.8 * 4.8;
     private static final double BODY_REACH_SQ = 4.5 * 4.5;
-    private static final double IDLE_ABORT_SQ = 22.0 * 22.0;
+    private static final double IDLE_ABORT_SQ = 24.0 * 24.0;
+    private static final double RARE_ABORT_SQ = 34.0 * 34.0;
 
     private final ElaraEntity elara;
     private final PathAssist assist = new PathAssist();
@@ -62,6 +63,7 @@ public class WorkGoal extends Goal {
     private int repathCd;
     private int rescanCd;
     private int stuckTicks;
+    private Vec3d lastWalkCheckPos;
     private int lastSeenToolUpgradeEpoch = -1;
 
     // Polite idle-gather burst limiter (prevents endless compulsive strip-mining)
@@ -138,7 +140,7 @@ public class WorkGoal extends Goal {
         // Always notice nearby visible Rare Ores (Diamond / Ancient Debris / Emerald) even while walking caves or on idle cooldown!
         if (elara.isGatherEnabled() && ConfigManager.get().behavior.autoIdleGather) {
             PlayerEntity owner = elara.getOwner();
-            if (owner == null || elara.squaredDistanceTo(owner) <= IDLE_ABORT_SQ) {
+            if (owner == null || elara.squaredDistanceTo(owner) <= RARE_ABORT_SQ) {
                 if (findVisibleRareOre() != null) return true;
             }
         }
@@ -158,8 +160,20 @@ public class WorkGoal extends Goal {
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!elara.isGatherEnabled() || !b.autoIdleGather) return false;
         PlayerEntity owner = elara.getOwner();
-        if (owner != null && elara.squaredDistanceTo(owner) > IDLE_ABORT_SQ) return false;
+        boolean miningRare = isTargetingOrQueuedRare();
+        double maxDistSq = miningRare ? RARE_ABORT_SQ : IDLE_ABORT_SQ;
+        if (owner != null && elara.squaredDistanceTo(owner) > maxDistSq) return false;
         return elara.isIdleWorking();
+    }
+
+    private boolean isTargetingOrQueuedRare() {
+        if (pendingHighTierOrePos != null) return true;
+        World w = elara.getEntityWorld();
+        if (target != null && OreFilterRegistry.isRarePriorityOre(w.getBlockState(target))) return true;
+        for (BlockPos p : veinQueue) {
+            if (OreFilterRegistry.isRarePriorityOre(w.getBlockState(p))) return true;
+        }
+        return false;
     }
 
     @Override
@@ -208,18 +222,17 @@ public class WorkGoal extends Goal {
         if (active != null) elara.setIdleWorking(false);
 
         if (target == null || sw.getBlockState(target).isAir()) {
-            // Check idle burst limit (allow finishing rare ores + up to +4 vein blocks, then rest!)
+            // Always finish connected vein blocks & nearby rare ores (Diamond/Ancient Debris/Emerald) without cooldown interruption!
             int maxBurst = Math.max(1, ConfigManager.get().behavior.idleGatherMaxPerBurst);
-            boolean hasRarePending = pendingHighTierOrePos != null || findVisibleRareOre() != null;
-            if (active == null && !hasRarePending && idleBlocksThisBurst >= maxBurst
-                    && (veinQueue.isEmpty() || idleBlocksThisBurst >= maxBurst + 4)) {
+            boolean hasRarePending = pendingHighTierOrePos != null || isTargetingOrQueuedRare() || findVisibleRareOre() != null;
+            if (active == null && !hasRarePending && veinQueue.isEmpty() && idleBlocksThisBurst >= maxBurst) {
                 idleCooldownUntilTick = now + Math.max(20, ConfigManager.get().behavior.idleGatherCooldownSeconds) * 20L;
                 elara.setIdleWorking(false);
                 return;
             }
 
             if (--rescanCd > 0 && veinQueue.isEmpty()) return;
-            rescanCd = 6;
+            rescanCd = 4;
             resetMining(sw);
 
             // If we remembered a high-tier ore (e.g. diamond_ore) and now have the tool to harvest it, go mine it!
@@ -237,6 +250,7 @@ public class WorkGoal extends Goal {
 
             if (active == null) elara.setIdleWorking(target != null);
             stuckTicks = 0;
+            lastWalkCheckPos = elara.getEntityPos();
             assist.reset();
             if (target == null) {
                 if (active != null) onActiveNoTarget(sw, active, now);
@@ -309,10 +323,20 @@ public class WorkGoal extends Goal {
                         && assist.tickToward(sw, elara, b, target);
                     if (assisted) {
                         stuckTicks = 0;
+                        lastWalkCheckPos = elara.getEntityPos();
                         return;
                     }
                 }
-                if (++stuckTicks > 55) {
+                // Only count as "stuck" when Elara is genuinely NOT making movement progress (NOT while walking normally!)
+                Vec3d curPos = elara.getEntityPos();
+                if (lastWalkCheckPos == null || curPos.squaredDistanceTo(lastWalkCheckPos) > 0.04) {
+                    lastWalkCheckPos = curPos;
+                    stuckTicks = Math.max(0, stuckTicks - 2);
+                } else {
+                    stuckTicks++;
+                }
+                int maxStuck = OreFilterRegistry.isRarePriorityOre(preState) ? 140 : 90;
+                if (stuckTicks > maxStuck) {
                     blacklist(now, target);
                     target = null;
                     assist.reset();
@@ -370,6 +394,8 @@ public class WorkGoal extends Goal {
 
         BlockPos minedPos = target.toImmutable();
         boolean wasOre = WorkUtil.isOre(st);
+        boolean wasRareOre = OreFilterRegistry.isRarePriorityOre(st);
+        OreFilterRegistry.OreFamily minedFamily = wasOre ? OreFilterRegistry.familyOf(st.getBlock()) : null;
         sw.setBlockBreakingInfo(elara.getId(), target, -1);
         WorkUtil.breakBlock(sw, elara, target);
         WorkUtil.vacuumDrops(sw, elara, 4.5);
@@ -377,11 +403,12 @@ public class WorkGoal extends Goal {
         lastStage = -1;
         target = null;
 
-        if (active == null) {
+        // Rare ores (Diamond / Ancient Debris / Emerald) NEVER consume idle burst quota or trigger mining cooldown!
+        if (active == null && !wasRareOre) {
             idleBlocksThisBurst++;
         }
         if (wasOre) {
-            enqueueConnectedVein(sw, minedPos);
+            enqueueConnectedVein(sw, minedPos, minedFamily, wasRareOre);
         }
 
         if (active != null && active.kind != Task.Kind.HARVEST) {
@@ -425,15 +452,34 @@ public class WorkGoal extends Goal {
         return false;
     }
 
-    private void enqueueConnectedVein(ServerWorld sw, BlockPos origin) {
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
+    /**
+     * Chains connected ore veins without leaving half a cluster behind:
+     * <ul>
+     *   <li>Direct {@code [-1..1]} neighbors: enqueues any allowed ore (even if previously concealed behind the mined block!).</li>
+     *   <li>For Rare Ores (Diamond / Ancient Debris / Emerald): expands to {@code [-2..2]} ({@code 5x5x5} cluster) for
+     *       same-family ores — matching how MC diamond/debris veins spawn diagonally or across 1 stone gap — and pushes
+     *       them to the FRONT of {@code veinQueue} so she cleans out the entire diamond cluster completely!</li>
+     * </ul>
+     */
+    private void enqueueConnectedVein(ServerWorld sw, BlockPos origin, OreFilterRegistry.OreFamily minedFamily, boolean wasRareOre) {
+        int r = wasRareOre ? 2 : 1;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dy = -r; dy <= r; dy++) {
+                for (int dz = -r; dz <= r; dz++) {
                     if (dx == 0 && dy == 0 && dz == 0) continue;
+                    boolean immediate = Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(dz) <= 1;
                     BlockPos np = origin.add(dx, dy, dz);
                     if (veinQueue.contains(np)) continue;
                     BlockState nst = sw.getBlockState(np);
-                    if (WorkUtil.isOre(nst) && !isBlacklistedBlock(nst) && WorkUtil.canAnyOwnedToolHarvest(elara, nst)) {
+                    if (!WorkUtil.isOre(nst) || isBlacklistedBlock(nst) || !WorkUtil.canAnyOwnedToolHarvest(elara, nst)) continue;
+
+                    OreFilterRegistry.OreFamily nf = OreFilterRegistry.familyOf(nst.getBlock());
+                    boolean sameFamily = minedFamily != null && nf != null && minedFamily.id().equals(nf.id());
+                    if (!immediate && !sameFamily) continue;
+
+                    if (OreFilterRegistry.isRarePriorityOre(nst)) {
+                        veinQueue.addFirst(np);
+                    } else {
                         veinQueue.addLast(np);
                     }
                 }
@@ -585,8 +631,8 @@ public class WorkGoal extends Goal {
                     if (effectiveTier < bestTier) continue;
                     if (effectiveTier == bestTier && distSq >= bestDistSq) continue;
 
-                    // Verify genuine air exposure & anti-X-ray line of sight!
-                    if (!WorkUtil.isExposed(world, cursor) || !WorkUtil.isTrulyVisibleOrExposed(world, eyes, cursor)) {
+                    // Multi-angle cave visibility check (anti-X-ray, yet spots exposed ores seen from owner or adjacent cave angle!)
+                    if (!WorkUtil.isCaveVisible(world, elara, cursor)) {
                         continue;
                     }
 
@@ -611,7 +657,7 @@ public class WorkGoal extends Goal {
                 continue;
             }
             if (WorkUtil.isOre(st)) {
-                if (!WorkUtil.isExposed(world, p) || !WorkUtil.isTrulyVisibleOrExposed(world, eyes, p)) {
+                if (!WorkUtil.isCaveVisible(world, elara, p)) {
                     exclude.add(p);
                     blacklist(now, p);
                     continue;
