@@ -199,13 +199,14 @@ public final class ChatBrain {
         JsonObject userMsg = msg("user", message);
         messages.add(userMsg);
 
-        JsonArray toolDefs = useTools ? Tools.definitions() : null;
+        boolean attachTools = useTools && shouldAttachTools(message);
+        JsonArray toolDefs = attachTools ? Tools.definitions() : null;
         String reply = null;
 
         // If the primary model gateway degrades OpenAI tool requests (e.g. falls back to ministral-3-3b),
         // route tool execution cleanly through fastModel (when configured) and let the primary model
         // speak Elara's natural reply with zero `tools` payload!
-        if (useTools && llm.isToolsDegradedForPrimary() && llm.hasDistinctFastModel()) {
+        if (attachTools && llm.isToolsDegradedForPrimary() && llm.hasDistinctFastModel()) {
             String toolNote = runFastToolRouter(server, elara, player, context, message, toolDefs);
             if (toolNote != null && !toolNote.isBlank()) {
                 JsonObject updatedSys = msg("system", system + "\n\n[你刚刚执行的游戏动作结果，请自然地回应玩家]\n" + toolNote);
@@ -219,7 +220,7 @@ public final class ChatBrain {
         }
 
         for (int round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-            boolean allowToolsThisRound = useTools && round < MAX_TOOL_ROUNDS;
+            boolean allowToolsThisRound = attachTools && round < MAX_TOOL_ROUNDS;
             JsonObject assistant = llm.complete(messages, allowToolsThisRound ? toolDefs : null);
             if (assistant == null) {
                 if (reply != null && !reply.isBlank()) break;
@@ -255,6 +256,17 @@ public final class ChatBrain {
             reply = "嗯？刚才没听清，再说一次嘛~";
         }
         return new Reply(userMsg, reply);
+    }
+
+    /** Skips attaching the heavy 37-tool schema for pure short greetings / identity chitchat ("hi", "你是谁", "在吗"). */
+    private static boolean shouldAttachTools(String message) {
+        if (message == null) return false;
+        String s = message.trim().toLowerCase(Locale.ROOT);
+        if (s.length() > 14) return true;
+        if (s.matches("^(hi+|hey+|hello+|yo+|你好|哈喽|嗨|在吗|在不在|你是谁|你叫什么|早安|晚安|早上好|晚上好|下午好|测试|test|1+|\\?+|？+)$")) {
+            return false;
+        }
+        return true;
     }
 
     /** Lightweight tool-routing helper using {@code fastModel} when primary chat model rejects native tool schemas. */
