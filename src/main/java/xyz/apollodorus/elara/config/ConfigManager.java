@@ -39,7 +39,7 @@ public final class ConfigManager {
         .create();
 
     private static volatile ElaraConfig config = new ElaraConfig();
-    public static final int CURRENT_CONFIG_VERSION = 3;
+    public static final int CURRENT_CONFIG_VERSION = 4;
 
     private ConfigManager() {}
 
@@ -99,7 +99,7 @@ public final class ConfigManager {
         if (c.llm.fastModel == null) c.llm.fastModel = "";
         if (c.llm.fastDecisionIntervalSeconds < 6) c.llm.fastDecisionIntervalSeconds = 18;
         if (c.llm.rejectedResponseModels == null) c.llm.rejectedResponseModels = List.of("ministral-3-3b");
-        if (c.llm.rejectedModelMaxRetries < 0) c.llm.rejectedModelMaxRetries = 3;
+        if (c.llm.rejectedModelMaxRetries < 12) c.llm.rejectedModelMaxRetries = 20;
 
         if (c.rag.provider == null || c.rag.provider.isBlank()) c.rag.provider = "cloudflare";
         if (c.rag.openaiBaseUrl == null) c.rag.openaiBaseUrl = "";

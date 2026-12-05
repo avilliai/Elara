@@ -203,22 +203,6 @@ public final class ChatBrain {
         JsonArray toolDefs = attachTools ? Tools.definitions() : null;
         String reply = null;
 
-        // If the primary model gateway degrades OpenAI tool requests (e.g. falls back to ministral-3-3b),
-        // route tool execution cleanly through fastModel (when configured) and let the primary model
-        // speak Elara's natural reply with zero `tools` payload!
-        if (attachTools && llm.isToolsDegradedForPrimary() && llm.hasDistinctFastModel()) {
-            String toolNote = runFastToolRouter(server, elara, player, context, message, toolDefs);
-            if (toolNote != null && !toolNote.isBlank()) {
-                JsonObject updatedSys = msg("system", system + "\n\n[你刚刚执行的游戏动作结果，请自然地回应玩家]\n" + toolNote);
-                messages.set(0, updatedSys);
-            }
-            JsonObject assistant = llm.complete(messages, null);
-            if (assistant == null) return new Reply(userMsg, null);
-            reply = sanitizeReply(getString(assistant, "content"));
-            if (reply == null || reply.isBlank()) reply = "嗯？刚才没听清，再说一次嘛~";
-            return new Reply(userMsg, reply);
-        }
-
         for (int round = 0; round <= MAX_TOOL_ROUNDS; round++) {
             boolean allowToolsThisRound = attachTools && round < MAX_TOOL_ROUNDS;
             JsonObject assistant = llm.complete(messages, allowToolsThisRound ? toolDefs : null);
@@ -267,37 +251,6 @@ public final class ChatBrain {
             return false;
         }
         return true;
-    }
-
-    /** Lightweight tool-routing helper using {@code fastModel} when primary chat model rejects native tool schemas. */
-    private String runFastToolRouter(MinecraftServer server, ElaraEntity elara, ServerPlayerEntity player,
-                                     String context, String userMessage, JsonArray toolDefs) {
-        try {
-            JsonArray routerMsgs = new JsonArray();
-            routerMsgs.add(msg("system",
-                "你是 Minecraft 同伴 Elara 的动作工具路由器。根据玩家的话和当前环境，如果玩家明确要求执行游戏内动作（如跟随/停下/挖矿/收集/建造/给物品/探险/设家/查配方等），请调用对应工具；如果只是普通闲聊/问答，不要调用任何工具，直接回复 OK。\n\n[环境]\n" + context));
-            routerMsgs.add(msg("user", userMessage));
-            JsonObject fastResp = llm.completeFast(routerMsgs, toolDefs, 0.2);
-            if (fastResp == null || !fastResp.has("tool_calls") || !fastResp.get("tool_calls").isJsonArray()) {
-                return null;
-            }
-            JsonArray calls = fastResp.getAsJsonArray("tool_calls");
-            if (calls.isEmpty()) return null;
-            StringBuilder sb = new StringBuilder();
-            for (JsonElement el : calls) {
-                JsonObject call = el.getAsJsonObject();
-                JsonObject fn = call.getAsJsonObject("function");
-                String name = getString(fn, "name");
-                JsonObject args = parseArgs(getString(fn, "arguments"));
-                LOGGER.info("[elara] fast-routed tool {} {}", name, args);
-                String result = Tools.execute(server, elara, player, name, args);
-                sb.append("- ").append(name).append(": ").append(result).append('\n');
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            LOGGER.debug("[elara] fast tool router skipped: {}", e.toString());
-            return null;
-        }
     }
 
     private void deliver(MinecraftServer server, ElaraEntity elara, ServerPlayerEntity player, Reply reply) {

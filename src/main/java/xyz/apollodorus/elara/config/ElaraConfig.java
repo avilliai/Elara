@@ -67,8 +67,8 @@ public class ElaraConfig {
          * treated as failures and automatically retried (e.g. gateway routing fallback {@code ministral-3-3b}).
          */
         public List<String> rejectedResponseModels = List.of("ministral-3-3b");
-        /** Maximum automatic retry attempts when the response reports a rejected degraded model. */
-        public int rejectedModelMaxRetries = 3;
+        /** Maximum automatic retry attempts when the response reports a rejected degraded model (default 20; keeps retrying until a valid model responds). */
+        public int rejectedModelMaxRetries = 20;
 
         public String effectiveFastModel() {
             return (fastModel != null && !fastModel.isBlank()) ? fastModel.trim() : (model == null ? "" : model.trim());

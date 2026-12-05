@@ -16,17 +16,17 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Dual-model OpenAI-compatible HTTP/1.1 client:
  * <ul>
- *   <li>{@link #complete} — primary conversation/roleplay model ({@code llm.model})</li>
- *   <li>{@link #completeFast} — fast/lightweight model ({@code llm.fastModel} -> fallback {@code llm.model})
- *       for autonomous play-together decisions, Mem0 RAG fact extraction &amp; memory compression</li>
+ *   <li>{@link #complete} — strictly uses primary conversation/roleplay model ({@code llm.model}); never degrades
+ *       roleplay quality to {@code fastModel}.</li>
+ *   <li>{@link #completeFast} — lightweight decision model ({@code llm.fastModel} -> fallback {@code llm.model})
+ *       for autonomous play-together decisions, Mem0 RAG fact extraction &amp; memory compression.</li>
  *   <li>Automatically detects degraded gateway fallback models (e.g. {@code ministral-3-3b}) in HTTP 200
- *       responses, treats them as failures, and retries automatically.</li>
+ *       responses and keeps retrying on the requested model until a valid model responds (default up to 20 retries),
+ *       plus retries transient HTTP 5xx/429 responses.</li>
  * </ul>
  */
 public final class LlmClient {
@@ -34,9 +34,6 @@ public final class LlmClient {
     private static final Gson GSON = new Gson();
     private static final JsonObject REJECTED_MODEL_SENTINEL = new JsonObject();
     private static final JsonObject TRANSIENT_HTTP_SENTINEL = new JsonObject();
-    private static final long TOOLS_DEGRADED_COOLDOWN_MS = 10 * 60_000L; // 10 minutes
-    /** Tracks models whose gateway silently degrades OpenAI tool-calling requests to a rejected fallback model. */
-    private final Map<String, Long> toolsDegradedUntilMs = new ConcurrentHashMap<>();
 
     private final HttpClient http = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
@@ -49,110 +46,88 @@ public final class LlmClient {
             && cfg.model != null && !cfg.model.isBlank();
     }
 
+    /** Primary roleplay/chat completion — strictly uses {@code llm.model}, retrying until non-rejected model replies. */
     public JsonObject complete(JsonArray messages, JsonArray tools) {
         ElaraConfig.Llm cfg = ConfigManager.get().llm;
-        JsonObject primary = completeWithModel(cfg, cfg.model, cfg.temperature, cfg.requestTimeoutSeconds, messages, tools, true);
-        if (primary != null) return primary;
-
-        // Automatic healthy failover to user-configured fastModel (e.g. gpt-6-luna) whenever the primary gateway
-        // keeps returning rejected degraded models (ministral-3-3b) or transient 502/503 errors!
-        if (hasDistinctFastModel()) {
-            String fallbackModel = cfg.effectiveFastModel();
-            LOGGER.warn("[elara] primary model '{}' unavailable or degraded; failing over to configured fastModel '{}'",
-                cfg.model, fallbackModel);
-            return completeWithModel(cfg, fallbackModel, cfg.temperature, cfg.requestTimeoutSeconds, messages, tools, false);
-        }
-        return null;
+        return completeWithModel(cfg, cfg.model, cfg.temperature, cfg.requestTimeoutSeconds, messages, tools);
     }
 
+    /** Lightweight fast-model completion for CompanionPlanner, Mem0 RAG extraction, and memory compaction. */
     public JsonObject completeFast(JsonArray messages, JsonArray tools, double temperature) {
         ElaraConfig.Llm cfg = ConfigManager.get().llm;
         int timeout = Math.max(8, Math.min(25, cfg.requestTimeoutSeconds));
-        return completeWithModel(cfg, cfg.effectiveFastModel(), temperature, timeout, messages, tools, false);
+        return completeWithModel(cfg, cfg.effectiveFastModel(), temperature, timeout, messages, tools);
     }
 
     public JsonObject completeFast(JsonArray messages, double temperature) {
         return completeFast(messages, null, temperature);
     }
 
-    public boolean isToolsDegradedForPrimary() {
-        ElaraConfig.Llm cfg = ConfigManager.get().llm;
-        if (cfg.model == null || cfg.model.isBlank()) return false;
-        return System.currentTimeMillis() < toolsDegradedUntilMs.getOrDefault(cfg.model.trim().toLowerCase(Locale.ROOT), 0L);
-    }
-
-    public boolean hasDistinctFastModel() {
-        ElaraConfig.Llm cfg = ConfigManager.get().llm;
-        String mainM = cfg.model == null ? "" : cfg.model.trim();
-        String fastM = cfg.effectiveFastModel();
-        return !fastM.isBlank() && !fastM.equalsIgnoreCase(mainM);
-    }
-
     private JsonObject completeWithModel(ElaraConfig.Llm cfg, String model, double temperature,
-                                         int timeoutSeconds, JsonArray messages, JsonArray tools, boolean isPrimary) {
+                                         int timeoutSeconds, JsonArray messages, JsonArray tools) {
         if (cfg.baseURL == null || cfg.baseURL.isBlank() || model == null || model.isBlank()) {
             return null;
         }
         String reqModel = model.trim();
-        String normKey = reqModel.toLowerCase(Locale.ROOT);
         boolean hasTools = tools != null && !tools.isEmpty();
 
-        // If this model's gateway recently degraded tool-calling requests to a rejected fallback model (e.g. ministral-3-3b),
-        // skip straight to a clean non-tool request so conversation stays fast and reliable!
-        if (hasTools && System.currentTimeMillis() < toolsDegradedUntilMs.getOrDefault(normKey, 0L)) {
-            int retries = isPrimary && hasDistinctFastModel() ? Math.min(2, Math.max(1, cfg.rejectedModelMaxRetries)) : Math.max(2, cfg.rejectedModelMaxRetries);
-            JsonObject noToolRes = sendWithRetry(cfg, reqModel, temperature, timeoutSeconds, messages, null, retries);
-            return isSentinel(noToolRes) ? null : noToolRes;
-        }
+        int maxRejectedRetries = Math.max(12, cfg.rejectedModelMaxRetries);
+        JsonObject result = sendUntilValid(cfg, reqModel, temperature, timeoutSeconds, messages, tools, maxRejectedRetries);
+        if (result != null) return result;
 
-        // Cap retries with tools to at most 1 retry (2 total attempts) so gateway tool-rejection falls back quickly
-        int toolRetries = hasTools ? Math.min(1, Math.max(0, cfg.rejectedModelMaxRetries))
-            : (isPrimary && hasDistinctFastModel() ? Math.min(2, Math.max(1, cfg.rejectedModelMaxRetries)) : Math.max(0, cfg.rejectedModelMaxRetries));
-        JsonObject result = sendWithRetry(cfg, reqModel, temperature, timeoutSeconds, messages, tools, toolRetries);
-
-        if (result == REJECTED_MODEL_SENTINEL && hasTools) {
-            LOGGER.warn("[elara] model '{}' degraded to rejected fallback on tool request; caching tools-bypass and retrying without tools", reqModel);
-            toolsDegradedUntilMs.put(normKey, System.currentTimeMillis() + TOOLS_DEGRADED_COOLDOWN_MS);
-            int noToolRetries = isPrimary && hasDistinctFastModel() ? 1 : Math.max(2, cfg.rejectedModelMaxRetries);
-            result = sendWithRetry(cfg, reqModel, temperature, timeoutSeconds, messages, null, noToolRetries);
+        if (hasTools) {
+            LOGGER.warn("[elara] tools request failed on {}; retrying without tools", reqModel);
+            return sendUntilValid(cfg, reqModel, temperature, timeoutSeconds, messages, null, maxRejectedRetries);
         }
-        if (isSentinel(result)) {
-            return null;
-        }
-        if (result == null && hasTools) {
-            LOGGER.warn("[elara] tools request failed on {}; retrying once without tools", reqModel);
-            result = sendWithRetry(cfg, reqModel, temperature, timeoutSeconds, messages, null, 1);
-            if (isSentinel(result)) return null;
-        }
-        return result;
+        return null;
     }
 
-    private static boolean isSentinel(JsonObject obj) {
-        return obj == REJECTED_MODEL_SENTINEL || obj == TRANSIENT_HTTP_SENTINEL;
-    }
-
-    private JsonObject sendWithRetry(ElaraConfig.Llm cfg, String model, double temperature,
-                                     int timeoutSeconds, JsonArray messages, JsonArray tools, int maxRetries) {
-        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+    /**
+     * Retries persistently whenever the gateway returns a rejected degraded model (e.g. {@code ministral-3-3b})
+     * until a valid primary model responds, and also retries transient HTTP 5xx/429 glitches (up to 3 times).
+     */
+    private JsonObject sendUntilValid(ElaraConfig.Llm cfg, String model, double temperature,
+                                      int timeoutSeconds, JsonArray messages, JsonArray tools,
+                                      int maxRejectedRetries) {
+        int rejectedCount = 0;
+        int transientCount = 0;
+        while (true) {
             JsonObject res = sendOnce(cfg, model, temperature, timeoutSeconds, messages, tools);
-            if (!isSentinel(res)) {
-                return res;
-            }
-            if (attempt < maxRetries) {
-                long sleepMs = 750L * (attempt + 1);
-                String reason = (res == REJECTED_MODEL_SENTINEL) ? "degraded fallback model" : "transient HTTP 5xx/429";
-                LOGGER.warn("[elara] retrying LLM request on '{}' after {} (attempt {}/{}, sleep {}ms)",
-                    model, reason, attempt + 1, maxRetries, sleepMs);
-                try {
-                    Thread.sleep(sleepMs);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    return res;
+            if (res == REJECTED_MODEL_SENTINEL) {
+                rejectedCount++;
+                if (rejectedCount > maxRejectedRetries) {
+                    LOGGER.warn("[elara] LLM request on '{}' aborted after {} consecutive rejected-model responses", model, rejectedCount);
+                    return null;
                 }
+                long sleepMs = Math.min(600L, 250L + rejectedCount * 50L);
+                LOGGER.warn("[elara] retrying '{}' after degraded fallback model ({}/{}, sleep {}ms)",
+                    model, rejectedCount, maxRejectedRetries, sleepMs);
+                if (!sleepQuietly(sleepMs)) return null;
+                continue;
             }
+            if (res == TRANSIENT_HTTP_SENTINEL) {
+                transientCount++;
+                if (transientCount > 3) {
+                    LOGGER.warn("[elara] LLM request on '{}' aborted after {} transient HTTP 5xx/429 responses", model, transientCount);
+                    return null;
+                }
+                long sleepMs = 600L * transientCount;
+                LOGGER.warn("[elara] retrying '{}' after transient HTTP error ({}/3, sleep {}ms)", model, transientCount, sleepMs);
+                if (!sleepQuietly(sleepMs)) return null;
+                continue;
+            }
+            return res;
         }
-        LOGGER.warn("[elara] LLM request aborted on '{}' after {} retries", model, maxRetries);
-        return REJECTED_MODEL_SENTINEL;
+    }
+
+    private static boolean sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+            return true;
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     private JsonObject sendOnce(ElaraConfig.Llm cfg, String model, double temperature,
@@ -214,7 +189,7 @@ public final class LlmClient {
         for (String item : rejected) {
             if (item == null || item.isBlank()) continue;
             String bad = item.trim().toLowerCase(Locale.ROOT);
-            if (reqNorm.equals(bad)) continue; // user explicitly configured this exact model
+            if (reqNorm.equals(bad)) continue;
             if (respNorm.equals(bad) || respNorm.contains(bad)) {
                 return true;
             }
