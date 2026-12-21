@@ -79,8 +79,9 @@ public final class AstralSanctuary {
         ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
         ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.1f, 1.2f);
         // Opening Starlight Crown Burst + smooth in-place ascending star ring!
-        for (int i = 0; i < 36; i++) {
-            double a = i * (Math.PI * 2 / 36);
+        int burstPts = Math.min(64, Math.max(36, radius + 18));
+        for (int i = 0; i < burstPts; i++) {
+            double a = i * (Math.PI * 2 / burstPts);
             double px = centerVec.x + Math.cos(a) * (radius * 0.55);
             double pz = centerVec.z + Math.sin(a) * (radius * 0.55);
             world.spawnParticles(new DustParticleEffect(i % 2 == 0 ? GOLD : ICE_BLUE, 1.5f), px, centerVec.y + 0.5, pz, 1, 0, 0.15, 0, 0.02);
@@ -181,8 +182,9 @@ public final class AstralSanctuary {
         List<Entity> mobs = world.getOtherEntities(elara, Box.of(centerVec, radius * 2.0, radius * 1.5, radius * 2.0),
             e -> e instanceof HostileEntity && e.isAlive());
         int struck = 0;
+        int maxStrikes = radius >= 24 ? 6 : 4;
         for (Entity e : mobs) {
-            if (struck >= 4) break;
+            if (struck >= maxStrikes) break;
             LivingEntity living = (LivingEntity) e;
             Vec3d p = living.getEntityPos();
             StarlightAbilities.drawStarBeam(world, p.add(0, 8.0, 0), p.add(0, 0.3, 0), GOLD);
@@ -206,8 +208,8 @@ public final class AstralSanctuary {
         DustParticleEffect iceDust  = new DustParticleEffect(ICE_BLUE, 0.55f);
         DustParticleEffect sapDust  = new DustParticleEffect(SAPPHIRE, 0.55f);
 
-        // Outer compass perimeter
-        int pts = 24;
+        // Outer compass perimeter (scales smoothly to doubled 30-block radius)
+        int pts = Math.min(48, Math.max(24, (int) Math.round(radius * 1.5)));
         for (int i = 0; i < pts; i++) {
             double a = outerSpin + (Math.PI * 2 / pts) * i;
             double px = centerVec.x + Math.cos(a) * radius;
@@ -215,24 +217,26 @@ public final class AstralSanctuary {
             world.spawnParticles(i % 3 == 0 ? goldDust : iceDust, px, centerVec.y + 0.05, pz, 1, 0, 0, 0, 0);
         }
 
-        // Inner rotating 4-point + 4-point (8-point) Astrolabe Star
+        // Inner rotating 8-point Astrolabe Star + mid ring
         if (elapsed % 4 == 0) {
             double rMid = radius * 0.55;
-            for (int k = 0; k < 8; k++) {
-                double a = innerSpin + k * (Math.PI * 2 / 8);
-                double tipR = (k % 2 == 0) ? rMid : rMid * 0.65;
+            for (int k = 0; k < 12; k++) {
+                double a = innerSpin + k * (Math.PI * 2 / 12);
+                double tipR = (k % 2 == 0) ? rMid : rMid * 0.68;
                 double px = centerVec.x + Math.cos(a) * tipR;
                 double pz = centerVec.z + Math.sin(a) * tipR;
                 world.spawnParticles(k % 2 == 0 ? goldDust : sapDust, px, centerVec.y + 0.04, pz, 1, 0, 0, 0, 0);
             }
-            // Gentle drifting golden starlight canopy overhead (pure Golden-Sapphire Astrolabe!)
-            double ang = (elapsed * 0.37) % (Math.PI * 2);
-            double rr = ((elapsed * 19) % 100) / 100.0 * (radius * 0.85);
-            world.spawnParticles(ParticleTypes.END_ROD,
-                centerVec.x + Math.cos(ang) * rr,
-                centerVec.y + 4.5 + Math.sin(elapsed * 0.1) * 1.2,
-                centerVec.z + Math.sin(ang) * rr,
-                1, 0.1, 0.1, 0.1, 0.01);
+            // Gentle drifting golden starlight canopy overhead across the enlarged sanctuary
+            for (int m = 0; m < 2; m++) {
+                double ang = ((elapsed + m * 17) * 0.37) % (Math.PI * 2);
+                double rr = (((elapsed + m * 43) * 19) % 100) / 100.0 * (radius * 0.90);
+                world.spawnParticles(ParticleTypes.END_ROD,
+                    centerVec.x + Math.cos(ang) * rr,
+                    centerVec.y + 4.5 + Math.sin((elapsed + m * 9) * 0.1) * 1.4,
+                    centerVec.z + Math.sin(ang) * rr,
+                    1, 0.1, 0.1, 0.1, 0.01);
+            }
         }
     }
 }

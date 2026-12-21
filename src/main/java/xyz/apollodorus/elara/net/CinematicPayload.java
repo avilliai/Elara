@@ -1,0 +1,66 @@
+package xyz.apollodorus.elara.net;
+
+import net.minecraft.network.RegistryByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.util.Identifier;
+import xyz.apollodorus.elara.ElaraMod;
+
+/**
+ * Server -> client: triggers a smooth Cyberpunk 2077-style 60/144fps sub-tick interpolated first-person camera scene
+ * tracking Elara's face, outstretched hand, or bedside sleeping silhouette (with optional subtle FOV zoom, organic
+ * handheld breathing sway, roll tilt, and soft letterbox framing).
+ */
+public record CinematicPayload(
+    int entityId,
+    int sceneId,
+    int durationTicks,
+    float targetYOffset,
+    float fovDelta,
+    float rollDeg,
+    boolean cinemaBars
+) implements CustomPayload {
+    public static final int SCENE_CLEAR             = 0;
+    public static final int SCENE_UNDERWATER_KISS   = 1;
+    public static final int SCENE_GOODNIGHT_KISS    = 2;
+    public static final int SCENE_BED_CUDDLE        = 3;
+    public static final int SCENE_MORNING_WAKE      = 4;
+    public static final int SCENE_HAND_OFFER_GLANCE = 5;
+
+    public static final CustomPayload.Id<CinematicPayload> ID =
+        new CustomPayload.Id<>(Identifier.of(ElaraMod.MOD_ID, "cinematic"));
+
+    public static final PacketCodec<RegistryByteBuf, CinematicPayload> CODEC =
+        PacketCodec.of(CinematicPayload::write, CinematicPayload::read);
+
+    public static CinematicPayload clear() {
+        return new CinematicPayload(-1, SCENE_CLEAR, 0, 1.4f, 0f, 0f, false);
+    }
+
+    private void write(RegistryByteBuf buf) {
+        buf.writeVarInt(entityId);
+        buf.writeVarInt(sceneId);
+        buf.writeVarInt(durationTicks);
+        buf.writeFloat(targetYOffset);
+        buf.writeFloat(fovDelta);
+        buf.writeFloat(rollDeg);
+        buf.writeBoolean(cinemaBars);
+    }
+
+    private static CinematicPayload read(RegistryByteBuf buf) {
+        return new CinematicPayload(
+            buf.readVarInt(),
+            buf.readVarInt(),
+            buf.readVarInt(),
+            buf.readFloat(),
+            buf.readFloat(),
+            buf.readFloat(),
+            buf.readBoolean()
+        );
+    }
+
+    @Override
+    public CustomPayload.Id<CinematicPayload> getId() {
+        return ID;
+    }
+}

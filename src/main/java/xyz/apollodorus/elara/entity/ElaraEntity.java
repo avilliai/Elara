@@ -105,6 +105,12 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.STRING);
     private static final TrackedData<String> SYNCED_SKIN_F2 =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<Boolean> CUDDLE_SLEEPING =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Boolean> SWIMMING_DIVE =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Integer> CUDDLE_SIDE =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
 
     public static final int ANIM_NONE       = 0;
     public static final int ANIM_F1_1A      = 1;
@@ -129,6 +135,22 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_F1_VORTEX = 20;
     public static final int ANIM_F2_WALTZ = 21;
     public static final int ANIM_F2_METEOR_RAIN = 22;
+    // Galgame & Immersive Companion Animations
+    public static final int ANIM_UNDERWATER_KISS  = 23;
+    public static final int ANIM_GOODNIGHT_KISS   = 24;
+    public static final int ANIM_SLEEP_CUDDLE     = 25;
+    public static final int ANIM_MORNING_STRETCH  = 26;
+    public static final int ANIM_OFFER_HAND       = 27;
+    public static final int ANIM_HOLD_HAND_WALK   = 28;
+    public static final int ANIM_HAPPY_HOP        = 29;
+    public static final int ANIM_SHY_BLUSH        = 30;
+    public static final int ANIM_IDLE_HEAD_TILT   = 31;
+    public static final int ANIM_IDLE_FIDGET_SWAY = 32;
+    public static final int ANIM_IDLE_WAVE        = 33;
+    public static final int ANIM_IDLE_BOOK_READ   = 34;
+    public static final int ANIM_IDLE_TIPTOE_PEEK = 35;
+    public static final int ANIM_THUNDER_STARTLE  = 36;
+    public static final int ANIM_GIFT_CLASP       = 37;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;
@@ -247,14 +269,26 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(CUSTOM_DISPLAY_NAME, "");
         builder.add(SYNCED_SKIN_F1, "");
         builder.add(SYNCED_SKIN_F2, "");
+        builder.add(CUDDLE_SLEEPING, false);
+        builder.add(SWIMMING_DIVE, false);
+        builder.add(CUDDLE_SIDE, 1);
     }
 
     @Override
     protected void initGoals() {
-        this.goalSelector.add(0, new SwimGoal(this));
+        // Smart swim: surfaces when owner is above water, but dives smoothly in 3D when owner is underwater!
+        this.goalSelector.add(0, new SwimGoal(this) {
+            @Override
+            public boolean canStart() {
+                if (isFormTwo() || CompanionImmersionManager.isImmersionBusy(ElaraEntity.this)) return false;
+                PlayerEntity o = getOwner();
+                if (o != null && o.isSubmergedInWater() && squaredDistanceTo(o) <= 36.0 * 36.0) return false;
+                return super.canStart();
+            }
+        });
         this.goalSelector.add(1, new RushToOwnerGoal(this));
         this.goalSelector.add(2, new StarShieldGoal(this));
-        this.goalSelector.add(3, new ElaraAttackGoal(this));
+        this.goalSelector.add(2, new ElaraAttackGoal(this));
         this.goalSelector.add(3, new GuideToBeaconGoal(this));
         this.goalSelector.add(3, new BuildStructureGoal(this));
         this.goalSelector.add(3, new OperateStationGoal(this));
@@ -329,6 +363,9 @@ public class ElaraEntity extends PathAwareEntity {
         }
         ExpeditionGoal.tickCombatAndRadar(sw, this);
         tickTacticalReflexes(sw);
+        xyz.apollodorus.elara.combat.MomModeSupport.tick(sw, this);
+        CompanionImmersionManager.tick(sw, this);
+        tickUnderwaterDiving(sw);
         tickTaskQueueCoordinator(sw);
         tickCornerUnstick(sw);
         tickFallClutch(sw);
@@ -643,16 +680,79 @@ public class ElaraEntity extends PathAwareEntity {
             || s.contains("harbinger") || s.contains("leviathan") || s.contains("monstrosity");
     }
 
+    @Override
+    public boolean canBreatheInWater() {
+        return true;
+    }
+
+    public boolean isCuddleSleeping() { return this.getDataTracker().get(CUDDLE_SLEEPING); }
+    public void setCuddleSleeping(boolean v) { this.getDataTracker().set(CUDDLE_SLEEPING, v); }
+    public boolean isSwimmingDive() { return this.getDataTracker().get(SWIMMING_DIVE); }
+    public void setSwimmingDive(boolean v) { this.getDataTracker().set(SWIMMING_DIVE, v); }
+    public int getCuddleSide() { return this.getDataTracker().get(CUDDLE_SIDE); }
+    public void setCuddleSide(int side) { this.getDataTracker().set(CUDDLE_SIDE, side >= 0 ? 1 : -1); }
+
+    /** Native 3D underwater swimming &amp; diving companion controller so Elara can explore oceans &amp; monuments beside you! */
+    private void tickUnderwaterDiving(ServerWorld sw) {
+        if (isFormTwo() || isCuddleSleeping()) {
+            setSwimmingDive(false);
+            return;
+        }
+        boolean inWater = isTouchingWater();
+        PlayerEntity owner = getOwner();
+        boolean ownerDiving = owner != null && owner.isAlive() && owner.getEntityWorld() == sw && owner.isSubmergedInWater();
+
+        if (!inWater) {
+            setSwimmingDive(false);
+            return;
+        }
+
+        // Graceful horizontal diving pose whenever submerged and swimming (or diving alongside owner)
+        setSwimmingDive(isSubmergedInWater() && (ownerDiving || getVelocity().horizontalLengthSquared() > 0.003));
+        if (CompanionImmersionManager.isImmersionBusy(this)) return;
+
+        // Smooth 3D underwater follow when owner is diving underwater!
+        if (ownerDiving && isFollowing() && getTarget() == null && getTask() == null && !isGarrisoned()) {
+            double distSq = squaredDistanceTo(owner);
+            if (distSq > 30.0 * 30.0) {
+                requestTeleport(owner.getX(), owner.getY(), owner.getZ());
+                return;
+            }
+            Vec3d desired = owner.getEntityPos().add(0.0, 0.15, 0.0);
+            Vec3d diff = desired.subtract(getEntityPos());
+            double dist = diff.length();
+            if (dist > 2.35) {
+                getNavigation().stop();
+                double speed = Math.min(0.24, 0.07 + (dist - 2.35) * 0.05);
+                Vec3d cur = getVelocity();
+                Vec3d swim = diff.normalize().multiply(speed);
+                setVelocity(cur.x * 0.55 + swim.x * 0.65, cur.y * 0.55 + swim.y * 0.65, cur.z * 0.55 + swim.z * 0.65);
+                velocityDirty = true;
+                getLookControl().lookAt(owner, 30f, 30f);
+                if (sw.getTime() % 5 == 0) {
+                    sw.spawnParticles(ParticleTypes.BUBBLE, getX(), getY() + 0.8, getZ(), 1, 0.25, 0.2, 0.25, 0.02);
+                }
+            } else {
+                // Neutral buoyancy hover right beside owner underwater
+                Vec3d cur = getVelocity();
+                setVelocity(cur.x * 0.72, MathHelper.clamp((desired.y - getY()) * 0.12, -0.08, 0.08), cur.z * 0.72);
+                velocityDirty = true;
+            }
+        } else if (getTarget() != null && getTarget().isTouchingWater()) {
+            // Smooth 3D underwater combat depth adjustment against Drowned / Guardians!
+            double dy = getTarget().getY() - getY();
+            Vec3d cur = getVelocity();
+            setVelocity(cur.x, cur.y * 0.65 + MathHelper.clamp(dy * 0.08, -0.14, 0.14), cur.z);
+            velocityDirty = true;
+        }
+    }
+
     /**
-     * Zero-Latency Tactical Reflexes:
-     * <ol>
-     *   <li><b>Creeper Fuse Interrupt</b>: knocks any hissing Creeper near Elara or her owner safely away before it detonates!</li>
-     *   <li><b>Emergency Owner Lifesaver</b>: when owner drops &le; 6 HP (3 hearts), tosses best food &amp; bestows brief Sakura-Starlight Regen + Absorption!</li>
-     * </ol>
+     * Zero-Latency Tactical Reflex: knocks any hissing Creeper near Elara or her owner safely away before detonation!
+     * (All player healing/purify/slow-fall/sprint/revive support is handled cleanly by {@link xyz.apollodorus.elara.combat.MomModeSupport}.)
      */
     private void tickTacticalReflexes(ServerWorld sw) {
         long now = sw.getTime();
-        // 1. Creeper Fuse Interrupt (every 4 ticks)
         if (combatEnabled && (now & 3L) == 0L) {
             PlayerEntity owner = getOwner();
             var creepers = sw.getEntitiesByClass(net.minecraft.entity.mob.CreeperEntity.class,
@@ -666,38 +766,6 @@ public class ElaraEntity extends PathAwareEntity {
                         break;
                     }
                 }
-            }
-        }
-
-        // 2. Emergency Owner Lifesaver (when owner HP <= 6.0 within 18 blocks, 25s cooldown)
-        if ((now % 10L) == 0L && now - lastOwnerRescueTick >= 500L) {
-            PlayerEntity owner = getOwner();
-            if (owner instanceof ServerPlayerEntity sp && sp.isAlive() && !sp.isCreative() && !sp.isSpectator()
-                    && sp.getHealth() <= 6.0f && squaredDistanceTo(sp) <= 324.0) {
-                lastOwnerRescueTick = now;
-                // Toss best food (prefer Golden Apple -> highest nutrition) straight to player
-                int bestSlot = -1;
-                double bestScore = -1.0;
-                for (int i = 0; i < inventory.size(); i++) {
-                    ItemStack st = inventory.getStack(i);
-                    if (st.isEmpty()) continue;
-                    FoodComponent f = st.get(DataComponentTypes.FOOD);
-                    if (f == null || st.isOf(Items.ROTTEN_FLESH) || st.isOf(Items.SPIDER_EYE) || st.isOf(Items.PUFFERFISH)) continue;
-                    double sc = (st.isOf(Items.ENCHANTED_GOLDEN_APPLE) || st.isOf(Items.GOLDEN_APPLE))
-                        ? 200.0 : (f.nutrition() + f.saturation());
-                    if (sc > bestScore) { bestScore = sc; bestSlot = i; }
-                }
-                if (bestSlot >= 0) {
-                    ItemStack gift = inventory.removeStack(bestSlot, 1);
-                    sp.giveItemStack(gift);
-                }
-                sp.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 100, 1, false, false, true));
-                sp.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 160, 0, false, false, true));
-                sw.spawnParticles(new DustParticleEffect(0x7EC8FF, 1.25f), sp.getX(), sp.getY() + 1.2, sp.getZ(), 16, 0.6, 0.5, 0.6, 0.04);
-                sw.spawnParticles(new DustParticleEffect(0xFFE28A, 1.3f), sp.getX(), sp.getY() + 1.0, sp.getZ(), 14, 0.5, 0.4, 0.5, 0.03);
-                sw.spawnParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.1, sp.getZ(), 8, 0.45, 0.4, 0.45, 0.03);
-                ElaraCombatEngine.playSfx(sw, sp.getX(), sp.getY(), sp.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.95f, 1.6f);
-                SpeechBus.speak(this, bestSlot >= 0 ? "小心呀！先吃点东西撑住，我给你套了星辉庇护~" : "撑住呀！给你套了个星辉回复，别硬冲啦~");
             }
         }
     }
@@ -808,6 +876,11 @@ public class ElaraEntity extends PathAwareEntity {
         remarkedChests.add(found.toImmutable());
         suppressChestCluster(sw, found);
         lastChestRemarkTick = now;
+        // Run back in front of the player & extend her hand inviting them to hold hands and open the treasure together!
+        if (getOwner() instanceof ServerPlayerEntity sp
+                && CompanionImmersionManager.offerHandForChest(sw, this, sp, found)) {
+            return;
+        }
         if (ElaraMod.BRAIN != null) {
             ElaraMod.BRAIN.proactive(this, ElaraConfig.pickOne(ConfigManager.get().prompts.foundChest));
         }
@@ -977,20 +1050,25 @@ public class ElaraEntity extends PathAwareEntity {
         return !s.isEmpty() && (s.isOf(Items.SHIELD) || s.contains(DataComponentTypes.BLOCKS_ATTACKS));
     }
 
-    /** Equips the strongest melee/magic/modded weapon in backpack to MAINHAND (falling back to her signature staff). */
+    /** Equips a genuinely strong player-gifted weapon in Form 1; otherwise keeps hands free for her Floating Grimoire! */
     public void equipBestCombatWeapon() {
         ItemStack held = getEquippedStack(EquipmentSlot.MAINHAND);
+        // Retire legacy Starbell Staff from mainhand so Form 1 gracefully uses her Floating Grimoire!
+        if (held.isOf(ModItems.STARBELL_STAFF)) {
+            equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            held = ItemStack.EMPTY;
+        }
         String heldPath = held.isEmpty() ? "" : Registries.ITEM.getId(held.getItem()).getPath();
         boolean heldIsWeapon = !held.isEmpty()
-            && (ItemAppraiser.isWeaponLike(held, heldPath) || held.isOf(ModItems.STARBELL_STAFF) || held.contains(DataComponentTypes.WEAPON));
-        float bestPower = heldIsWeapon ? ItemAppraiser.getWeaponDamage(held) : -1.0f;
+            && (ItemAppraiser.isWeaponLike(held, heldPath) || held.contains(DataComponentTypes.WEAPON));
+        float bestPower = heldIsWeapon ? ItemAppraiser.getWeaponDamage(held) : 0.0f;
         int bestSlot = -1;
 
         for (int i = 0; i < inventory.size(); i++) {
             ItemStack s = inventory.getStack(i);
-            if (s.isEmpty()) continue;
+            if (s.isEmpty() || s.isOf(ModItems.STARBELL_STAFF)) continue;
             String p = Registries.ITEM.getId(s.getItem()).getPath();
-            if (ItemAppraiser.isWeaponLike(s, p) || s.isOf(ModItems.STARBELL_STAFF) || s.contains(DataComponentTypes.WEAPON)) {
+            if (ItemAppraiser.isWeaponLike(s, p) || s.contains(DataComponentTypes.WEAPON)) {
                 float pw = ItemAppraiser.getWeaponDamage(s);
                 if (pw > bestPower + 0.05f) {
                     bestPower = pw;
@@ -1003,8 +1081,6 @@ public class ElaraEntity extends PathAwareEntity {
             ItemStack chosen = inventory.removeStack(bestSlot);
             equipStack(EquipmentSlot.MAINHAND, chosen);
             if (!held.isEmpty()) inventory.addStack(held);
-        } else if (!heldIsWeapon) {
-            equipSignatureWeapon();
         }
     }
 
@@ -1106,7 +1182,13 @@ public class ElaraEntity extends PathAwareEntity {
     protected ActionResult interactMob(PlayerEntity player, Hand hand) {
         if (ownerUuid == null) ownerUuid = player.getUuid();
         if (!isOwner(player)) return ActionResult.PASS;
-        if (player instanceof ServerPlayerEntity sp) ModScreens.open(sp, this);
+        if (player instanceof ServerPlayerEntity sp) {
+            // Normal right-click accepts her outstretched hand if offering; Shift+Right-Click ALWAYS opens backpack!
+            if (CompanionImmersionManager.tryHandleOwnerInteract(sp, this)) {
+                return ActionResult.SUCCESS;
+            }
+            ModScreens.open(sp, this);
+        }
         return ActionResult.SUCCESS;
     }
 
@@ -1168,6 +1250,7 @@ public class ElaraEntity extends PathAwareEntity {
     public void remove(RemovalReason reason) {
         ACTIVE.remove(this);
         xyz.apollodorus.elara.modpack.AccessoryBridge.cleanup(getUuid());
+        CompanionImmersionManager.cleanup(getUuid());
         if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);
         super.remove(reason);
     }

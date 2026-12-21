@@ -22,7 +22,8 @@ public record ConfigUpdatePayload(
         String ragCfAccountId, String ragCfApiToken, String ragCfModel,
         boolean ttsEnabled, boolean fastDecisionEnabled,
         boolean autoGatherWood, boolean autoPickup, boolean autoGatherCrops,
-        boolean autoStorage, boolean autoLight, boolean autoFish, boolean autoFarm
+        boolean autoStorage, boolean autoLight, boolean autoFish, boolean autoFarm,
+        boolean momMode
 ) implements CustomPayload {
 
     public static final CustomPayload.Id<ConfigUpdatePayload> ID =
@@ -87,7 +88,8 @@ public record ConfigUpdatePayload(
             ragCfAccountId, ragCfApiToken, ragCfModel,
             (flags & 1) != 0, (flags & 2) != 0,
             (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0,
-            (flags & 32) != 0, (flags & 64) != 0, (flags & 128) != 0, (flags & 256) != 0
+            (flags & 32) != 0, (flags & 64) != 0, (flags & 128) != 0, (flags & 256) != 0,
+            (flags & 1024) != 0
         );
     }
 
@@ -102,7 +104,8 @@ public record ConfigUpdatePayload(
             safe(cfg.rag.cloudflareAccountId), safe(cfg.rag.cloudflareApiToken), safe(cfg.rag.cloudflareModel),
             cfg.tts.enabled, cfg.llm.fastDecisionEnabled,
             cfg.behavior.autoGatherWood, cfg.behavior.autoPickup, cfg.behavior.autoGatherCrops,
-            cfg.behavior.autoStorage, cfg.behavior.autoLight, cfg.behavior.autoFish, cfg.behavior.autoFarm
+            cfg.behavior.autoStorage, cfg.behavior.autoLight, cfg.behavior.autoFish, cfg.behavior.autoFarm,
+            cfg.behavior.momMode
         );
     }
 
@@ -116,7 +119,8 @@ public record ConfigUpdatePayload(
             | (autoLight ? 64 : 0)
             | (autoFish ? 128 : 0)
             | (autoFarm ? 256 : 0)
-            | (ragEnabled ? 512 : 0);
+            | (ragEnabled ? 512 : 0)
+            | (momMode ? 1024 : 0);
     }
 
     private static String safe(String s) {

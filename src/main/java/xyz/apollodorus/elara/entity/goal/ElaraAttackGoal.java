@@ -180,9 +180,8 @@ public class ElaraAttackGoal extends Goal {
             elara.swingHand(Hand.MAIN_HAND);
             if (!formTwo) {
                 ItemStack held = elara.getEquippedStack(EquipmentSlot.MAINHAND);
-                String p = held.isEmpty() ? "" : Registries.ITEM.getId(held.getItem()).getPath();
-                if (held.isEmpty() || (!ItemAppraiser.isWeaponLike(held, p) && !ItemAppraiser.isFirearmLike(p) && !held.isOf(ModItems.STARBELL_STAFF))) {
-                    equipForForm(false);
+                if (held.isOf(ModItems.STARBELL_STAFF)) {
+                    elara.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
                 }
             }
             castCombo(sw, formTwo);

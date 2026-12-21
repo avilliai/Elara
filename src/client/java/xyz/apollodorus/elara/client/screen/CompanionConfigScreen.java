@@ -36,7 +36,7 @@ public class CompanionConfigScreen extends Screen {
     private String vLlmUrl, vLlmKey, vLlmModel, vLlmFastModel;
     private String vTtsUrl, vTtsSpeaker, vTtsSpeakerF2, vTtsInstruction;
     private double vTtsVolume, vSfxVolume;
-    private boolean vTtsEnabled, vFastDecisionEnabled;
+    private boolean vTtsEnabled, vFastDecisionEnabled, vMomMode;
     private boolean vWoodEnabled, vPickupEnabled, vCropsEnabled, vStorageEnabled, vLightEnabled, vFishEnabled, vFarmEnabled;
 
     private boolean vRagEnabled;
@@ -75,6 +75,7 @@ public class CompanionConfigScreen extends Screen {
 
         vTtsEnabled = cfg.tts.enabled;
         vFastDecisionEnabled = cfg.llm.fastDecisionEnabled;
+        vMomMode = cfg.behavior.momMode;
         vWoodEnabled = cfg.behavior.autoGatherWood;
         vPickupEnabled = cfg.behavior.autoPickup;
         vCropsEnabled = cfg.behavior.autoGatherCrops;
@@ -167,8 +168,8 @@ public class CompanionConfigScreen extends Screen {
     }
 
     private void initMainTab(int x, int rightX, int w, int half) {
-        int rowH = 23;
-        int y = 50;
+        int rowH = 21;
+        int y = 46;
 
         // Rows 1-5: Left = Persona & LLM, Right = Skins & Breeze TTS (custom speaker)
         nameField           = field(x,      y, half, vName);
@@ -183,21 +184,25 @@ public class CompanionConfigScreen extends Screen {
         ttsInstructionField = field(rightX, y, half, vTtsInstruction); y += rowH - 2;
 
         // Independent Voice (TTS) & SFX Volume Sliders (0% .. 200%)
-        addDrawableChild(new VolumeSlider(x, y, half, 17, "语音音量", vTtsVolume, val -> vTtsVolume = val));
-        addDrawableChild(new VolumeSlider(rightX, y, half, 17, "技能音效", vSfxVolume, val -> vSfxVolume = val));
-        y += 20;
+        addDrawableChild(new VolumeSlider(x, y, half, 16, "语音音量", vTtsVolume, val -> vTtsVolume = val));
+        addDrawableChild(new VolumeSlider(rightX, y, half, 16, "技能音效", vSfxVolume, val -> vSfxVolume = val));
+        y += 19;
 
-        // Compact 3x3 toggle grid
+        // Row 1: Prominent Mom Mode + Breeze Voice + Autonomous Co-op
         int third = (w - 8) / 3;
         int c1 = x, c2 = x + third + 4, c3 = x + (third + 4) * 2;
-        toggle(c1, y, third, () -> Text.literal("Breeze语音:" + onOff(vTtsEnabled)), () -> vTtsEnabled = !vTtsEnabled);
-        toggle(c2, y, third, () -> Text.literal("自主陪玩:" + onOff(vFastDecisionEnabled)), () -> vFastDecisionEnabled = !vFastDecisionEnabled);
-        toggle(c3, y, third, () -> Text.literal("自动撸树:" + onOff(vWoodEnabled)), () -> vWoodEnabled = !vWoodEnabled); y += 19;
+        toggle(c1, y, third, () -> Text.literal("妈妈模式:" + onOff(vMomMode)), () -> vMomMode = !vMomMode);
+        toggle(c2, y, third, () -> Text.literal("Breeze语音:" + onOff(vTtsEnabled)), () -> vTtsEnabled = !vTtsEnabled);
+        toggle(c3, y, third, () -> Text.literal("自主陪玩:" + onOff(vFastDecisionEnabled)), () -> vFastDecisionEnabled = !vFastDecisionEnabled); y += 18;
 
-        toggle(c1, y, third, () -> Text.literal("自动拾取:" + onOff(vPickupEnabled)), () -> vPickupEnabled = !vPickupEnabled);
-        toggle(c2, y, third, () -> Text.literal("自动收菜:" + onOff(vCropsEnabled)), () -> vCropsEnabled = !vCropsEnabled);
-        toggle(c3, y, third, () -> Text.literal("自动存储:" + onOff(vStorageEnabled)), () -> vStorageEnabled = !vStorageEnabled); y += 19;
+        // Row 2: 4 compact utility toggles
+        int q = (w - 12) / 4;
+        toggle(x,               y, q, () -> Text.literal("自动撸树:" + onOff(vWoodEnabled)), () -> vWoodEnabled = !vWoodEnabled);
+        toggle(x + (q + 4),     y, q, () -> Text.literal("自动拾取:" + onOff(vPickupEnabled)), () -> vPickupEnabled = !vPickupEnabled);
+        toggle(x + (q + 4) * 2, y, q, () -> Text.literal("自动收菜:" + onOff(vCropsEnabled)), () -> vCropsEnabled = !vCropsEnabled);
+        toggle(x + (q + 4) * 3, y, q, () -> Text.literal("自动存储:" + onOff(vStorageEnabled)), () -> vStorageEnabled = !vStorageEnabled); y += 18;
 
+        // Row 3: 3 life toggles
         toggle(c1, y, third, () -> Text.literal("自动照明:" + onOff(vLightEnabled)), () -> vLightEnabled = !vLightEnabled);
         toggle(c2, y, third, () -> Text.literal("自动钓鱼:" + onOff(vFishEnabled)), () -> vFishEnabled = !vFishEnabled);
         toggle(c3, y, third, () -> Text.literal("打理菜地:" + onOff(vFarmEnabled)), () -> vFarmEnabled = !vFarmEnabled);
@@ -267,6 +272,7 @@ public class CompanionConfigScreen extends Screen {
         cfg.tts.instruction = vTtsInstruction;
         cfg.tts.volume = clampVol(vTtsVolume);
         cfg.behavior.sfxVolume = clampVol(vSfxVolume);
+        cfg.behavior.momMode = vMomMode;
         ElaraClient.reloadSkins();
         // When connected to a dedicated multiplayer server, persist client-local TTS/volume/skin preferences locally too!
         if (this.client != null && !this.client.isIntegratedServerRunning()) {
@@ -284,7 +290,8 @@ public class CompanionConfigScreen extends Screen {
             vRagOpenaiUrl, vRagOpenaiKey, vRagOpenaiModel,
             vRagCfAccountId, vRagCfApiToken, vRagCfModel,
             vTtsEnabled, vFastDecisionEnabled,
-            vWoodEnabled, vPickupEnabled, vCropsEnabled, vStorageEnabled, vLightEnabled, vFishEnabled, vFarmEnabled
+            vWoodEnabled, vPickupEnabled, vCropsEnabled, vStorageEnabled, vLightEnabled, vFishEnabled, vFarmEnabled,
+            vMomMode
         ));
         closeToGame();
     }

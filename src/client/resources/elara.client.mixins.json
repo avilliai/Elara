@@ -4,7 +4,10 @@
   "package": "xyz.apollodorus.elara.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "CameraMixin",
     "ClientPlayNetworkHandlerMixin",
+    "GameRendererMixin",
+    "InGameHudMixin",
     "ScreenHandlerMixin"
   ],
   "injectors": {

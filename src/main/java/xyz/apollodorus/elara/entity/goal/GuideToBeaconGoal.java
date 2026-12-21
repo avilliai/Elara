@@ -44,9 +44,8 @@ public class GuideToBeaconGoal extends Goal {
 
     @Override
     public boolean shouldContinue() {
-        // Keep the goal alive while a guide is set; the selector preempts it for combat (higher priority),
-        // and it resumes once the fight ends.
-        return elara.isGuiding();
+        // Yield immediately whenever combat locks onto a hostile along the way (resumes right after clearing mobs!).
+        return elara.isGuiding() && elara.getTarget() == null;
     }
 
     @Override

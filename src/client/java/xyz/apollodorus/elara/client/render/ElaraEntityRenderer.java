@@ -3,20 +3,23 @@ package xyz.apollodorus.elara.client.render;
 import net.minecraft.client.render.entity.BipedEntityRenderer;
 import net.minecraft.client.render.entity.EntityRendererFactory;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
+import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.EntityPose;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.RotationAxis;
 import xyz.apollodorus.elara.client.ElaraClient;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
-/** Renders Elara with her customizable Form 1 &amp; Form 2 skins and choreographed animations (armor stats apply without hiding her skin). */
+/** Renders Elara with her customizable Form 1/2 skins, Form 1 Floating Grimoire, underwater diving, and bedside cuddle poses. */
 public class ElaraEntityRenderer
         extends BipedEntityRenderer<ElaraEntity, ElaraRenderState, ElaraEntityModel> {
 
     public ElaraEntityRenderer(EntityRendererFactory.Context ctx) {
         super(ctx, new ElaraEntityModel(ctx.getPart(ModEntityModelLayers.ELARA)), 0.5f);
+        this.addFeature(new GrimoireFeatureRenderer(this, ctx));
     }
 
     @Override
@@ -35,8 +38,26 @@ public class ElaraEntityRenderer
         state.starSigils = entity.getStarSigils();
         state.renderAge = entity.age + tickDelta;
         state.sleeping = entity.getPose() == EntityPose.SLEEPING;
+        state.cuddleSleeping = entity.isCuddleSleeping();
+        state.cuddleSide = entity.getCuddleSide();
+        state.swimmingDive = entity.isSwimmingDive();
         state.skinF1 = entity.getSyncedSkinF1();
         state.skinF2 = entity.getSyncedSkinF2();
+    }
+
+    @Override
+    protected void setupTransforms(ElaraRenderState state, MatrixStack matrices, float bodyYaw, float baseHeight) {
+        super.setupTransforms(state, matrices, bodyYaw, baseHeight);
+        if (state.cuddleSleeping) {
+            // Peaceful curled side-lying sleeping pose: head right at her pillow anchor, gently rolled inward toward player!
+            matrices.translate(0.0f, 0.22f, -0.62f);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(86.0f));
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.cuddleSide * 38.0f));
+        } else if (state.swimmingDive && !state.formTwo) {
+            // Graceful streamlined 3D underwater diving posture (head forward, belly down matching vanilla swim sign!)
+            matrices.translate(0.0f, -0.30f, 0.0f);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-64.0f));
+        }
     }
 
     @Override

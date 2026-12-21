@@ -41,24 +41,37 @@ public final class StarlightAbilities {
     public static final int STAR_GOLD = 0xFFE28A;
     public static final int CYAN_MIST = 0x9BE5FF;
 
-    /** 1A (星屑轻点): Twin swift starlight bolts + clean ice-blue &amp; gold staff arc. */
+    /** Computes the live world-space position of Elara's Floating Grimoire beside her right shoulder in Form 1! */
+    public static Vec3d grimoireOrigin(ElaraEntity elara) {
+        Vec3d fwd = elara.getRotationVector().multiply(1.0, 0.0, 1.0);
+        if (fwd.lengthSquared() < 1e-4) fwd = new Vec3d(0, 0, 1);
+        fwd = fwd.normalize();
+        Vec3d right = new Vec3d(-fwd.z, 0.0, fwd.x).normalize();
+        return elara.getEyePos()
+            .add(right.multiply(0.55))
+            .add(fwd.multiply(0.45))
+            .add(0.0, -0.16, 0.0);
+    }
+
+    /** 1A: Twin swift arcane bolts launching directly out of Elara's Floating Grimoire with glowing rune ring! */
     public static void castCombo1(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_1A, 12);
         float dmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.72);
-        spawnStaffArc(sw, elara, 1.1);
-        fireBolt(sw, elara, target, dmg, false, false, 1.8f, 1.4f);
+        spawnGrimoireSigilRing(sw, elara, 1.0);
+        fireBolt(sw, elara, target, dmg, false, false, 1.8f, 1.2f);
         AbilityManager.delay(sw, sw.getTime() + 3, () -> {
             if (elara.isAlive() && target.isAlive()) {
-                fireBolt(sw, elara, target, dmg, false, false, 1.9f, 1.1f);
+                fireBolt(sw, elara, target, dmg, false, false, 1.9f, 1.0f);
             }
         });
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.9f, 1.45f);
     }
 
-    /** 2A (双星弧光): Twin curved crossing Ice-Blue &amp; Star-Gold crescent ribbons converging on the target. */
+    /** 2A: Twin curved crossing Ice-Blue &amp; Star-Gold magic ribbons surging straight out of her open Grimoire! */
     public static void castCombo2(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_2A, 14);
-        Vec3d start = elara.getEyePos().add(0, -0.15, 0);
+        Vec3d start = grimoireOrigin(elara);
+        spawnGrimoireSigilRing(sw, elara, 1.15);
         Vec3d end = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
         Vec3d dir = end.subtract(start);
         Vec3d fwd = dir.lengthSquared() < 1e-4 ? elara.getRotationVector() : dir.normalize();
@@ -131,7 +144,7 @@ public final class StarlightAbilities {
             if (!target.isAlive()) return;
             target.removeStatusEffect(StatusEffects.LEVITATION);
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
-            drawStarBeam(sw, elara.getEyePos(), c, STAR_GOLD);
+            drawStarBeam(sw, grimoireOrigin(elara), c, STAR_GOLD);
             ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.35f, null);
             target.setVelocity(0.0, -0.85, 0.0);
             target.velocityDirty = true;
@@ -388,7 +401,10 @@ public final class StarlightAbilities {
         bolt.configure(dmg, slow, astralGold);
         double homing = ConfigManager.get().behavior.starBoltHoming;
         if (astralGold && homing > 0.0) bolt.setHoming(target, homing);
-        double sx = elara.getX(), sy = elara.getEyeY() - 0.15, sz = elara.getZ();
+        Vec3d origin = elara.isFormTwo()
+            ? new Vec3d(elara.getX(), elara.getEyeY() - 0.15, elara.getZ())
+            : grimoireOrigin(elara);
+        double sx = origin.x, sy = origin.y, sz = origin.z;
         bolt.setPosition(sx, sy, sz);
         double tx = target.getX() - sx;
         double ty = (target.getY() + target.getHeight() * 0.5) - sy;
@@ -409,17 +425,22 @@ public final class StarlightAbilities {
         }
     }
 
-    private static void spawnStaffArc(ServerWorld sw, ElaraEntity elara, double scale) {
-        Vec3d eye = elara.getEyePos().add(0, -0.25, 0);
+    /** Draws a luminous mini magic sigil ring right in front of the Floating Grimoire's open pages when casting! */
+    private static void spawnGrimoireSigilRing(ServerWorld sw, ElaraEntity elara, double scale) {
+        Vec3d bookPos = grimoireOrigin(elara);
         Vec3d fwd = elara.getRotationVector().normalize();
         Vec3d right = new Vec3d(-fwd.z, 0, fwd.x);
         if (right.lengthSquared() < 1e-4) right = new Vec3d(1, 0, 0);
         right = right.normalize();
-        for (int i = -4; i <= 4; i++) {
-            double frac = i / 4.0;
-            Vec3d p = eye.add(fwd.multiply(1.1 * scale)).add(right.multiply(frac * 0.95 * scale)).add(0, frac * 0.35 * scale, 0);
-            sw.spawnParticles(new DustParticleEffect(i % 2 == 0 ? ICE_BLUE : STAR_GOLD, 1.0f), p.x, p.y, p.z, 1, 0, 0, 0, 0);
+        Vec3d up = right.crossProduct(fwd).normalize();
+        Vec3d center = bookPos.add(fwd.multiply(0.32));
+        double r = 0.42 * scale;
+        for (int i = 0; i < 10; i++) {
+            double a = i * (Math.PI * 2.0 / 10.0);
+            Vec3d p = center.add(right.multiply(Math.cos(a) * r)).add(up.multiply(Math.sin(a) * r));
+            sw.spawnParticles(new DustParticleEffect(i % 2 == 0 ? ICE_BLUE : STAR_GOLD, 0.95f), p.x, p.y, p.z, 1, 0, 0, 0, 0);
         }
+        sw.spawnParticles(ParticleTypes.ENCHANT, bookPos.x, bookPos.y + 0.1, bookPos.z, 6, 0.25, 0.2, 0.25, 0.3);
     }
 
     static void damageNearbyHostiles(ServerWorld sw, ElaraEntity elara, Vec3d c, double r, float multiplier, Entity exclude) {

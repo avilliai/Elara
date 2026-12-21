@@ -102,6 +102,15 @@ public class ElaraMod implements ModInitializer {
             EridanusBridge.start(server);
         });
 
+        ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayerEntity player) {
+                if (xyz.apollodorus.elara.combat.MomModeSupport.tryRescueFromMonsterDeath(player, source)) {
+                    return false; // Cancelled in-place: zero item loss, zero conflict with keepInventory!
+                }
+            }
+            return true;
+        });
+
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (entity instanceof ServerPlayerEntity player) {
                 recordEpisodeForOwner(player, "他不小心挂掉了一次，你又好气又心疼，念叨着让他下次小心点。");
@@ -137,6 +146,16 @@ public class ElaraMod implements ModInitializer {
             ModpackIntrospector.onPlayerUseBlock(player, world, hand, hitResult);
             BlockPos pos = hitResult.getBlockPos();
             BlockState st = world.getBlockState(pos);
+            boolean interestingWork = isContainerBlock(st)
+                || st.isOf(Blocks.CRAFTING_TABLE) || st.isOf(Blocks.FURNACE)
+                || st.isOf(Blocks.BLAST_FURNACE) || st.isOf(Blocks.SMOKER)
+                || st.isOf(Blocks.ENCHANTING_TABLE) || st.isOf(Blocks.ANVIL);
+            if (interestingWork && player instanceof ServerPlayerEntity sp) {
+                for (ElaraEntity comp : ElaraEntity.ACTIVE) {
+                    if (comp.isRemoved() || !comp.isOwner(player) || comp.getEntityWorld() != world) continue;
+                    xyz.apollodorus.elara.entity.CompanionImmersionManager.onOwnerUseWorkBlock(sp, comp, pos);
+                }
+            }
             if (!isContainerBlock(st)) return ActionResult.PASS;
             for (ElaraEntity comp : ElaraEntity.ACTIVE) {
                 if (comp.isRemoved() || !comp.isOwner(player) || comp.getEntityWorld() != world) continue;
@@ -293,6 +312,7 @@ public class ElaraMod implements ModInitializer {
         cfg.behavior.autoLight = payload.autoLight();
         cfg.behavior.autoFish = payload.autoFish();
         cfg.behavior.autoFarm = payload.autoFarm();
+        cfg.behavior.momMode = payload.momMode();
         ConfigManager.save(cfg);
         if (player != null) {
             player.sendMessage(Text.literal("「" + cfg.persona.displayName + "」的服务端配置已保存并生效~"), false);

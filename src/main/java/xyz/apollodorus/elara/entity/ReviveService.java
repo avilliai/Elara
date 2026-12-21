@@ -66,8 +66,6 @@ public final class ReviveService {
         if (elara == null) return null;
         elara.setOwnerUuid(owner.getUuid());
         elara.setFollowing(true);
-        elara.getInventory().addStack(new ItemStack(ModItems.STARBELL_STAFF));
-        elara.equipSignatureWeapon();
         starBurst(world, elara.getX(), elara.getY() + 1.0, elara.getZ(), false);
         speak(elara, "你第一次来到这片方块世界见到他，用自然轻快又有点小机灵的语气打个招呼");
         return elara;

@@ -19,6 +19,8 @@ import xyz.apollodorus.elara.client.tts.TtsClient;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntities;
 import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.net.CinematicPayload;
+import xyz.apollodorus.elara.net.InteractPromptPayload;
 import xyz.apollodorus.elara.net.SpeechPayload;
 import xyz.apollodorus.elara.net.TaskQueueSyncPayload;
 
@@ -68,6 +70,12 @@ public class ElaraClient implements ClientModInitializer {
                     taskScreen.applySync(payload.entityId(), payload.activity(), payload.tasksData());
                 }
             }));
+
+        ClientPlayNetworking.registerGlobalReceiver(CinematicPayload.ID, (payload, context) ->
+            context.client().execute(() -> ClientCinematicController.handleCinematic(payload)));
+
+        ClientPlayNetworking.registerGlobalReceiver(InteractPromptPayload.ID, (payload, context) ->
+            context.client().execute(() -> ClientCinematicController.handlePrompt(payload)));
     }
 
     /** Hot-reloads custom Form 1 &amp; Form 2 skins from saved config. */

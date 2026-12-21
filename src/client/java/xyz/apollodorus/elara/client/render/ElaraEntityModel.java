@@ -36,8 +36,17 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
         float age = state.renderAge;
 
-        // Form 2: serene, upright mid-air levitation (zero forward hunch while hovering still!)
-        if (state.formTwo) {
+        // Side-by-side peaceful curled sleeping posture beside the player!
+        if (state.cuddleSleeping) {
+            applyCuddleSleepPose(age, state.cuddleSide);
+            syncJointsToBody(state, false);
+            return;
+        }
+
+        // Graceful underwater 3D swimming pose (smooth flutter kicks & swept arms!)
+        if (state.swimmingDive && !state.formTwo && state.animId != ElaraEntity.ANIM_UNDERWATER_KISS) {
+            applyUnderwaterSwimPose(age);
+        } else if (state.formTwo) {
             float hover = MathHelper.sin(age * 0.10f);
             float sway  = MathHelper.sin(age * 0.06f);
             float moveTilt = MathHelper.clamp((state.limbSwingAmplitude - 0.16f) * 0.20f, 0.0f, 0.11f);
@@ -92,6 +101,22 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_DODGE_DASH -> animCelestialBlink(t, env);
                     case ElaraEntity.ANIM_F2_COUNTER -> animF2FlankCounter(t, env);
                     case ElaraEntity.ANIM_F2_TELEPORT_CAST -> animF2TeleportCast(t, env);
+                    // ---- Galgame & Intimate Companion Immersion Animations ----
+                    case ElaraEntity.ANIM_UNDERWATER_KISS -> animUnderwaterKiss(t, env, age);
+                    case ElaraEntity.ANIM_GOODNIGHT_KISS -> animGoodnightKiss(t, env);
+                    case ElaraEntity.ANIM_SLEEP_CUDDLE -> applyCuddleSleepPose(age, state.cuddleSide);
+                    case ElaraEntity.ANIM_MORNING_STRETCH -> animMorningStretch(t, env);
+                    case ElaraEntity.ANIM_OFFER_HAND -> animOfferHand(t, env, age);
+                    case ElaraEntity.ANIM_HOLD_HAND_WALK -> animHoldHandWalk(t, env, age);
+                    case ElaraEntity.ANIM_HAPPY_HOP -> animHappyHop(t, env);
+                    case ElaraEntity.ANIM_SHY_BLUSH -> animShyBlush(t, env);
+                    case ElaraEntity.ANIM_IDLE_HEAD_TILT -> animIdleHeadTilt(t, env);
+                    case ElaraEntity.ANIM_IDLE_FIDGET_SWAY -> animIdleFidgetSway(t, env);
+                    case ElaraEntity.ANIM_IDLE_WAVE -> animIdleWave(t, env);
+                    case ElaraEntity.ANIM_IDLE_BOOK_READ -> animIdleBookRead(t, env, age);
+                    case ElaraEntity.ANIM_IDLE_TIPTOE_PEEK -> animIdleTiptoePeek(t, env);
+                    case ElaraEntity.ANIM_THUNDER_STARTLE -> animThunderStartle(t, env);
+                    case ElaraEntity.ANIM_GIFT_CLASP -> animGiftClasp(t, env);
                     default -> {}
                 }
             }
@@ -439,6 +464,219 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.body.yaw += MathHelper.lerp(s, -28f, 32f) * DEG * env;
         this.body.pitch += 9f * MathHelper.sin(MathHelper.clamp(t, 0f, 1f) * (float) Math.PI) * DEG * env;
         blendLegs(8f * DEG, 34f * DEG, env * 0.8f);
+    }
+
+    // ==================== UNDERWATER DIVING & GALGAME COMPANION ANIMATIONS ====================
+
+    /** Smooth horizontal underwater swimming: rhythmic flutter kicks + graceful swept breaststroke arms! */
+    private void applyUnderwaterSwimPose(float age) {
+        float kick = MathHelper.sin(age * 0.34f);
+        float stroke = MathHelper.sin(age * 0.17f);
+        this.head.pitch = -34f * DEG;
+        this.body.pitch = 4f * DEG;
+        this.body.roll = stroke * 4f * DEG;
+        this.rightLeg.pitch = kick * 26f * DEG + 12f * DEG;
+        this.leftLeg.pitch  = -kick * 26f * DEG + 12f * DEG;
+        this.rightLeg.roll  = 3f * DEG;
+        this.leftLeg.roll   = -3f * DEG;
+        this.rightArm.pitch = -28f * DEG + stroke * 18f * DEG;
+        this.rightArm.roll  = 24f * DEG + Math.max(0f, stroke) * 16f * DEG;
+        this.leftArm.pitch  = -28f * DEG - stroke * 18f * DEG;
+        this.leftArm.roll   = -24f * DEG - Math.max(0f, -stroke) * 16f * DEG;
+    }
+
+    /** Curled peaceful side-lying sleeping pose beside the player's pillow (head &amp; chest gently turned toward you!). */
+    private void applyCuddleSleepPose(float age, int cuddleSide) {
+        float dir = cuddleSide >= 0 ? 1.0f : -1.0f;
+        float breath = MathHelper.sin(age * 0.08f);
+        this.head.pitch = 8f * DEG + breath * 1.5f * DEG;
+        this.head.yaw   = -dir * 18f * DEG;
+        this.head.roll  = dir * 14f * DEG;
+        this.body.pitch = 5f * DEG + breath * 1.2f * DEG;
+        this.body.roll  = dir * 5f * DEG;
+        // Hands tucked softly near cheek/pillow in cozy curled posture
+        this.rightArm.pitch = -78f * DEG + breath * 2.0f * DEG;
+        this.rightArm.yaw   = 26f * DEG;
+        this.rightArm.roll  = 14f * DEG;
+        this.leftArm.pitch  = -48f * DEG - breath * 1.5f * DEG;
+        this.leftArm.yaw    = -22f * DEG;
+        this.leftArm.roll   = -12f * DEG;
+        // Relaxed softly curled legs
+        this.rightLeg.pitch = 22f * DEG;
+        this.leftLeg.pitch  = 36f * DEG;
+        this.rightLeg.roll  = 5f * DEG;
+        this.leftLeg.roll   = -3f * DEG;
+    }
+
+    /** Detailed Underwater Oxygen Rescue Embrace &amp; Kiss: approaches, wraps arms warmly around neck, leans in, then pulls back shyly! */
+    private void animUnderwaterKiss(float t, float env, float age) {
+        float drift = MathHelper.sin(age * 0.14f);
+        if (t < 0.24f) {
+            // Reach gently forward toward the player's shoulders
+            float a = easeOutCubic(t / 0.24f);
+            blendRightArm(MathHelper.lerp(a, -22f, -86f) * DEG, MathHelper.lerp(a, 0f, 22f) * DEG, MathHelper.lerp(a, 18f, 12f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -22f, -82f) * DEG, MathHelper.lerp(a, 0f, -22f) * DEG, MathHelper.lerp(a, -18f, -12f) * DEG, env);
+            this.body.pitch += 6f * a * DEG * env;
+            this.head.roll  += 10f * a * DEG * env;
+        } else if (t < 0.74f) {
+            // Tender underwater embrace & kiss peak (arms hugging gently around shoulders/neck, tilted face close-up!)
+            float hold = MathHelper.sin(MathHelper.clamp((t - 0.24f) / 0.50f, 0f, 1f) * (float) Math.PI);
+            blendRightArm((-96f - hold * 8f) * DEG, (34f + hold * 8f) * DEG, 10f * DEG, env);
+            blendLeftArm((-92f - hold * 8f) * DEG, (-34f - hold * 8f) * DEG, -10f * DEG, env);
+            this.body.pitch += (10f + hold * 6f) * DEG * env;
+            this.head.pitch += (4f + hold * 5f) * DEG * env;
+            this.head.roll  += (13f + hold * 4f) * DEG * env;
+        } else {
+            // Gentle shy release & slight drift back
+            float rel = easeOutCubic((t - 0.74f) / 0.26f);
+            blendRightArm(MathHelper.lerp(rel, -96f, -54f) * DEG, MathHelper.lerp(rel, 34f, 24f) * DEG, 14f * DEG, env);
+            blendLeftArm(MathHelper.lerp(rel, -92f, -50f) * DEG, MathHelper.lerp(rel, -34f, -20f) * DEG, -14f * DEG, env);
+            this.body.pitch += MathHelper.lerp(rel, 10f, -2f) * DEG * env;
+            this.head.roll  += MathHelper.lerp(rel, 13f, -6f) * DEG * env;
+            this.head.yaw   += 12f * rel * DEG * env;
+        }
+        // Soft weightless underwater leg drift
+        blendLegs((14f + drift * 7f) * DEG, (26f - drift * 7f) * DEG, env * 0.85f);
+    }
+
+    /** Tender Bedside Goodnight Kiss: leans down softly over the player's pillow, gently rests hand beside bed, kisses goodnight! */
+    private void animGoodnightKiss(float t, float env) {
+        if (t < 0.34f) {
+            float a = easeOutCubic(t / 0.34f);
+            this.body.pitch += 16f * a * DEG * env;
+            this.head.pitch += 22f * a * DEG * env;
+            this.head.roll  -= 11f * a * DEG * env;
+            blendRightArm(MathHelper.lerp(a, -24f, -96f) * DEG, 22f * a * DEG, 12f * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -18f, -52f) * DEG, -10f * a * DEG, -16f * DEG, env);
+        } else if (t < 0.72f) {
+            float peak = MathHelper.sin(MathHelper.clamp((t - 0.34f) / 0.38f, 0f, 1f) * (float) Math.PI);
+            this.body.pitch += (16f + peak * 5f) * DEG * env;
+            this.head.pitch += (24f + peak * 8f) * DEG * env;
+            this.head.roll  -= (12f + peak * 5f) * DEG * env;
+            blendRightArm((-96f - peak * 8f) * DEG, (24f + peak * 6f) * DEG, 10f * DEG, env);
+            blendLeftArm((-54f - peak * 6f) * DEG, -12f * DEG, -18f * DEG, env);
+        } else {
+            float up = easeOutCubic((t - 0.72f) / 0.28f);
+            this.body.pitch += MathHelper.lerp(up, 16f, 2f) * DEG * env;
+            this.head.pitch += MathHelper.lerp(up, 24f, 8f) * DEG * env;
+            this.head.roll  -= MathHelper.lerp(up, 12f, 4f) * DEG * env;
+            blendRightArm(MathHelper.lerp(up, -96f, -38f) * DEG, MathHelper.lerp(up, 24f, 14f) * DEG, 10f * DEG, env);
+            blendLeftArm(MathHelper.lerp(up, -54f, -16f) * DEG, -6f * DEG, -12f * DEG, env);
+        }
+    }
+
+    /** Cute sleepy morning double-arm overhead stretch + gentle happy sway! */
+    private void animMorningStretch(float t, float env) {
+        float arch = MathHelper.sin(t * (float) Math.PI);
+        float sway = MathHelper.sin(t * (float) Math.PI * 2.0f);
+        blendRightArm((-156f + sway * 6f) * DEG, -10f * DEG, (22f + arch * 12f) * DEG, env * arch);
+        blendLeftArm((-156f - sway * 6f) * DEG, 10f * DEG, (-22f - arch * 12f) * DEG, env * arch);
+        this.body.pitch -= 7f * arch * DEG * env;
+        this.body.roll  += sway * 5f * DEG * env;
+        this.head.pitch -= 12f * arch * DEG * env;
+        this.head.roll  += sway * 8f * DEG * env;
+    }
+
+    /** Extends her right hand gracefully forward palm-up inviting you to take her hand! */
+    private void animOfferHand(float t, float env, float age) {
+        float bob = MathHelper.sin(age * 0.15f);
+        blendRightArm((-68f + bob * 4f) * DEG, -10f * DEG, (10f + bob * 3f) * DEG, env);
+        blendLeftArm(18f * DEG, -18f * DEG, -14f * DEG, env * 0.85f);
+        this.body.pitch += 5f * DEG * env;
+        this.body.yaw   -= 8f * DEG * env;
+        this.head.roll  += (11f + bob * 2.5f) * DEG * env;
+    }
+
+    /** Hand-in-hand walking pose: reaches right hand softly back toward player, glancing affectionately over shoulder! */
+    private void animHoldHandWalk(float t, float env, float age) {
+        float glance = Math.max(0f, MathHelper.sin(age * 0.055f));
+        blendRightArm(24f * DEG, -14f * DEG, 22f * DEG, env);
+        this.head.yaw  += glance * 26f * DEG * env;
+        this.head.roll += glance * 7f * DEG * env;
+    }
+
+    /** Joyful celebratory hop with upbeat arm flare! */
+    private void animHappyHop(float t, float env) {
+        float bounce = Math.abs(MathHelper.sin(t * (float) Math.PI * 2.0f));
+        blendRightArm((-52f - bounce * 46f) * DEG, -14f * DEG, (36f + bounce * 22f) * DEG, env);
+        blendLeftArm((-52f - bounce * 46f) * DEG, 14f * DEG, (-36f - bounce * 22f) * DEG, env);
+        this.head.roll += MathHelper.sin(t * (float) Math.PI * 2.0f) * 10f * DEG * env;
+        this.body.pitch -= 4f * bounce * DEG * env;
+    }
+
+    /** Flustered post-kiss shy pose: hands tucked near cheeks/collarbone + bashful gaze away! */
+    private void animShyBlush(float t, float env) {
+        float fidget = MathHelper.sin(t * (float) Math.PI * 3.0f);
+        blendRightArm(-74f * DEG, 28f * DEG, 10f * DEG, env);
+        blendLeftArm(-70f * DEG, -28f * DEG, -10f * DEG, env);
+        this.head.yaw   += 18f * DEG * env;
+        this.head.pitch += 10f * DEG * env;
+        this.head.roll  += (8f + fidget * 3f) * DEG * env;
+        this.body.yaw   += 6f * DEG * env;
+    }
+
+    /** Affectionate Galgame head-tilt + curious finger near chin when you stare at her! */
+    private void animIdleHeadTilt(float t, float env) {
+        blendRightArm(-86f * DEG, 26f * DEG, 8f * DEG, env);
+        blendLeftArm(16f * DEG, -16f * DEG, -14f * DEG, env * 0.8f);
+        this.head.roll += 18f * DEG * env;
+        this.body.roll += 3f * DEG * env;
+    }
+
+    /** Playful hands-behind-back gentle left-right sway while relaxing beside you! */
+    private void animIdleFidgetSway(float t, float env) {
+        float sway = MathHelper.sin(t * (float) Math.PI * 4.0f);
+        blendRightArm(26f * DEG, 24f * DEG, -12f * DEG, env);
+        blendLeftArm(26f * DEG, -24f * DEG, 12f * DEG, env);
+        this.body.roll += sway * 6f * DEG * env;
+        this.body.yaw  += sway * 10f * DEG * env;
+        this.head.roll -= sway * 7f * DEG * env;
+    }
+
+    /** Bright cheerful right-hand wave when reuniting! */
+    private void animIdleWave(float t, float env) {
+        float wave = MathHelper.sin(t * (float) Math.PI * 5.0f);
+        blendRightArm(-138f * DEG, -8f * DEG, (18f + wave * 20f) * DEG, env);
+        blendLeftArm(12f * DEG, 0f, -14f * DEG, env * 0.7f);
+        this.head.roll += (10f + wave * 3f) * DEG * env;
+    }
+
+    /** Form 1 magical leisure: casually holds up her open Floating Grimoire &amp; flips pages with a delicate tap! */
+    private void animIdleBookRead(float t, float env, float age) {
+        float flip = MathHelper.sin(age * 0.22f);
+        blendLeftArm(-66f * DEG, 18f * DEG, -12f * DEG, env);
+        blendRightArm((-74f + Math.max(0f, flip) * 14f) * DEG, (22f - flip * 10f) * DEG, 8f * DEG, env);
+        this.head.pitch += 14f * DEG * env;
+        this.head.roll  += 5f * DEG * env;
+    }
+
+    /** Curious tiptoe lean-forward peek when you open a crafting table, furnace, or chest! */
+    private void animIdleTiptoePeek(float t, float env) {
+        float look = MathHelper.sin(t * (float) Math.PI * 2.0f);
+        this.body.pitch += 14f * DEG * env;
+        blendRightArm(22f * DEG, 20f * DEG, -8f * DEG, env);
+        blendLeftArm(22f * DEG, -20f * DEG, 8f * DEG, env);
+        this.head.pitch -= 6f * DEG * env;
+        this.head.roll  += look * 10f * DEG * env;
+    }
+
+    /** Cute thunderstorm startle: tiny jump + both hands flying up to cover her ears! */
+    private void animThunderStartle(float t, float env) {
+        float shiver = MathHelper.sin(t * (float) Math.PI * 8.0f);
+        blendRightArm(-116f * DEG, 28f * DEG, 14f * DEG, env);
+        blendLeftArm(-116f * DEG, -28f * DEG, -14f * DEG, env);
+        this.body.pitch += 8f * DEG * env;
+        this.body.roll  += shiver * 4f * DEG * env;
+        this.head.pitch += 12f * DEG * env;
+    }
+
+    /** Delighted clasp: both hands happily clasped near chest when you gift her something nice! */
+    private void animGiftClasp(float t, float env) {
+        float joy = MathHelper.sin(t * (float) Math.PI * 3.0f);
+        blendRightArm(-62f * DEG, 34f * DEG, 8f * DEG, env);
+        blendLeftArm(-62f * DEG, -34f * DEG, -8f * DEG, env);
+        this.head.roll  += (10f + joy * 5f) * DEG * env;
+        this.body.roll  += joy * 4f * DEG * env;
     }
 
     private void blendRightArm(float pitch, float yaw, float roll, float alpha) {

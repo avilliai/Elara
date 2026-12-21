@@ -153,8 +153,6 @@ public final class ElaraCommands {
         if (comp == null) { ctx.getSource().sendError(Text.literal("召唤失败。")); return 0; }
         comp.setOwnerUuid(player.getUuid());
         comp.setFollowing(true);
-        comp.getInventory().addStack(new ItemStack(ModItems.STARBELL_STAFF));
-        comp.equipSignatureWeapon();
         String name = comp.getEffectiveDisplayName();
         ctx.getSource().sendFeedback(() -> Text.translatable("commands.elara.summoned", name), false);
         return 1;

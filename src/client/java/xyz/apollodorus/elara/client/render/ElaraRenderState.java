@@ -12,6 +12,9 @@ public class ElaraRenderState extends BipedEntityRenderState {
     public int starSigils;
     public float renderAge;
     public boolean sleeping;
+    public boolean cuddleSleeping;
+    public int cuddleSide;
+    public boolean swimmingDive;
     public String skinF1;
     public String skinF2;
 }

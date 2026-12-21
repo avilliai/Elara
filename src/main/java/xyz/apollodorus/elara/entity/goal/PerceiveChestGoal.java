@@ -58,6 +58,7 @@ public class PerceiveChestGoal extends Goal {
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!b.autoPerceiveChests) return false;
         if (elara.getTarget() != null || elara.getTask() != null) return false; // fighting / commanded work first
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         if (elara.isSleeping()) return false;                                 // 打盹中别去看箱子
         if (elara.isFollowing() && !elara.isOwnerStationary()) return false;     // don't leave a moving owner
         if (nearHome(b)) return false;                                     // hushed near home
@@ -72,6 +73,7 @@ public class PerceiveChestGoal extends Goal {
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!b.autoPerceiveChests || target == null) return false;
         if (elara.getTarget() != null || elara.getTask() != null) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         // NOTE: unlike canStart, we do NOT abort just because the owner started moving — once she's
         // committed to a chest she keeps walking there (leading him over). She only bails if he wanders
         // far off (then follow/teleport rejoins him), or the chest is gone, or she's back near home.

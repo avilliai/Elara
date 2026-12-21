@@ -543,6 +543,11 @@ public final class WorkUtil {
             if (taken <= 0) continue;
             elara.noteCollected(st.getItem(), taken);
             ItemAppraiser.reactToAcquisition(elara, st.copyWithCount(taken));
+            if (st.isOf(Items.DIAMOND) || st.isOf(Items.EMERALD) || st.isOf(Items.CAKE)
+                    || st.isOf(Items.COOKIE) || st.isOf(Items.GOLDEN_APPLE) || st.isOf(Items.SWEET_BERRIES)
+                    || st.isIn(ItemTags.FLOWERS)) {
+                xyz.apollodorus.elara.entity.CompanionImmersionManager.onNiceGiftReceived(world, elara);
+            }
             total += taken;
             if (remainder.isEmpty()) ie.discard();
             else ie.setStack(remainder);

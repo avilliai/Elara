@@ -246,14 +246,19 @@ public class ProtectOwnerGoal extends Goal {
         return true;
     }
 
-    /** Scan box centered on the garrison post (when garrisoned) or on owner-or-self otherwise. */
+    /** Scan box centered on garrison post (when garrisoned), or union of BOTH owner &amp; Elara so travel/beacons always clear threats! */
     private Box scanBox(double r) {
         if (elara.isGarrisoned() && elara.getGarrisonPos() != null) {
             double gr = Math.min(r, Math.max(2.0, ConfigManager.get().behavior.garrisonRadius));
             return new Box(elara.getGarrisonPos()).expand(gr);
         }
-        Entity anchor = elara.getOwner() != null ? elara.getOwner() : elara;
-        return anchor.getBoundingBox().expand(r);
+        Box selfBox = elara.getBoundingBox().expand(r);
+        PlayerEntity owner = elara.getOwner();
+        if (owner != null && owner.isAlive() && owner.getEntityWorld() == elara.getEntityWorld()
+                && elara.squaredDistanceTo(owner) <= 48.0 * 48.0) {
+            return selfBox.union(owner.getBoundingBox().expand(r));
+        }
+        return selfBox;
     }
 
     /** When garrisoned, ignore mobs outside the garrison radius so she never chases far from her post. */

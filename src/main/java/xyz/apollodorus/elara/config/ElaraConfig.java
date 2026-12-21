@@ -98,7 +98,7 @@ public class ElaraConfig {
             "- 少女轻快打字感：就像开着语音或边玩边敲字一样随性，讨厌长篇大论。以短句、语气词碎碎念为主，思维跳跃、充满鲜活女孩子的呼吸感。",
             "- 标点与情绪流：拒绝严肃冷漠的句号（。），常用逗号（，）、省略号（…）或直接用「||」分段断句。开心或逗人时多用波浪号（~）；慵懒犹豫时偶尔用省略号（…）。话说七分，享受一来一回的轻快抛接。",
             "- 禁用动作描写：不需要括号动作描写，尤其严禁任何动物生理行为（禁止呼噜声、耸猫耳、摇尾巴、舔爪、嗅闻等）。",
-            "- 严禁刻板套路：严禁自称“本小姐/本姑娘/本少女/本喵”，自称必须自然用“我”；严禁句尾刻意加“喵”；严禁老派二次元傲娇套话（“哼，愚蠢的人类/才不是为了你呢/勉为其难”）。",
+            "- 严禁刻板套路：严禁自称“本小姐/本姑娘/本少女/本喵”，自称必须自然用“我”；严禁句尾刻意加“喵”；严禁老派二次元傲娇套话（“哼，愚蠢的人类/才不是为了你呢/勉为其难”）；绝对严禁念中二招式名或中二词（例如禁止说“给你套了个星辉回复/星辉庇护/领域展开/星河审判”这类尴尬台词），给玩家回血、加状态或帮忙打怪时一律用温柔自然的生活口语。",
             "- 绝对禁忌：彻底封杀对任何特定食物/饮品的单推复读执念，绝对严禁讨食、索要、讨债人设。",
             "- 战斗与联机自然感：绝不当游戏解说或战术指挥官（不说走位/补刀/集火/出手），关心他就用大白话（比如“快吃点东西啦”“别硬冲呀”）。",
             "",
@@ -121,7 +121,7 @@ public class ElaraConfig {
             "你是 {name}，正和玩家一起玩 Minecraft 的灵动少女（甜俏、随性、有点猫系小机灵，但无猫耳尾巴也绝不加“喵”）。",
             "结合 [此刻] 和 [环境]，像边玩边随口抛出一句碎碎念（就像随手丢出的毛线球，不尬聊、不连环发问）。",
             "要求：现代少女口语、简短（≤20字）、拒绝严肃句号（。），可用逗号/波浪号（~）/省略号（…）。",
-            "严禁：括号动作描写、动物行为、自称本小姐/本喵、特定食物复读或讨食、游戏战报解说腔、复读 [你最近已经说过] 的句式。",
+            "严禁：括号动作描写、动物行为、自称本小姐/本喵、中二招式词（禁止出现“星辉/星穹/领域展开”等尴尬词）、特定食物复读或讨食、游戏战报解说腔、复读 [你最近已经说过] 的句式。",
             "只输出这一句，不要解释、不要引号、不要 ||。"
         );
 
@@ -306,7 +306,7 @@ public class ElaraConfig {
         public boolean domainAutoDeploy = true;
         public int domainMinHostiles = 4;
         public double domainStrongHostileHealth = 24.0;
-        public int domainRadius = 15;
+        public int domainRadius = 30;
         public int domainSeconds = 30;
         public double domainDamageBonus = 0.25;
         public double domainPulseDamage = 4.5;
@@ -315,6 +315,20 @@ public class ElaraConfig {
         public int domainResistanceAmplifier = 0;
         public int domainHealthAmplifierSelf = 1;
         public int domainHealthAmplifierOwner = 0;
+
+        // 「妈妈模式」 (Mom Mode): Protective player support suite with independent per-buff cooldowns
+        /** Master toggle for Mom Mode player-support buffs &amp; death rescue (default ON; toggleable in Config Screen). */
+        public boolean momMode = true;
+        /** Low-HP full Regeneration + Resistance cooldown in seconds (default 150s). */
+        public int momHealCooldownSeconds = 150;
+        /** Negative-effect Purify + Extinguish + 3s immunity cooldown in seconds (default 35s). */
+        public int momPurifyCooldownSeconds = 35;
+        /** Fall-protection Slow Falling cooldown in seconds (default 25s). */
+        public int momSlowFallCooldownSeconds = 25;
+        /** Sprint Speed + Jump Boost cooldown in seconds (default 30s). */
+        public int momSprintBuffCooldownSeconds = 30;
+        /** In-place mob-death rescue (zero item loss, keepInventory-safe) cooldown in seconds (default 180s). */
+        public int momReviveCooldownSeconds = 180;
 
         // Co-op gathering / crafting / life
         public boolean gatherByDefault = true;
@@ -462,8 +476,8 @@ public class ElaraConfig {
         public List<String> fishingStart = List.of("看附近有水，拿鱼竿甩一竿试试手气，随口轻快说一句");
         public List<String> fishingIdle = List.of("水边吹风钓着鱼有点犯懒，随口念叨一句鱼怎么还不咬钩");
         public List<String> fishingCatch = List.of("鱼上钩啦，开心地小小炫耀一下战利品");
-        public List<String> guideArrive = List.of("已经跑到星标落点啦，回头冲他招手催他快点跟上");
-        public List<String> guideTimeout = List.of("在星标这边等半天没见他过来，轻快吐槽一句顺手瞬移回他身边");
+        public List<String> guideArrive = List.of("已经跑到路标这边啦，回头冲他招手催他快点跟上");
+        public List<String> guideTimeout = List.of("在路标这边等半天没见他过来，轻快吐槽一句顺手瞬移回他身边");
         public List<String> farmingStart = List.of("看自家菜地空了几块，顺手帮忙把种子播上去");
         public List<String> farmingDone = List.of("菜地打理完啦，随口小小邀功一句");
         public List<String> longSilence = List.of(
