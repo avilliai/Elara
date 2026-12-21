@@ -400,13 +400,14 @@ public final class SurvivalTechPlanner {
         }
 
         Task gatherTask = Task.obtain(rawItem, needCount);
-        if ( xyz.apollodorus.elara.entity.goal.WorkGoal.isGettable(gatherTask)
+        if (xyz.apollodorus.elara.entity.goal.WorkGoal.isGettable(gatherTask)
                 && xyz.apollodorus.elara.entity.goal.WorkGoal.hasNearbyTarget(elara, gatherTask)) {
-            pushPriorityTask(elara, gatherTask);
-            speakThrottled(elara, sw, reason + "，我先去把旁边的「" + WorkUtil.displayName(rawItem) + "」采过来~");
+            if (pushPriorityTask(elara, gatherTask)) {
+                speakThrottled(elara, sw, reason + "，我先去把旁边的「" + WorkUtil.displayName(rawItem) + "」采过来~");
+            }
             return new PlanOutcome(Status.STEP_QUEUED, "去采集" + WorkUtil.displayName(rawItem));
         }
-        return new PlanOutcome(Status.BLOCKED, "附近没找到「" + WorkUtil.displayName(rawItem) + "」矿脉或资源");
+        return new PlanOutcome(Status.BLOCKED, "附近没找到可见的「" + WorkUtil.displayName(rawItem) + "」矿脉或资源");
     }
 
     private static int countAnyAlternative(ElaraEntity elara, java.util.List<Item> alts) {
@@ -439,14 +440,13 @@ public final class SurvivalTechPlanner {
         BlockPos check = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 14,
             s -> s.isOf(Blocks.STONE) || s.isOf(Blocks.COBBLESTONE) || s.isOf(Blocks.DEEPSLATE) || s.isOf(Blocks.COBBLED_DEEPSLATE), null);
         if (check == null) return false;
-        pushPriorityTask(elara, Task.obtain(stoneTarget, Math.max(1, count)));
-        return true;
+        return pushPriorityTask(elara, Task.obtain(stoneTarget, Math.max(1, count)));
     }
 
     private static boolean queueNearestBlockTask(ServerWorld sw, ElaraEntity elara,
                                                  java.util.function.Predicate<BlockState> pred, Task task) {
         Set<BlockPos> exclude = new HashSet<>();
-        for (int tries = 0; tries < 12; tries++) {
+        for (int tries = 0; tries < 18; tries++) {
             BlockPos found = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 22, pred, exclude);
             if (found == null) return false;
             BlockState st = sw.getBlockState(found);
@@ -454,26 +454,35 @@ public final class SurvivalTechPlanner {
                 exclude.add(found);
                 continue;
             }
-            pushPriorityTask(elara, task);
-            return true;
+            if (WorkUtil.isOre(st) && !WorkUtil.isCaveVisible(sw, elara, found)) {
+                exclude.add(found);
+                continue;
+            }
+            return pushPriorityTask(elara, task);
         }
         return false;
     }
 
-    private static void pushPriorityTask(ElaraEntity elara, Task task) {
+    /** Returns {@code true} only if the task was newly queued (false if an identical task is already waiting). */
+    private static boolean pushPriorityTask(ElaraEntity elara, Task task) {
         for (Task existing : elara.getTasks()) {
-            if (existing.kind == task.kind && existing.item == task.item) return;
+            if (existing.kind == task.kind && existing.item == task.item) return false;
         }
         elara.setActiveTask(null);
         elara.getTasks().add(0, task);
+        return true;
     }
 
     private static final Map<UUID, Long> LAST_PLAN_SPEECH_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, String> LAST_PLAN_SPEECH_TEXT = new ConcurrentHashMap<>();
     private static void speakThrottled(ElaraEntity elara, ServerWorld sw, String msg) {
         long now = sw.getTime();
         Long prev = LAST_PLAN_SPEECH_TICK.get(elara.getUuid());
-        if (prev == null || now - prev >= 160L) {
+        String prevMsg = LAST_PLAN_SPEECH_TEXT.get(elara.getUuid());
+        long minGap = msg.equals(prevMsg) ? 900L : 240L;
+        if (prev == null || now - prev >= minGap) {
             LAST_PLAN_SPEECH_TICK.put(elara.getUuid(), now);
+            LAST_PLAN_SPEECH_TEXT.put(elara.getUuid(), msg);
             SpeechBus.speak(elara, msg);
         }
     }

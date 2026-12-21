@@ -23,10 +23,30 @@ import xyz.apollodorus.elara.platform.ElaraPlatform;
 public final class SpeechBus {
     private SpeechBus() {}
 
+    /** Global anti-parrot dedup: suppresses identical repeated lines (even interleaved A->B->A) within 35 seconds. */
+    private static final java.util.Map<java.util.UUID, java.util.LinkedHashMap<String, Long>> RECENT_LINES =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long DEDUP_WINDOW_MS = 35_000L;
+
     public static void speak(ElaraEntity elara, String text) {
         if (elara == null || text == null || text.isBlank()) return;
         MinecraftServer server = elara.getEntityWorld().getServer();
         if (server == null) return;
+
+        String norm = text.trim();
+        long nowMs = System.currentTimeMillis();
+        var recent = RECENT_LINES.computeIfAbsent(elara.getUuid(), k -> new java.util.LinkedHashMap<>(12, 0.75f, true));
+        synchronized (recent) {
+            Long lastMs = recent.get(norm);
+            if (lastMs != null && (nowMs - lastMs) < DEDUP_WINDOW_MS) {
+                return;
+            }
+            recent.put(norm, nowMs);
+            if (recent.size() > 10) {
+                var it = recent.entrySet().iterator();
+                if (it.hasNext()) { it.next(); it.remove(); }
+            }
+        }
 
         ElaraConfig cfg = ConfigManager.get();
         String name = elara.getEffectiveDisplayName();

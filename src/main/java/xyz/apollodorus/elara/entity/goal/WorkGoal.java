@@ -293,6 +293,9 @@ public class WorkGoal extends Goal {
                 return;
             } else {
                 // STEP_QUEUED (e.g. SmeltInFurnaceGoal started or mining iron/stone/coal queued!)
+                // Put a short cooldown on re-evaluating this same unharvestable ore while executing the queued step
+                // (cleared immediately once toolUpgradeEpoch advances after crafting the upgraded pickaxe!).
+                unupgradeableUntil.put(highPos, now + 360L);
                 return;
             }
         }
@@ -792,11 +795,17 @@ public class WorkGoal extends Goal {
         int radius = ConfigManager.get().behavior.workSearchRadius;
         World world = elara.getEntityWorld();
         Set<BlockPos> exclude = new HashSet<>();
-        for (int tries = 0; tries < 12; tries++) {
+        for (int tries = 0; tries < 24; tries++) {
             BlockPos p = WorkUtil.findNearestBlock(world, elara.getBlockPos(), radius, pred, exclude);
             if (p == null) return false;
             BlockState st = world.getBlockState(p);
             if (WorkUtil.isLog(st) && !WorkUtil.isNaturalTreeLog(world, p)) {
+                exclude.add(p);
+                continue;
+            }
+            // Must match findTargetFor()'s cave-visibility check so SurvivalTechPlanner NEVER queues
+            // an impossible gather task for an invisible buried ore and loops forever!
+            if (WorkUtil.isOre(st) && !WorkUtil.isCaveVisible(world, elara, p)) {
                 exclude.add(p);
                 continue;
             }
