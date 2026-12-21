@@ -3,13 +3,20 @@ package xyz.apollodorus.elara.entity.work;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.tag.FluidTags;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import xyz.apollodorus.elara.combat.AbilityManager;
+import xyz.apollodorus.elara.combat.ElaraCombatEngine;
 import xyz.apollodorus.elara.config.ElaraConfig;
+import xyz.apollodorus.elara.entity.CompanionImmersionManager;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
 /**
@@ -48,8 +55,6 @@ public final class PathAssist {
     public boolean tickToward(ServerWorld world, ElaraEntity elara, ElaraConfig.Behavior b, BlockPos target) {
         if (blocksUsed >= b.pathAssistBlocksMax) return false;
         if (elara.isFormTwo()) return false;
-        // NEVER pillar/bridge underneath herself while holding the player's hand (would leave the player stranded below!)
-        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isHoldingHands(elara)) return false;
         // NEVER place stepping/pillar/bridge blocks while swimming or underwater!
         if (elara.isTouchingWater() || elara.isSubmergedInWater() || elara.isFreeSwimming()) return false;
         BlockPos foot = elara.getBlockPos();
@@ -121,6 +126,13 @@ public final class PathAssist {
                         elara.getNavigation().stop();
                         elara.setVelocity(0, 0, 0);
                         elara.requestTeleport(foot.getX() + 0.5, foot.getY() + 1.02, foot.getZ() + 0.5);
+                        // Hand-in-Hand Dual Starlight Lift! When holding the player's hand, raise a matching
+                        // Starlight pillar block right beneath the player so BOTH rise smoothly together hands-free!
+                        if (CompanionImmersionManager.isHoldingHands(elara)
+                                && elara.getOwner() instanceof ServerPlayerEntity owner
+                                && owner.isAlive() && !owner.isSleeping() && !owner.hasVehicle()) {
+                            liftHandHeldOwnerUp(world, elara, owner, foot, nearHome);
+                        }
                         return true;
                     }
                 }
@@ -142,10 +154,81 @@ public final class PathAssist {
         if (!world.getBlockState(stepGround).isSolidBlock(world, stepGround)
                 && world.getBlockState(stepFoot).isReplaceable()) {
             if (placeCooldown > 0) { placeCooldown--; return true; }
-            return placeSteppingBlock(world, elara, stepGround);
+            boolean ok = placeSteppingBlock(world, elara, stepGround);
+            // While holding hands, widen the bridge by 1 adjacent block so the hands-free player glides cleanly beside her!
+            if (ok && CompanionImmersionManager.isHoldingHands(elara)) {
+                BlockPos sideGround = stepGround.offset(dir.rotateYClockwise());
+                if (!world.getBlockState(sideGround).isSolidBlock(world, sideGround)
+                        && world.getFluidState(sideGround).isEmpty()
+                        && world.getBlockState(sideGround.up()).isReplaceable()) {
+                    AbilityManager.blocks().place(world, sideGround, world.getTime() + TRANSIENT_LIFETIME, null);
+                }
+            }
+            return ok;
         }
 
         return false;
+    }
+
+    /**
+     * Twin Starlight Pillar Lift while holding hands: places a matching transient Starlight Block right underneath
+     * the player (or beside Elara's pillar if slightly trailing) and lifts the player smoothly up in unison with Elara!
+     */
+    private void liftHandHeldOwnerUp(ServerWorld world, ElaraEntity elara, ServerPlayerEntity owner,
+                                     BlockPos elaraPillarFoot, boolean nearHome) {
+        BlockPos ownerFoot = owner.getBlockPos();
+        // If player is close & roughly on the same elevation, place a twin pillar right under their own feet!
+        if (ownerFoot.getSquaredDistance(elaraPillarFoot) <= 10.0 && Math.abs(ownerFoot.getY() - elaraPillarFoot.getY()) <= 1) {
+            if (!nearHome && blocksStep(world, ownerFoot.up(2))) {
+                BlockState st = world.getBlockState(ownerFoot.up(2));
+                if (!isProtected(st)) WorkUtil.breakBlock(world, elara, ownerFoot.up(2));
+            }
+            if (hasHeadroom(world, ownerFoot)) {
+                if (!ownerFoot.equals(elaraPillarFoot)
+                        && (world.getBlockState(ownerFoot).isAir() || world.getBlockState(ownerFoot).isReplaceable())
+                        && !world.getFluidState(ownerFoot).isIn(FluidTags.WATER)) {
+                    AbilityManager.blocks().place(world, ownerFoot, world.getTime() + TRANSIENT_LIFETIME, null);
+                }
+                double liftY = ownerFoot.getY() + 1.02;
+                owner.requestTeleport(owner.getX(), liftY, owner.getZ());
+                owner.fallDistance = 0.0f;
+                spawnTwinLiftFx(world, owner.getX(), liftY, owner.getZ());
+                return;
+            }
+        }
+        // Fallback if player trailed slightly behind or had an overhead block: gently lift onto an adjacent twin block right beside Elara!
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            BlockPos sideFoot = elaraPillarFoot.offset(d);
+            if (!nearHome && blocksStep(world, sideFoot.up(2))) {
+                BlockState st = world.getBlockState(sideFoot.up(2));
+                if (!isProtected(st)) WorkUtil.breakBlock(world, elara, sideFoot.up(2));
+            }
+            if (hasHeadroom(world, sideFoot) && !world.getFluidState(sideFoot).isIn(FluidTags.WATER)) {
+                if (world.getBlockState(sideFoot).isAir() || world.getBlockState(sideFoot).isReplaceable()) {
+                    AbilityManager.blocks().place(world, sideFoot, world.getTime() + TRANSIENT_LIFETIME, null);
+                }
+                double lx = sideFoot.getX() + 0.5;
+                double ly = sideFoot.getY() + 1.02;
+                double lz = sideFoot.getZ() + 0.5;
+                owner.requestTeleport(lx, ly, lz);
+                owner.fallDistance = 0.0f;
+                spawnTwinLiftFx(world, lx, ly, lz);
+                return;
+            }
+        }
+        // Last resort: share Elara's exact pillar top cleanly
+        double lx = elaraPillarFoot.getX() + 0.5;
+        double ly = elaraPillarFoot.getY() + 1.02;
+        double lz = elaraPillarFoot.getZ() + 0.5;
+        owner.requestTeleport(lx, ly, lz);
+        owner.fallDistance = 0.0f;
+        spawnTwinLiftFx(world, lx, ly, lz);
+    }
+
+    private static void spawnTwinLiftFx(ServerWorld world, double x, double y, double z) {
+        world.spawnParticles(new DustParticleEffect(0x8CE2FF, 1.0f), x, y + 0.05, z, 6, 0.3, 0.05, 0.3, 0.02);
+        world.spawnParticles(ParticleTypes.END_ROD, x, y + 0.1, z, 3, 0.25, 0.05, 0.25, 0.03);
+        ElaraCombatEngine.playSfx(world, x, y, z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.45f, 1.65f);
     }
 
     private enum DropSafety { SAFE_GROUND, DEEP_AIR, LAVA_BELOW, VOID_BELOW }
