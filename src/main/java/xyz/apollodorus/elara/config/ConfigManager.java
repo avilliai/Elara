@@ -39,7 +39,7 @@ public final class ConfigManager {
         .create();
 
     private static volatile ElaraConfig config = new ElaraConfig();
-    public static final int CURRENT_CONFIG_VERSION = 4;
+    public static final int CURRENT_CONFIG_VERSION = 5;
 
     private ConfigManager() {}
 
@@ -67,6 +67,9 @@ public final class ConfigManager {
             if (loaded == null) loaded = new ElaraConfig();
             sanitizeDefaults(loaded);
             if (loaded.configVersion < CURRENT_CONFIG_VERSION) {
+                if (loaded.configVersion < 5 && loaded.behavior != null && loaded.behavior.reviveMaxCost > 10) {
+                    loaded.behavior.reviveMaxCost = 10;
+                }
                 loaded.configVersion = CURRENT_CONFIG_VERSION;
                 save(loaded);
             }
@@ -91,6 +94,7 @@ public final class ConfigManager {
         if (c.rag == null) c.rag = new ElaraConfig.Rag();
         if (c.tts == null) c.tts = new ElaraConfig.Tts();
         if (c.bridge == null) c.bridge = new ElaraConfig.Bridge();
+        if (c.multiplayer == null) c.multiplayer = new ElaraConfig.Multiplayer();
         if (c.behavior == null) c.behavior = new ElaraConfig.Behavior();
         if (c.prompts == null) c.prompts = new ElaraConfig.Prompts();
         if (c.persona.displayName == null || c.persona.displayName.isBlank()) c.persona.displayName = "Elara";
@@ -138,6 +142,18 @@ public final class ConfigManager {
         if (c.behavior.enabledModdedOres == null) {
             c.behavior.enabledModdedOres = new ArrayList<>();
         }
+
+        if (c.behavior.reviveBaseCost < 0) c.behavior.reviveBaseCost = 1;
+        if (c.behavior.reviveMaxCost <= 0) c.behavior.reviveMaxCost = 10;
+
+        if (c.multiplayer.chatTriggerMode == null || c.multiplayer.chatTriggerMode.isBlank()) {
+            c.multiplayer.chatTriggerMode = "auto";
+        }
+        if (c.multiplayer.mentionPrefix == null || c.multiplayer.mentionPrefix.isBlank()) {
+            c.multiplayer.mentionPrefix = "@";
+        }
+        if (c.multiplayer.chatCooldownSeconds < 0) c.multiplayer.chatCooldownSeconds = 2;
+        if (c.multiplayer.maxConcurrentLlmThreads < 2) c.multiplayer.maxConcurrentLlmThreads = 8;
 
         if (c.bridge.adapterSource == null || c.bridge.adapterSource.isBlank()) c.bridge.adapterSource = "minecraft";
         if (c.bridge.httpHost == null || c.bridge.httpHost.isBlank()) c.bridge.httpHost = "127.0.0.1";

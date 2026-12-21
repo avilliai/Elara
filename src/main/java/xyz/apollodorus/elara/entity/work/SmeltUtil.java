@@ -9,7 +9,6 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.recipe.AbstractCookingRecipe;
-import net.minecraft.recipe.Ingredient;
 import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.recipe.RecipeType;
 import net.minecraft.recipe.ServerRecipeManager;
@@ -31,10 +30,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Physical Furnace &amp; Smelting Knowledge Helper:
+ * Physical Furnace / Blast Furnace / Smoker Knowledge Helper (Vanilla + Modpack compatible):
  * <ul>
- *   <li>Indexes all {@link RecipeType#SMELTING} recipes (preserving raw_iron/raw_gold priority over ore blocks).</li>
- *   <li>Finds nearby placed {@link Blocks#FURNACE} / {@link Blocks#BLAST_FURNACE} or crafts &amp; places a real Furnace block from 8 cobblestone/deepslate!</li>
+ *   <li>Indexes ALL {@link RecipeType#SMELTING}, {@link RecipeType#BLASTING}, and {@link RecipeType#SMOKING} recipes
+ *       (so modded Blast-Furnace-only alloys and Smoker-only foods are fully supported!).</li>
+ *   <li>Finds nearby compatible {@link Blocks#FURNACE} / {@link Blocks#BLAST_FURNACE} / {@link Blocks#SMOKER}, or crafts
+ *       &amp; places the appropriate station block automatically.</li>
  *   <li>Tracks real fuel capacity (coal, charcoal, lava, planks, logs) while reserving sticks needed for tool handles.</li>
  * </ul>
  */
@@ -66,6 +67,7 @@ public final class SmeltUtil {
     public static boolean isSmeltableResult(Item item) {
         if (item == null) return false;
         if (RAW_SOURCES.containsKey(item)) return true;
+        if (bySmeltOutput != null && bySmeltOutput.containsKey(item)) return true;
         String name = Registries.ITEM.getId(item).getPath();
         return name.endsWith("_ingot") || name.startsWith("cooked_");
     }
@@ -74,6 +76,13 @@ public final class SmeltUtil {
         if (item == null) return null;
         Item known = RAW_SOURCES.get(item);
         if (known != null) return known;
+        if (bySmeltOutput != null) {
+            List<AbstractCookingRecipe> list = bySmeltOutput.get(item);
+            if (list != null && !list.isEmpty()) {
+                RegistryEntry<Item> first = list.get(0).ingredient().getMatchingItems().findFirst().orElse(null);
+                if (first != null && first.value() != Items.AIR) return first.value();
+            }
+        }
         String name = Registries.ITEM.getId(item).getPath();
         if (name.contains("iron")) return Items.RAW_IRON;
         if (name.contains("gold")) return Items.RAW_GOLD;
@@ -86,11 +95,16 @@ public final class SmeltUtil {
         Map<Item, List<AbstractCookingRecipe>> map = new HashMap<>();
         RegistryWrapper.WrapperLookup reg = sw.getRegistryManager();
         for (RecipeEntry<?> entry : rm.values()) {
-            if (entry.value() instanceof AbstractCookingRecipe acr && acr.getType() == RecipeType.SMELTING) {
-                ItemStack outStack = acr.craft(new SingleStackRecipeInput(ItemStack.EMPTY), reg);
-                if (!outStack.isEmpty()) {
-                    map.computeIfAbsent(outStack.getItem(), k -> new ArrayList<>()).add(acr);
-                }
+            if (entry.value() instanceof AbstractCookingRecipe acr
+                    && (acr.getType() == RecipeType.SMELTING
+                        || acr.getType() == RecipeType.BLASTING
+                        || acr.getType() == RecipeType.SMOKING)) {
+                try {
+                    ItemStack outStack = acr.craft(new SingleStackRecipeInput(ItemStack.EMPTY), reg);
+                    if (outStack != null && !outStack.isEmpty()) {
+                        map.computeIfAbsent(outStack.getItem(), k -> new ArrayList<>()).add(acr);
+                    }
+                } catch (Throwable ignored) {}
             }
         }
         for (List<AbstractCookingRecipe> list : map.values()) {
@@ -101,14 +115,16 @@ public final class SmeltUtil {
     }
 
     private static int smeltRecipePriority(AbstractCookingRecipe acr) {
+        int typeBias = (acr.getType() == RecipeType.SMELTING) ? 0
+            : (acr.getType() == RecipeType.BLASTING ? 15 : 18);
         RegistryEntry<Item> first = acr.ingredient().getMatchingItems().findFirst().orElse(null);
-        if (first == null) return 10;
+        if (first == null) return typeBias + 10;
         String p = Registries.ITEM.getId(first.value()).getPath();
-        if (p.startsWith("raw_")) return 0; // Prefer raw_iron over iron_ore / iron_chestplate!
-        if (p.endsWith("_ore")) return 2;
+        if (p.startsWith("raw_")) return typeBias; // Prefer raw_iron/raw_zinc over ore blocks or armor!
+        if (p.endsWith("_ore")) return typeBias + 2;
         if (p.contains("helmet") || p.contains("chestplate") || p.contains("leggings") || p.contains("boots")
-                || p.contains("sword") || p.contains("pickaxe") || p.contains("axe")) return 50; // Never melt armor!
-        return 5;
+                || p.contains("sword") || p.contains("pickaxe") || p.contains("axe")) return typeBias + 50; // Never melt gear!
+        return typeBias + 5;
     }
 
     public static List<AbstractCookingRecipe> findSmeltRecipes(ServerWorld sw, Item targetItem) {
@@ -121,6 +137,45 @@ public final class SmeltUtil {
     public static AbstractCookingRecipe findSmeltRecipe(ServerWorld sw, Item targetItem) {
         List<AbstractCookingRecipe> list = findSmeltRecipes(sw, targetItem);
         return list.isEmpty() ? null : list.get(0);
+    }
+
+    /** Returns the preferred station block required to cook {@code targetItem} ({@code FURNACE}, {@code BLAST_FURNACE}, or {@code SMOKER}). */
+    public static Block requiredStationFor(ServerWorld sw, Item targetItem) {
+        List<AbstractCookingRecipe> list = findSmeltRecipes(sw, targetItem);
+        boolean hasSmelt = false, hasBlast = false, hasSmoke = false;
+        for (AbstractCookingRecipe r : list) {
+            if (r.getType() == RecipeType.SMELTING) hasSmelt = true;
+            else if (r.getType() == RecipeType.BLASTING) hasBlast = true;
+            else if (r.getType() == RecipeType.SMOKING) hasSmoke = true;
+        }
+        if (hasSmelt) return Blocks.FURNACE;
+        if (hasBlast) return Blocks.BLAST_FURNACE;
+        if (hasSmoke) return Blocks.SMOKER;
+        return Blocks.FURNACE;
+    }
+
+    /** Finds any smeltable/blastable/smokable output Item whose raw input Elara currently carries (vanilla OR modded!). */
+    public static Item findAnySmeltableOutputInInventory(ServerWorld sw, ElaraEntity elara) {
+        MinecraftServer server = sw.getServer();
+        if (server == null || elara == null) return null;
+        ensureSmeltCache(server.getRecipeManager(), sw);
+        if (bySmeltOutput == null || bySmeltOutput.isEmpty()) return null;
+        SimpleInventory inv = elara.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            ItemStack s = inv.getStack(i);
+            if (s.isEmpty() || s.isDamageable()) continue;
+            // Skip wood logs/planks so she doesn't burn building wood into charcoal unless explicitly asked
+            if (s.isIn(ItemTags.LOGS) || s.isIn(ItemTags.PLANKS)) continue;
+            SingleStackRecipeInput in = new SingleStackRecipeInput(s);
+            for (Map.Entry<Item, List<AbstractCookingRecipe>> en : bySmeltOutput.entrySet()) {
+                for (AbstractCookingRecipe r : en.getValue()) {
+                    if (r.matches(in, sw)) {
+                        return en.getKey();
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** Counts how many matching raw inputs Elara currently holds in her inventory for smelting {@code targetItem}. */
@@ -157,33 +212,56 @@ public final class SmeltUtil {
         return false;
     }
 
-    /** Finds the nearest placed Furnace / Blast Furnace within {@code radius} suitable for {@code targetOutput}. */
+    /** Finds the nearest placed Furnace / Blast Furnace / Smoker compatible with {@code targetOutput}'s actual recipes! */
     public static BlockPos findNearestFurnace(ServerWorld sw, BlockPos center, int radius, Item targetOutput) {
-        boolean isOreMetal = targetOutput == Items.IRON_INGOT || targetOutput == Items.GOLD_INGOT || targetOutput == Items.COPPER_INGOT;
-        boolean isFood = targetOutput != null && Registries.ITEM.getId(targetOutput).getPath().startsWith("cooked_");
+        List<AbstractCookingRecipe> recipes = findSmeltRecipes(sw, targetOutput);
+        boolean allowFurnace = false, allowBlast = false, allowSmoker = false;
+        for (AbstractCookingRecipe r : recipes) {
+            if (r.getType() == RecipeType.SMELTING) allowFurnace = true;
+            else if (r.getType() == RecipeType.BLASTING) allowBlast = true;
+            else if (r.getType() == RecipeType.SMOKING) allowSmoker = true;
+        }
+        if (!allowFurnace && !allowBlast && !allowSmoker) {
+            allowFurnace = true;
+            allowBlast = targetOutput == Items.IRON_INGOT || targetOutput == Items.GOLD_INGOT || targetOutput == Items.COPPER_INGOT;
+            allowSmoker = targetOutput != null && Registries.ITEM.getId(targetOutput).getPath().startsWith("cooked_");
+        }
+        final boolean fOk = allowFurnace, bOk = allowBlast, sOk = allowSmoker;
         return WorkUtil.findNearestBlock(sw, center, radius, st -> {
             Block b = st.getBlock();
-            if (b == Blocks.FURNACE) return true;
-            if (isOreMetal && b == Blocks.BLAST_FURNACE) return true;
-            if (isFood && b == Blocks.SMOKER) return true;
+            if (fOk && b == Blocks.FURNACE) return true;
+            if (bOk && b == Blocks.BLAST_FURNACE) return true;
+            if (sOk && b == Blocks.SMOKER) return true;
             return false;
         }, null);
     }
 
-    /** Finds an existing nearby Furnace or crafts &amp; places a real {@link Blocks#FURNACE} on solid ground! */
+    /** Finds an existing nearby compatible Furnace/Blaster/Smoker or crafts &amp; places one on solid ground! */
     public static BlockPos ensurePlacedFurnace(ServerWorld sw, ElaraEntity elara, Item targetOutput) {
         BlockPos existing = findNearestFurnace(sw, elara.getBlockPos(), 14, targetOutput);
         if (existing != null) return existing;
 
-        if (elara.countItem(Items.FURNACE) == 0 && elara.countItem(Items.BLAST_FURNACE) == 0) {
-            if (!CraftUtil.craft(elara, Items.FURNACE, 1).ok()) {
-                return null;
+        Block reqBlock = requiredStationFor(sw, targetOutput);
+        Item reqItem = reqBlock.asItem();
+
+        if (elara.countItem(reqItem) == 0) {
+            // If regular furnace is allowed and she already carries a Blast Furnace for a blastable ore, allow it too
+            if (reqBlock == Blocks.FURNACE && elara.countItem(Items.BLAST_FURNACE) > 0
+                    && findSmeltRecipes(sw, targetOutput).stream().anyMatch(r -> r.getType() == RecipeType.BLASTING)) {
+                reqBlock = Blocks.BLAST_FURNACE;
+                reqItem = Items.BLAST_FURNACE;
+            } else if (reqBlock == Blocks.FURNACE && elara.countItem(Items.SMOKER) > 0
+                    && findSmeltRecipes(sw, targetOutput).stream().anyMatch(r -> r.getType() == RecipeType.SMOKING)) {
+                reqBlock = Blocks.SMOKER;
+                reqItem = Items.SMOKER;
+            } else {
+                if (!CraftUtil.craft(elara, reqItem, 1).ok()) {
+                    return null;
+                }
+                SpeechBus.speak(elara, "顺手搓了个「" + WorkUtil.displayName(reqItem) + "」，放在这儿烧东西咯~");
             }
-            SpeechBus.speak(elara, "用圆石搓了个熔炉，放在这儿烧东西咯~");
         }
-        Item fItem = elara.countItem(Items.FURNACE) > 0 ? Items.FURNACE : Items.BLAST_FURNACE;
-        Block fBlock = fItem == Items.FURNACE ? Blocks.FURNACE : Blocks.BLAST_FURNACE;
-        return CraftUtil.placeUtilityBlockNearby(sw, elara, fBlock, fItem);
+        return CraftUtil.placeUtilityBlockNearby(sw, elara, reqBlock, reqItem);
     }
 
     /** Approximate number of items Elara can smelt with her current spare fuel (reserving 2 sticks/planks if needed for tools). */
@@ -212,14 +290,12 @@ public final class SmeltUtil {
     /** Picks the best fuel slot in Elara's inventory (prefers coal/charcoal over wood!). */
     public static int findBestFuelSlot(ElaraEntity elara, boolean reserveWoodForStick) {
         SimpleInventory inv = elara.getInventory();
-        // Priority 1: Coal / Charcoal / Coal Block / Blaze Rod
         for (int i = 0; i < inv.size(); i++) {
             ItemStack s = inv.getStack(i);
             if (s.isEmpty()) continue;
             Item it = s.getItem();
             if (it == Items.COAL || it == Items.CHARCOAL || it == Items.COAL_BLOCK || it == Items.BLAZE_ROD) return i;
         }
-        // Convert excess logs to planks before burning raw logs (1 log = 1.5 items, 4 planks = 6 items -> 4x fuel efficiency!)
         if (CraftUtil.countLogs(elara) > 0 && CraftUtil.countPlanks(elara) < 4) {
             CraftUtil.craftAnyPlanks(elara, 4);
         }
@@ -233,7 +309,6 @@ public final class SmeltUtil {
         return -1;
     }
 
-    /** Checks if a placed furnace already has active burn time or fuel in slot 1, or finished items in slot 2. */
     public static int countOutputInFurnace(ServerWorld sw, BlockPos furnacePos, Item targetItem) {
         if (furnacePos == null) return 0;
         if (sw.getBlockEntity(furnacePos) instanceof AbstractFurnaceBlockEntity be) {
@@ -243,7 +318,6 @@ public final class SmeltUtil {
         return 0;
     }
 
-    /** Queues a physical furnace smelting job via {@link xyz.apollodorus.elara.entity.goal.SmeltInFurnaceGoal}! */
     public static boolean trySmeltInInventory(ElaraEntity elara, Item targetItem) {
         return startPhysicalSmelt(elara, targetItem, 3, null).ok();
     }
@@ -268,7 +342,8 @@ public final class SmeltUtil {
         }
         BlockPos fPos = ensurePlacedFurnace(sw, elara, targetItem);
         if (fPos == null) {
-            return new SmeltResult(false, 0, "缺少熔炉(需8块圆石/深板岩)");
+            Block req = requiredStationFor(sw, targetItem);
+            return new SmeltResult(false, 0, "缺少「" + WorkUtil.displayName(req.asItem()) + "」");
         }
         elara.setActiveSmeltJob(new xyz.apollodorus.elara.entity.goal.SmeltInFurnaceGoal.SmeltJob(
             fPos, targetItem, Math.max(1, neededCount), craftAfter));

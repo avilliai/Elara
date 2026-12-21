@@ -35,6 +35,8 @@ public class ElaraEntityRenderer
         state.starSigils = entity.getStarSigils();
         state.renderAge = entity.age + tickDelta;
         state.sleeping = entity.getPose() == EntityPose.SLEEPING;
+        state.skinF1 = entity.getSyncedSkinF1();
+        state.skinF2 = entity.getSyncedSkinF2();
     }
 
     @Override
@@ -53,6 +55,12 @@ public class ElaraEntityRenderer
 
     @Override
     public Identifier getTexture(ElaraRenderState state) {
-        return state.formTwo ? ElaraClient.SKIN2 : ElaraClient.SKIN;
+        if (ElaraClient.FORCE_PREVIEW_FORM2 != null) {
+            return state.formTwo ? ElaraClient.SKIN2 : ElaraClient.SKIN;
+        }
+        if (state.formTwo) {
+            return xyz.apollodorus.elara.client.SkinManager.resolveCachedTexture(state.skinF2, ElaraClient.SKIN2);
+        }
+        return xyz.apollodorus.elara.client.SkinManager.resolveCachedTexture(state.skinF1, ElaraClient.SKIN);
     }
 }

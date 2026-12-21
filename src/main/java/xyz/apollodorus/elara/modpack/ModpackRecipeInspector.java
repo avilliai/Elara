@@ -4,6 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.inventory.Inventory;
+import net.minecraft.inventory.SidedInventory;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
@@ -31,6 +34,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.context.ContextParameterMap;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.work.CraftUtil;
@@ -232,6 +236,161 @@ public final class ModpackRecipeInspector {
             return true;
         }
         return false;
+    }
+
+    public record StationAction(boolean handled, boolean produced, String message) {}
+
+    /**
+     * Universal Container-Based Modded Machine Bridge:
+     * When all ingredients for a non-vanilla modded recipe are ready and a matching workstation block exists nearby:
+     * <ol>
+     *   <li>If its {@link BlockEntity} implements {@link Inventory} / {@link SidedInventory} (covering modded alloy furnaces,
+     *       crushers, grinders, cooking pots, centrifuges, etc.), first extracts any finished {@code targetItem}, or atomically
+     *       loads 1 batch of required ingredients into valid input slots!</li>
+     *   <li>Otherwise walks up to the machine and reports cleanly that ingredients are ready in her backpack.</li>
+     * </ol>
+     */
+    public static StationAction tryInteractModdedStation(ServerWorld sw, ElaraEntity elara, UniversalRecipeNode node, int missingCount) {
+        if (sw == null || elara == null || node == null || node.stationBlock() == null) {
+            return new StationAction(false, false, "");
+        }
+        BlockPos stPos = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, s -> s.isOf(node.stationBlock()), null);
+        if (stPos == null) return new StationAction(false, false, "");
+
+        elara.getNavigation().startMovingTo(stPos.getX() + 0.5, stPos.getY(), stPos.getZ() + 0.5, 1.1);
+        BlockEntity be = sw.getBlockEntity(stPos);
+        if (!(be instanceof Inventory machineInv) || machineInv.size() <= 0) {
+            return new StationAction(true, false,
+                "做「" + WorkUtil.displayName(node.outputItem()) + "」的前置原料我都备齐在包里啦！这步需要用旁边的【"
+                + node.stationName() + "】加工（" + node.recipeTypeId() + "），我走过去了，你帮我操作一下呗~");
+        }
+
+        // 1. Check if finished target items are already waiting inside the machine -> collect them!
+        int collected = collectFromMachine(sw, elara, machineInv, node.outputItem(), Math.max(1, missingCount));
+        if (collected > 0) {
+            be.markDirty();
+            elara.swingHand(Hand.MAIN_HAND);
+            return new StationAction(true, true,
+                "我从旁边的【" + node.stationName() + "】取出 " + collected + " 个「" + WorkUtil.displayName(node.outputItem()) + "」啦~");
+        }
+
+        // 2. Atomically load 1 batch of ingredients into valid machine input slots (rollback cleanly if any slot rejects!)
+        SimpleInventory einv = elara.getInventory();
+        List<ItemStack> elaraSnap = new ArrayList<>(einv.size());
+        for (int i = 0; i < einv.size(); i++) elaraSnap.add(einv.getStack(i).copy());
+        List<ItemStack> machSnap = new ArrayList<>(machineInv.size());
+        for (int i = 0; i < machineInv.size(); i++) machSnap.add(machineInv.getStack(i).copy());
+
+        boolean loadedAll = true;
+        for (IngredientSlot slotReq : node.ingredients()) {
+            int rem = slotReq.count();
+            for (int i = 0; i < einv.size() && rem > 0; i++) {
+                ItemStack s = einv.getStack(i);
+                if (s.isEmpty() || !slotReq.alternatives().contains(s.getItem())) continue;
+                int take = Math.min(rem, s.getCount());
+                ItemStack piece = s.copyWithCount(take);
+                int inserted = insertIntoMachine(machineInv, piece);
+                if (inserted > 0) {
+                    s.decrement(inserted);
+                    if (s.isEmpty()) einv.setStack(i, ItemStack.EMPTY);
+                    rem -= inserted;
+                }
+            }
+            if (rem > 0) {
+                loadedAll = false;
+                break;
+            }
+        }
+
+        if (loadedAll) {
+            be.markDirty();
+            elara.swingHand(Hand.MAIN_HAND);
+            return new StationAction(true, false,
+                "我把做「" + WorkUtil.displayName(node.outputItem()) + "」的原料放进旁边的【" + node.stationName() + "】里开始加工啦，等会儿去收成品~");
+        }
+
+        // Rollback atomically so we never leave half-stuffed items or lose anything
+        for (int i = 0; i < einv.size(); i++) einv.setStack(i, elaraSnap.get(i));
+        for (int i = 0; i < machineInv.size(); i++) machineInv.setStack(i, machSnap.get(i));
+        return new StationAction(true, false,
+            "做「" + WorkUtil.displayName(node.outputItem()) + "」的前置原料我都备齐在包里啦！旁边的【"
+            + node.stationName() + "】目前没法自动投料（可能已满或需要特殊交互），我走过去了，你帮我投一下呗~");
+    }
+
+    private static int collectFromMachine(ServerWorld sw, ElaraEntity elara, Inventory mach, Item target, int want) {
+        int takenTotal = 0;
+        int[] candidateSlots;
+        if (mach instanceof SidedInventory sided) {
+            candidateSlots = sided.getAvailableSlots(Direction.DOWN);
+        } else {
+            candidateSlots = new int[mach.size()];
+            for (int i = 0; i < mach.size(); i++) candidateSlots[i] = i;
+        }
+        for (int slot : candidateSlots) {
+            if (takenTotal >= want) break;
+            if (slot < 0 || slot >= mach.size()) continue;
+            ItemStack st = mach.getStack(slot);
+            if (st.isEmpty() || !st.isOf(target)) continue;
+            if (mach instanceof SidedInventory sided && !sided.canExtract(slot, st, Direction.DOWN)) continue;
+            int take = Math.min(want - takenTotal, st.getCount());
+            ItemStack pulled = st.split(take);
+            if (st.isEmpty()) mach.setStack(slot, ItemStack.EMPTY);
+            ItemStack rem = elara.addToInventory(pulled);
+            if (!rem.isEmpty()) elara.dropStack(sw, rem);
+            takenTotal += take;
+        }
+        return takenTotal;
+    }
+
+    private static int insertIntoMachine(Inventory mach, ItemStack toInsert) {
+        if (toInsert == null || toInsert.isEmpty()) return 0;
+        int orig = toInsert.getCount();
+        ItemStack remaining = toInsert.copy();
+
+        Direction[] dirs = { Direction.UP, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST };
+        int[] slots;
+        Direction chosenDir = Direction.UP;
+        if (mach instanceof SidedInventory sided) {
+            int[] best = new int[0];
+            for (Direction d : dirs) {
+                int[] arr = sided.getAvailableSlots(d);
+                if (arr != null && arr.length > 0) {
+                    best = arr;
+                    chosenDir = d;
+                    break;
+                }
+            }
+            slots = best;
+        } else {
+            slots = new int[mach.size()];
+            for (int i = 0; i < mach.size(); i++) slots[i] = i;
+        }
+
+        // Pass 1: stack onto matching partial slots; Pass 2: place into empty valid slots
+        for (int pass = 0; pass < 2 && !remaining.isEmpty(); pass++) {
+            for (int slot : slots) {
+                if (remaining.isEmpty()) break;
+                if (slot < 0 || slot >= mach.size()) continue;
+                if (!mach.isValid(slot, remaining)) continue;
+                if (mach instanceof SidedInventory sided && !sided.canInsert(slot, remaining, chosenDir)) continue;
+
+                ItemStack cur = mach.getStack(slot);
+                if (pass == 0) {
+                    if (!cur.isEmpty() && ItemStack.areItemsAndComponentsEqual(cur, remaining)) {
+                        int cap = Math.min(mach.getMaxCountPerStack(), cur.getMaxCount()) - cur.getCount();
+                        if (cap > 0) {
+                            int move = Math.min(cap, remaining.getCount());
+                            cur.increment(move);
+                            remaining.decrement(move);
+                        }
+                    }
+                } else if (cur.isEmpty()) {
+                    int move = Math.min(Math.min(mach.getMaxCountPerStack(), remaining.getMaxCount()), remaining.getCount());
+                    mach.setStack(slot, remaining.split(move));
+                }
+            }
+        }
+        return orig - remaining.getCount();
     }
 
     /**

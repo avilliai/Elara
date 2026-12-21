@@ -55,6 +55,7 @@ public class ElaraClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(SpeechPayload.ID, (payload, context) ->
             context.client().execute(() -> {
                 SpeechBubbleManager.show(payload.entityId(), payload.text());
+                if (!payload.playTts()) return;
                 boolean formTwo = context.client().world != null
                     && context.client().world.getEntityById(payload.entityId()) instanceof ElaraEntity comp
                     && comp.isFormTwo();
@@ -71,6 +72,7 @@ public class ElaraClient implements ClientModInitializer {
 
     /** Hot-reloads custom Form 1 &amp; Form 2 skins from saved config. */
     public static void reloadSkins() {
+        SkinManager.clearCache();
         var persona = ConfigManager.get().persona;
         SKIN  = SkinManager.resolveTexture(persona.skinTexture, DEFAULT_SKIN, "dynamic_skin_f1");
         SKIN2 = SkinManager.resolveTexture(persona.skinTextureForm2, DEFAULT_SKIN2, "dynamic_skin_f2");

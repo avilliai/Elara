@@ -427,6 +427,17 @@ public final class Tools {
                     + ",\"detail\":\"" + plan.detail().replace('"', ' ') + "\"}";
             }
         }
+        // Fallback: auto-detect ANY modded smeltable/blastable/smokable raw ore or food in Elara's inventory!
+        Item moddedOut = SmeltUtil.findAnySmeltableOutputInInventory(sw, elara);
+        if (moddedOut != null) {
+            int rawCnt = SmeltUtil.countMatchingRawInput(sw, elara, moddedOut);
+            if (rawCnt > 0) {
+                int batch = Math.min(rawCnt, 8);
+                var plan = SurvivalTechPlanner.planForItem(sw, elara, moddedOut, elara.countItem(moddedOut) + batch);
+                return "{\"ok\":" + (plan.status() != SurvivalTechPlanner.Status.BLOCKED)
+                    + ",\"detail\":\"" + plan.detail().replace('"', ' ') + "\"}";
+            }
+        }
         List<BlockPos> furnaces = ContainerInteractUtil.findNearbyFurnaces(sw, elara.getBlockPos(), 12);
         if (!furnaces.isEmpty()) {
             String res = ContainerInteractUtil.interactWithFurnace(sw, furnaces.get(0), elara);

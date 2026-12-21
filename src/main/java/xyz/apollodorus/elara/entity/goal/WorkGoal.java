@@ -732,7 +732,54 @@ public class WorkGoal extends Goal {
             if (WorkUtil.isLog(block.getDefaultState())) return WorkUtil::isLog;
             return st -> st.getBlock() == block;
         }
+        // Dynamic modpack ore reverse-lookup (e.g. create:raw_zinc -> zinc_ore / deepslate_zinc_ore!)
+        Set<Block> moddedOres = resolveModdedOreBlocks(item);
+        if (!moddedOres.isEmpty()) {
+            return st -> moddedOres.contains(st.getBlock());
+        }
         return null;
+    }
+
+    private static final Map<Item, Set<Block>> MODDED_ORE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Maps a modded raw/gem/ingot item (e.g. {@code create:raw_zinc}, {@code mythicmetals:raw_tin}) to matching world ore blocks. */
+    public static Set<Block> resolveModdedOreBlocks(Item item) {
+        if (item == null || item == Items.AIR) return Set.of();
+        return MODDED_ORE_CACHE.computeIfAbsent(item, it -> {
+            String stem = extractOreMaterialStem(it);
+            if (stem == null || stem.length() < 2) return Set.of();
+            Set<Block> hits = new HashSet<>();
+            for (Block b : net.minecraft.registry.Registries.BLOCK) {
+                BlockState st = b.getDefaultState();
+                if (!WorkUtil.isOre(st)) continue;
+                String bp = net.minecraft.registry.Registries.BLOCK.getId(b).getPath();
+                if (bp.equals(stem + "_ore")
+                        || bp.equals("deepslate_" + stem + "_ore")
+                        || bp.equals("nether_" + stem + "_ore")
+                        || bp.equals("end_" + stem + "_ore")
+                        || bp.endsWith("_" + stem + "_ore")) {
+                    hits.add(b);
+                }
+            }
+            return hits.isEmpty() ? Set.of() : Set.copyOf(hits);
+        });
+    }
+
+    public static Block findSampleModdedOreBlock(Item item) {
+        Set<Block> s = resolveModdedOreBlocks(item);
+        return s.isEmpty() ? null : s.iterator().next();
+    }
+
+    private static String extractOreMaterialStem(Item item) {
+        String p = net.minecraft.registry.Registries.ITEM.getId(item).getPath();
+        if (p.startsWith("raw_")) return p.substring(4);
+        String[] suffixes = { "_ingot", "_gem", "_crystal", "_shard", "_dust", "_chunk", "_nugget" };
+        for (String suf : suffixes) {
+            if (p.endsWith(suf) && p.length() > suf.length() + 1) {
+                return p.substring(0, p.length() - suf.length());
+            }
+        }
+        return p;
     }
 
     public static boolean isGettable(Task t) {

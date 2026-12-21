@@ -38,6 +38,9 @@ public final class DownedManager {
         public int energy;
         public int skillEnergy;
         public int starSigils;
+        public String customDisplayName = "";
+        public String skinF1 = "";
+        public String skinF2 = "";
         public double x, y, z;
         public double health;
         public boolean hasHome;

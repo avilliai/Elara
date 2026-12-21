@@ -63,7 +63,8 @@ public final class ChatBrain {
     private synchronized void initExecutor() {
         if (this.executor == null || this.executor.isShutdown() || this.executor.isTerminated()) {
             AtomicInteger n = new AtomicInteger();
-            this.executor = Executors.newFixedThreadPool(3, r -> {
+            int threads = Math.max(4, Math.min(24, ConfigManager.get().multiplayer.maxConcurrentLlmThreads));
+            this.executor = Executors.newFixedThreadPool(threads, r -> {
                 Thread t = new Thread(r, "elara-brain-" + n.incrementAndGet());
                 t.setDaemon(true);
                 return t;
@@ -186,7 +187,7 @@ public final class ChatBrain {
         boolean useTools = cfg.llm.toolsEnabled;
         Session session = session(sessionId);
 
-        String system = cfg.fillName(elara.isFormTwo() ? cfg.llm.systemPromptForm2 : cfg.llm.systemPrompt)
+        String system = cfg.fillName(elara.isFormTwo() ? cfg.llm.systemPromptForm2 : cfg.llm.systemPrompt, elara.getEffectiveDisplayName())
             + "\n\n[环境]\n" + context;
         if (!session.memory.isBlank()) system += "\n\n[关于你和他的记忆]\n" + session.memory;
         system += episodicBlock(sessionId);
@@ -287,13 +288,14 @@ public final class ChatBrain {
         final String memory = session(sp.getUuid()).memory;
         final UUID elaraId = elara.getUuid();
         final UUID ownerId = sp.getUuid();
+        final String displayName = elara.getEffectiveDisplayName();
         ElaraConfig cfg = ConfigManager.get();
         final boolean formTwo = elara.isFormTwo();
 
         try {
             getExecutor().submit(() -> {
                 try {
-                    String system = cfg.fillName(formTwo ? cfg.llm.ephemeralSystemForm2 : cfg.llm.ephemeralSystem)
+                    String system = cfg.fillName(formTwo ? cfg.llm.ephemeralSystemForm2 : cfg.llm.ephemeralSystem, displayName)
                         + "\n\n[环境]\n" + context;
                     if (!memory.isBlank()) system += "\n\n[记忆]\n" + memory;
                     system += episodicBlock(ownerId);

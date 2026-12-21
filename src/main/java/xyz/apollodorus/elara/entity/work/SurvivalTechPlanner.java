@@ -18,7 +18,10 @@ import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity.Task;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Complete Minecraft Survival Tech-Tree &amp; Prerequisite Dependency Planner!
@@ -176,16 +179,15 @@ public final class SurvivalTechPlanner {
                         return new PlanOutcome(Status.READY_NOW, "已备齐前置材料并制成" + WorkUtil.displayName(targetItem));
                     }
 
-                    // Modded custom processing station (e.g. Create Mechanical Press, Mixer, Farmers Delight Cooking Pot):
+                    // Modded custom processing station (e.g. modded crusher/alloy smelter/cooking pot/Create press):
                     if (!recipeNode.isVanillaExecutable()) {
-                        if (recipeNode.stationBlock() != null) {
-                            BlockPos stPos = WorkUtil.findNearestBlock(sw, elara.getBlockPos(), 16, s -> s.isOf(recipeNode.stationBlock()), null);
-                            if (stPos != null) {
-                                elara.getNavigation().startMovingTo(stPos.getX() + 0.5, stPos.getY(), stPos.getZ() + 0.5, 1.1);
-                                return new PlanOutcome(Status.BLOCKED,
-                                    "做「" + WorkUtil.displayName(targetItem) + "」的前置原料我都备齐在包里啦！这步需要用旁边的【"
-                                    + recipeNode.stationName() + "】加工（" + recipeNode.recipeTypeId() + "），我走过去了，你帮我投料或教我操作一下呗~");
-                            }
+                        var stRes = xyz.apollodorus.elara.modpack.ModpackRecipeInspector.tryInteractModdedStation(sw, elara, recipeNode, missingCount);
+                        if (stRes.produced()) {
+                            return new PlanOutcome(Status.READY_NOW, stRes.message());
+                        }
+                        if (stRes.handled()) {
+                            speakThrottled(elara, sw, stRes.message());
+                            return new PlanOutcome(Status.BLOCKED, stRes.message());
                         }
                         return new PlanOutcome(Status.BLOCKED,
                             xyz.apollodorus.elara.modpack.ModpackRecipeInspector.summarizeHumanReadable(sw, elara, targetItem));
@@ -323,10 +325,17 @@ public final class SurvivalTechPlanner {
             }
         }
 
-        // Step B: Ensure Furnace exists nearby OR 8 stone crafting materials to craft a Furnace!
-        if (nearbyFurnace == null && elara.countItem(Items.FURNACE) == 0 && elara.countItem(Items.BLAST_FURNACE) == 0) {
-            PlanOutcome furPlan = planFurnaceAcquisition(sw, elara, reason + "（需要熔炉烧制" + WorkUtil.displayName(outputItem) + "）", visiting);
-            if (furPlan.status != Status.READY_NOW) return furPlan;
+        // Step B: Ensure compatible Furnace/Blast Furnace/Smoker exists nearby OR craft it!
+        Block reqStation = SmeltUtil.requiredStationFor(sw, outputItem);
+        if (nearbyFurnace == null && elara.countItem(reqStation.asItem()) == 0) {
+            if (reqStation == Blocks.FURNACE) {
+                PlanOutcome furPlan = planFurnaceAcquisition(sw, elara, reason + "（需要熔炉烧制" + WorkUtil.displayName(outputItem) + "）", visiting);
+                if (furPlan.status != Status.READY_NOW) return furPlan;
+            } else {
+                PlanOutcome stPlan = planForItem(sw, elara, reqStation.asItem(), 1,
+                    reason + "（需要「" + WorkUtil.displayName(reqStation.asItem()) + "」加工" + WorkUtil.displayName(outputItem) + "）", visiting);
+                if (stPlan.status != Status.READY_NOW) return stPlan;
+            }
         }
 
         // Step C: Ensure Fuel (Coal Ore -> Wood Logs)!
@@ -417,6 +426,9 @@ public final class SurvivalTechPlanner {
         if (rawItem == Items.COAL) return Blocks.COAL_ORE.getDefaultState();
         if (rawItem == Items.COBBLESTONE || rawItem == Items.COBBLED_DEEPSLATE) return Blocks.STONE.getDefaultState();
         if (rawItem == Items.OBSIDIAN) return Blocks.OBSIDIAN.getDefaultState();
+        // Modded ore reverse-lookup (e.g. create:raw_zinc -> create:zinc_ore, techreborn:raw_tin -> tin_ore)
+        Block moddedOre = xyz.apollodorus.elara.entity.goal.WorkGoal.findSampleModdedOreBlock(rawItem);
+        if (moddedOre != null) return moddedOre.getDefaultState();
         return null;
     }
 
@@ -456,11 +468,12 @@ public final class SurvivalTechPlanner {
         elara.getTasks().add(0, task);
     }
 
-    private static long lastPlanSpeechTick = Long.MIN_VALUE / 2;
+    private static final Map<UUID, Long> LAST_PLAN_SPEECH_TICK = new ConcurrentHashMap<>();
     private static void speakThrottled(ElaraEntity elara, ServerWorld sw, String msg) {
         long now = sw.getTime();
-        if (now - lastPlanSpeechTick >= 160L) {
-            lastPlanSpeechTick = now;
+        Long prev = LAST_PLAN_SPEECH_TICK.get(elara.getUuid());
+        if (prev == null || now - prev >= 160L) {
+            LAST_PLAN_SPEECH_TICK.put(elara.getUuid(), now);
             SpeechBus.speak(elara, msg);
         }
     }

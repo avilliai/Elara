@@ -130,7 +130,10 @@ public final class ElaraCommands {
                             .executes(ElaraCommands::ragSearch))))
                 .then(CommandManager.literal("say")
                     .then(CommandManager.argument("text", StringArgumentType.greedyString())
-                        .executes(ElaraCommands::say))));
+                        .executes(ElaraCommands::say)))
+                .then(CommandManager.literal("chat")
+                    .then(CommandManager.argument("text", StringArgumentType.greedyString())
+                        .executes(ElaraCommands::chatCmd))));
     }
 
     private static int defCount() { return ConfigManager.get().behavior.defaultGatherCount; }
@@ -138,13 +141,21 @@ public final class ElaraCommands {
     private static int summon(CommandContext<ServerCommandSource> ctx) {
         ServerPlayerEntity player = ctx.getSource().getPlayer();
         if (player == null) return 0;
+        if (!xyz.apollodorus.elara.ElaraMod.canEditServerConfig(player)) {
+            if (CompanionFinder.forOwnerOrNearest(player, 0.0) != null
+                    || DownedManager.isStored(player.getUuid())
+                    || DownedManager.isDowned(player.getUuid())) {
+                ctx.getSource().sendError(Text.literal("你已经拥有同伴啦，请使用「同行怀表」召唤/收回或复活（多人服仅 OP 可重复 /elara summon）。"));
+                return 0;
+            }
+        }
         ElaraEntity comp = ElaraEntities.COMPANION.spawn((ServerWorld) player.getEntityWorld(), player.getBlockPos(), SpawnReason.COMMAND);
         if (comp == null) { ctx.getSource().sendError(Text.literal("召唤失败。")); return 0; }
         comp.setOwnerUuid(player.getUuid());
         comp.setFollowing(true);
         comp.getInventory().addStack(new ItemStack(ModItems.STARBELL_STAFF));
         comp.equipSignatureWeapon();
-        String name = ConfigManager.get().persona.displayName;
+        String name = comp.getEffectiveDisplayName();
         ctx.getSource().sendFeedback(() -> Text.translatable("commands.elara.summoned", name), false);
         return 1;
     }
@@ -169,6 +180,11 @@ public final class ElaraCommands {
     }
 
     private static int reload(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity player = ctx.getSource().getPlayer();
+        if (player != null && !xyz.apollodorus.elara.ElaraMod.canEditServerConfig(player)) {
+            ctx.getSource().sendError(Text.literal("仅服主/OP 可重载服务端配置。"));
+            return 0;
+        }
         ConfigManager.load();
         EridanusBridge.start(ctx.getSource().getServer());
         ctx.getSource().sendFeedback(() -> Text.translatable("commands.elara.reloaded"), false);
@@ -246,7 +262,7 @@ public final class ElaraCommands {
     private static int store(CommandContext<ServerCommandSource> ctx) {
         ServerPlayerEntity p = ctx.getSource().getPlayer();
         if (p == null) return 0;
-        ElaraEntity comp = CompanionFinder.nearest(p, 64.0);
+        ElaraEntity comp = CompanionFinder.nearestOwned(p, 64.0);
         if (comp == null || !comp.isOwner(p)) { ctx.getSource().sendError(Text.literal("附近没有你的同伴。")); return 0; }
         ReviveService.capture(p, comp);
         ctx.getSource().sendFeedback(() -> Text.literal("已先收进同行怀表休息。"), false);
@@ -314,7 +330,7 @@ public final class ElaraCommands {
         var cfg = ConfigManager.get();
         String acc = xyz.apollodorus.elara.modpack.AccessoryBridge.activeSummary(comp);
         String msg = String.format("%s | HP %.0f/%.0f | 状态:%s | 终结:%d/%d | 技能:%d/%d | 印记:%d/3 | 队列:%d | 好感:%d(%s) | 语音%.0f%%/音效%.0f%% | 正在:%s%s",
-            cfg.persona.displayName, comp.getHealth(), comp.getMaxHealth(),
+            comp.getEffectiveDisplayName(), comp.getHealth(), comp.getMaxHealth(),
             comp.isFormTwo() ? "认真模式" : "日常",
             comp.getEnergy(), cfg.behavior.domainEnergyCost,
             comp.getSkillEnergy(), cfg.behavior.skillEnergyCost,
@@ -463,6 +479,17 @@ public final class ElaraCommands {
         ElaraEntity comp = require(ctx);
         if (comp == null) return 0;
         SpeechBus.speak(comp, StringArgumentType.getString(ctx, "text"));
+        return 1;
+    }
+
+    private static int chatCmd(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity p = ctx.getSource().getPlayer();
+        if (p == null) return 0;
+        String text = StringArgumentType.getString(ctx, "text");
+        if (!xyz.apollodorus.elara.ElaraMod.handleDirectChat(p, text)) {
+            ctx.getSource().sendError(Text.translatable("commands.elara.none"));
+            return 0;
+        }
         return 1;
     }
 

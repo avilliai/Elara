@@ -7,14 +7,15 @@ import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.util.Identifier;
 import xyz.apollodorus.elara.ElaraMod;
 
-/** Server -> client: speech bubble + Breeze TTS synthesis text. */
-public record SpeechPayload(int entityId, String text) implements CustomPayload {
+/** Server -> client: speech bubble + optional Breeze TTS synthesis text (playTts=false shows bubble only in multiplayer). */
+public record SpeechPayload(int entityId, String text, boolean playTts) implements CustomPayload {
     public static final CustomPayload.Id<SpeechPayload> ID =
         new CustomPayload.Id<>(Identifier.of(ElaraMod.MOD_ID, "speech"));
 
     public static final PacketCodec<RegistryByteBuf, SpeechPayload> CODEC = PacketCodec.tuple(
         PacketCodecs.VAR_INT, SpeechPayload::entityId,
         PacketCodecs.STRING, SpeechPayload::text,
+        PacketCodecs.BOOLEAN, SpeechPayload::playTts,
         SpeechPayload::new
     );
 

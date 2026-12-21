@@ -585,6 +585,68 @@ public final class WorkUtil {
         Map.entry("emerald_ore", "emerald"), Map.entry("redstone_ore", "redstone"), Map.entry("lapis_ore", "lapis_lazuli")
     );
 
+    private static volatile Map<String, Identifier> zhModItemIndex;
+    private static volatile Map<String, Identifier> zhModBlockIndex;
+
+    /**
+     * Lazy dedicated-server Chinese translation index: scans {@code assets/<mod>/lang/zh_cn.json} across all loaded
+     * Fabric mods once so Chinese modpack item/block names resolve even on headless servers that only load {@code en_us}!
+     */
+    private static synchronized void ensureZhLangIndex() {
+        if (zhModItemIndex != null && zhModBlockIndex != null) return;
+        Map<String, Identifier> items = new java.util.HashMap<>();
+        Map<String, Identifier> blocks = new java.util.HashMap<>();
+        try {
+            Class<?> flCls = Class.forName("net.fabricmc.loader.api.FabricLoader");
+            Object fl = flCls.getMethod("getInstance").invoke(null);
+            Object modsObj = flCls.getMethod("getAllMods").invoke(fl);
+            com.google.gson.Gson gson = new com.google.gson.Gson();
+            if (modsObj instanceof Iterable<?> mods) {
+                for (Object mod : mods) {
+                    try {
+                        Object rootPaths = mod.getClass().getMethod("getRootPaths").invoke(mod);
+                        if (!(rootPaths instanceof Iterable<?> paths)) continue;
+                        for (Object pObj : paths) {
+                            if (!(pObj instanceof java.nio.file.Path root)) continue;
+                            java.nio.file.Path assets = root.resolve("assets");
+                            if (!java.nio.file.Files.isDirectory(assets)) continue;
+                            try (var nsStream = java.nio.file.Files.list(assets)) {
+                                nsStream.forEach(nsDir -> {
+                                    java.nio.file.Path zh = nsDir.resolve("lang").resolve("zh_cn.json");
+                                    if (!java.nio.file.Files.isRegularFile(zh)) return;
+                                    try {
+                                        String raw = java.nio.file.Files.readString(zh, java.nio.charset.StandardCharsets.UTF_8);
+                                        com.google.gson.JsonObject obj = gson.fromJson(raw, com.google.gson.JsonObject.class);
+                                        if (obj == null) return;
+                                        for (var e : obj.entrySet()) {
+                                            if (!e.getValue().isJsonPrimitive()) continue;
+                                            String k = e.getKey();
+                                            String v = e.getValue().getAsString().trim().toLowerCase(java.util.Locale.ROOT);
+                                            if (v.isEmpty()) continue;
+                                            if (k.startsWith("item.") || k.startsWith("block.")) {
+                                                String rest = k.substring(k.indexOf('.') + 1);
+                                                int dot = rest.indexOf('.');
+                                                if (dot > 0 && dot < rest.length() - 1) {
+                                                    Identifier id = Identifier.tryParse(rest.substring(0, dot) + ":" + rest.substring(dot + 1));
+                                                    if (id != null) {
+                                                        if (k.startsWith("block.")) blocks.putIfAbsent(v, id);
+                                                        items.putIfAbsent(v, id);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } catch (Throwable ignored) {}
+                                });
+                            } catch (Throwable ignored) {}
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        zhModItemIndex = items;
+        zhModBlockIndex = blocks;
+    }
+
     /** Resolve a free-text item name (中/英/modid:item_id) to a vanilla or modded Item, or null. */
     public static Item resolveItem(String name) {
         if (name == null) return null;
@@ -636,7 +698,24 @@ public final class WorkUtil {
                 partialMatch = candidate;
             }
         }
-        return partialMatch;
+        if (partialMatch != null) return partialMatch;
+
+        // 3. Dedicated-server Chinese translation fallback (scans installed mod zh_cn.json once)
+        ensureZhLangIndex();
+        if (zhModItemIndex != null) {
+            Identifier exactId = zhModItemIndex.get(lowerTrim);
+            if (exactId != null && Registries.ITEM.containsId(exactId)) {
+                Item it = Registries.ITEM.get(exactId);
+                if (it != Items.AIR) return it;
+            }
+            for (Map.Entry<String, Identifier> en : zhModItemIndex.entrySet()) {
+                if (en.getKey().contains(lowerTrim) && Registries.ITEM.containsId(en.getValue())) {
+                    Item it = Registries.ITEM.get(en.getValue());
+                    if (it != Items.AIR) return it;
+                }
+            }
+        }
+        return null;
     }
 
     /** Resolve a free-text block name (中/英/modid:block_id, e.g. "create:hand_crank" / "手摇曲柄" / "摇杆") to a Block, or null. */
@@ -675,7 +754,23 @@ public final class WorkUtil {
             if (loc.equals(lower)) return b;
             if (partial == null && (loc.contains(lower) || bid.getPath().contains(key))) partial = b;
         }
-        return partial;
+        if (partial != null) return partial;
+
+        ensureZhLangIndex();
+        if (zhModBlockIndex != null) {
+            Identifier exactId = zhModBlockIndex.get(lower);
+            if (exactId != null && Registries.BLOCK.containsId(exactId)) {
+                Block b = Registries.BLOCK.get(exactId);
+                if (b != Blocks.AIR) return b;
+            }
+            for (Map.Entry<String, Identifier> en : zhModBlockIndex.entrySet()) {
+                if (en.getKey().contains(lower) && Registries.BLOCK.containsId(en.getValue())) {
+                    Block b = Registries.BLOCK.get(en.getValue());
+                    if (b != Blocks.AIR) return b;
+                }
+            }
+        }
+        return null;
     }
 
     public static String displayName(Item item) {

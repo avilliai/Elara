@@ -30,7 +30,7 @@ public final class ModScreens {
 
     /** Open her panel for the owner, sending affection / activity for the header. */
     public static void open(ServerPlayerEntity player, ElaraEntity elara) {
-        String name = ConfigManager.get().persona.displayName;
+        String name = elara.getEffectiveDisplayName();
         player.openHandledScreen(new ExtendedScreenHandlerFactory<CompanionScreenData>() {
             @Override
             public CompanionScreenData getScreenOpeningData(ServerPlayerEntity p) {

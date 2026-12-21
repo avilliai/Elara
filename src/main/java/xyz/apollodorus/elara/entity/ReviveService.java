@@ -122,6 +122,9 @@ public final class ReviveService {
         snap.energy = elara.getEnergy();
         snap.skillEnergy = elara.getSkillEnergy();
         snap.starSigils = elara.getStarSigils();
+        snap.customDisplayName = elara.getCustomDisplayName();
+        snap.skinF1 = elara.getSyncedSkinF1();
+        snap.skinF2 = elara.getSyncedSkinF2();
         snap.health = elara.getHealth();
         snap.x = elara.getX(); snap.y = elara.getY(); snap.z = elara.getZ();
         BlockPos home = elara.getHomePos();
@@ -137,6 +140,9 @@ public final class ReviveService {
         elara.setEnergy(snap.energy);
         elara.setSkillEnergy(snap.skillEnergy);
         elara.setStarSigils(snap.starSigils);
+        if (snap.customDisplayName != null && !snap.customDisplayName.isBlank()) elara.setCustomDisplayName(snap.customDisplayName);
+        if (snap.skinF1 != null && !snap.skinF1.isBlank()) elara.setSyncedSkinF1(snap.skinF1);
+        if (snap.skinF2 != null && !snap.skinF2.isBlank()) elara.setSyncedSkinF2(snap.skinF2);
         elara.importInventory(snap.inventory);
         elara.importAccessories(snap.accessories);
         xyz.apollodorus.elara.modpack.AccessoryBridge.syncAndTick(elara);

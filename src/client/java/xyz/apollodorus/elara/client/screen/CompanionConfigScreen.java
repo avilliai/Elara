@@ -268,9 +268,15 @@ public class CompanionConfigScreen extends Screen {
         cfg.tts.volume = clampVol(vTtsVolume);
         cfg.behavior.sfxVolume = clampVol(vSfxVolume);
         ElaraClient.reloadSkins();
+        // When connected to a dedicated multiplayer server, persist client-local TTS/volume/skin preferences locally too!
+        if (this.client != null && !this.client.isIntegratedServerRunning()) {
+            ConfigManager.save(cfg);
+        }
 
         ElaraPlatform.sendToServer(new ConfigUpdatePayload(
-            vName, vSkin1, vSkin2,
+            vName,
+            xyz.apollodorus.elara.client.SkinManager.normalizeSpecForSync(vSkin1),
+            xyz.apollodorus.elara.client.SkinManager.normalizeSpecForSync(vSkin2),
             vLlmUrl, vLlmKey, vLlmModel, vLlmFastModel,
             vTtsUrl, vTtsSpeaker, vTtsSpeakerF2, vTtsInstruction,
             (float) clampVol(vTtsVolume), (float) clampVol(vSfxVolume),

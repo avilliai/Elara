@@ -14,7 +14,7 @@ import xyz.apollodorus.elara.client.SkinManager.SkinPreset;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.entity.ElaraEntity;
-import xyz.apollodorus.elara.net.ConfigUpdatePayload;
+import xyz.apollodorus.elara.net.AppearanceUpdatePayload;
 import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.io.BufferedReader;
@@ -236,13 +236,16 @@ public class SkinSelectorScreen extends Screen {
     }
 
     private void saveAndClose() {
+        String sync1 = SkinManager.normalizeSpecForSync(pendingSkin1);
+        String sync2 = SkinManager.normalizeSpecForSync(pendingSkin2);
         ElaraConfig cfg = ConfigManager.get();
-        cfg.persona.skinTexture = pendingSkin1;
-        cfg.persona.skinTextureForm2 = pendingSkin2;
+        cfg.persona.skinTexture = sync1;
+        cfg.persona.skinTextureForm2 = sync2;
         ConfigManager.save(cfg);
         ElaraClient.reloadSkins();
 
-        ElaraPlatform.sendToServer(ConfigUpdatePayload.fromConfig(cfg));
+        // Send ONLY appearance fields (never ConfigUpdatePayload!) so changing skins on multiplayer NEVER touches server API keys!
+        ElaraPlatform.sendToServer(new AppearanceUpdatePayload(entityId, "", sync1, sync2));
         if (this.client != null) this.client.setScreen(parent);
     }
 

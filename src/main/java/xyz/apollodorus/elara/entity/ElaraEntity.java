@@ -99,6 +99,12 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Integer> SKILL_ENERGY =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<String> CUSTOM_DISPLAY_NAME =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<String> SYNCED_SKIN_F1 =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<String> SYNCED_SKIN_F2 =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.STRING);
 
     public static final int ANIM_NONE       = 0;
     public static final int ANIM_F1_1A      = 1;
@@ -238,6 +244,9 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(STAR_SIGILS, 0);
         builder.add(ULT_ENERGY, 0);
         builder.add(SKILL_ENERGY, 0);
+        builder.add(CUSTOM_DISPLAY_NAME, "");
+        builder.add(SYNCED_SKIN_F1, "");
+        builder.add(SYNCED_SKIN_F2, "");
     }
 
     @Override
@@ -1120,6 +1129,9 @@ public class ElaraEntity extends PathAwareEntity {
             snap.energy = energy;
             snap.skillEnergy = skillEnergy;
             snap.starSigils = getStarSigils();
+            snap.customDisplayName = getCustomDisplayName();
+            snap.skinF1 = getSyncedSkinF1();
+            snap.skinF2 = getSyncedSkinF2();
             snap.x = getX(); snap.y = getY(); snap.z = getZ();
             if (homePos != null) {
                 snap.hasHome = true;
@@ -1198,6 +1210,47 @@ public class ElaraEntity extends PathAwareEntity {
     public void setFormTwo(boolean v) { this.getDataTracker().set(FORM_TWO, v); }
     public boolean isInStarShield() { return inStarShield; }
     public void setInStarShield(boolean v) { this.inStarShield = v; }
+
+    public String getCustomDisplayName() {
+        String s = this.getDataTracker().get(CUSTOM_DISPLAY_NAME);
+        return s == null ? "" : s;
+    }
+
+    public void setCustomDisplayName(String name) {
+        String clean = name == null ? "" : name.trim();
+        if (clean.length() > 32) clean = clean.substring(0, 32);
+        this.getDataTracker().set(CUSTOM_DISPLAY_NAME, clean);
+    }
+
+    /** Effective display name: this entity's personal name if set, else global config displayName ("Elara"). */
+    public String getEffectiveDisplayName() {
+        String custom = getCustomDisplayName();
+        if (!custom.isBlank()) return custom;
+        String global = ConfigManager.get().persona.displayName;
+        return (global != null && !global.isBlank()) ? global : "Elara";
+    }
+
+    public String getSyncedSkinF1() {
+        String s = this.getDataTracker().get(SYNCED_SKIN_F1);
+        return s == null ? "" : s;
+    }
+
+    public void setSyncedSkinF1(String spec) {
+        String clean = spec == null ? "" : spec.trim();
+        if (clean.length() > 256) clean = clean.substring(0, 256);
+        this.getDataTracker().set(SYNCED_SKIN_F1, clean);
+    }
+
+    public String getSyncedSkinF2() {
+        String s = this.getDataTracker().get(SYNCED_SKIN_F2);
+        return s == null ? "" : s;
+    }
+
+    public void setSyncedSkinF2(String spec) {
+        String clean = spec == null ? "" : spec.trim();
+        if (clean.length() > 256) clean = clean.substring(0, 256);
+        this.getDataTracker().set(SYNCED_SKIN_F2, clean);
+    }
 
     public void equipSignatureWeapon() {
         ItemStack held = getEquippedStack(EquipmentSlot.MAINHAND);
@@ -1479,6 +1532,9 @@ public class ElaraEntity extends PathAwareEntity {
         view.putInt("Energy", energy);
         view.putInt("SkillEnergy", skillEnergy);
         view.putInt("StarSigils", getStarSigils());
+        if (!getCustomDisplayName().isBlank()) view.putString("CustomDisplayName", getCustomDisplayName());
+        if (!getSyncedSkinF1().isBlank()) view.putString("SyncedSkinF1", getSyncedSkinF1());
+        if (!getSyncedSkinF2().isBlank()) view.putString("SyncedSkinF2", getSyncedSkinF2());
         if (homePos != null) {
             view.putBoolean("HasHome", true);
             view.putInt("HomeX", homePos.getX()); view.putInt("HomeY", homePos.getY()); view.putInt("HomeZ", homePos.getZ());
@@ -1509,6 +1565,9 @@ public class ElaraEntity extends PathAwareEntity {
         setEnergy(view.getInt("Energy", 0));
         setSkillEnergy(view.getInt("SkillEnergy", 0));
         setStarSigils(view.getInt("StarSigils", 0));
+        view.getOptionalString("CustomDisplayName").ifPresent(this::setCustomDisplayName);
+        view.getOptionalString("SyncedSkinF1").ifPresent(this::setSyncedSkinF1);
+        view.getOptionalString("SyncedSkinF2").ifPresent(this::setSyncedSkinF2);
         if (view.getBoolean("HasHome", false)) homePos = new BlockPos(view.getInt("HomeX", 0), view.getInt("HomeY", 0), view.getInt("HomeZ", 0));
         if (view.getBoolean("HasGarrison", false)) garrisonPos = new BlockPos(view.getInt("GarrisonX", 0), view.getInt("GarrisonY", 0), view.getInt("GarrisonZ", 0));
         view.getOptionalString("Inv").ifPresent(this::deserializeInventory);

@@ -19,6 +19,7 @@ public class ElaraConfig {
     public Rag rag = new Rag();
     public Tts tts = new Tts();
     public Bridge bridge = new Bridge();
+    public Multiplayer multiplayer = new Multiplayer();
     public Behavior behavior = new Behavior();
     public Prompts prompts = new Prompts();
 
@@ -242,6 +243,31 @@ public class ElaraConfig {
         public boolean useEridanusBrainForChat = false;
     }
 
+    /**
+     * Unified Singleplayer + Multiplayer Server settings (works out-of-the-box in a single jar):
+     * <ul>
+     *   <li>{@code chatTriggerMode="auto"}: direct natural chat when solo (1 player online), automatically
+     *       switches to mention/prefix trigger when 2+ players are online so players chatting with each other
+     *       don't trigger every Elara in the server!</li>
+     *   <li>{@code ownerOnlyTts=true}: in multiplayer (2+ players), only the owner hears TTS audio while
+     *       nearby players still see floating speech bubbles.</li>
+     * </ul>
+     */
+    public static class Multiplayer {
+        /** Chat trigger policy: {@code "auto"} (default) | {@code "always"} | {@code "mention"}. */
+        public String chatTriggerMode = "auto";
+        /** Prefix that explicitly addresses your own Elara in multiplayer chat (e.g. "@过来" or "@Elara 帮我挖矿"). */
+        public String mentionPrefix = "@";
+        /** When 2+ players are online, only play Breeze TTS audio on the owner's client (nearby players still see bubbles). */
+        public boolean ownerOnlyTts = true;
+        /** When 2+ players are online, if true only the owner receives Elara's chat lines (false = nearby players see &lt;Owner的Elara&gt;). */
+        public boolean ownerOnlyChat = false;
+        /** Minimum seconds between chat LLM requests per player when 2+ players are online (0 = disabled). */
+        public int chatCooldownSeconds = 2;
+        /** Worker thread count for ChatBrain LLM requests (scales smoothly for multi-player servers). */
+        public int maxConcurrentLlmThreads = 8;
+    }
+
     public static class Behavior {
         public boolean followByDefault = true;
         public double chatRadius = 16.0;
@@ -347,8 +373,9 @@ public class ElaraConfig {
 
         public int affectionDefault = 50;
 
-        // Astral Locket revive
+        // Astral Locket revive (escalating XP cost capped at reviveMaxCost = 10 levels)
         public int reviveBaseCost = 1;
+        public int reviveMaxCost = 10;
         public boolean giveLocketOnDeath = true;
         public boolean giveLocketOnFirstJoin = true;
 
@@ -454,9 +481,16 @@ public class ElaraConfig {
     }
 
     public String fillName(String template) {
-        if (template == null) return "";
         String name = (persona != null && persona.displayName != null && !persona.displayName.isBlank())
             ? persona.displayName : "Elara";
+        return fillName(template, name);
+    }
+
+    public String fillName(String template, String customName) {
+        if (template == null) return "";
+        String fallback = (persona != null && persona.displayName != null && !persona.displayName.isBlank())
+            ? persona.displayName : "Elara";
+        String name = (customName != null && !customName.isBlank()) ? customName.trim() : fallback;
         return template.replace("{name}", name).replace("{bot_name}", name);
     }
 

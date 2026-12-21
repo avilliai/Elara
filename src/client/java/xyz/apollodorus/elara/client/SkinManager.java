@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
@@ -30,7 +32,43 @@ public final class SkinManager {
 
     public record SkinPreset(String id, String label, String skin1Spec, String skin2Spec, boolean builtIn) {}
 
+    private static final Map<String, Identifier> RESOLVED_CACHE = new ConcurrentHashMap<>();
+
     private SkinManager() {}
+
+    public static void clearCache() {
+        RESOLVED_CACHE.clear();
+    }
+
+    /**
+     * Normalizes a skin spec before syncing to a multiplayer server so local OS absolute paths inside
+     * {@code config/elara-skins/} become clean relative filenames (no host path leakage!).
+     */
+    public static String normalizeSpecForSync(String spec) {
+        if (spec == null || spec.isBlank()) return "";
+        String trimmed = spec.trim();
+        if (trimmed.startsWith("elara:") || (trimmed.contains(":") && !trimmed.contains("\\") && !trimmed.contains("/"))) {
+            return trimmed;
+        }
+        try {
+            Path p = Path.of(trimmed).toAbsolutePath().normalize();
+            Path dir = skinsDir().toAbsolutePath().normalize();
+            if (p.startsWith(dir)) {
+                return p.getFileName().toString();
+            }
+        } catch (Exception ignored) {}
+        return trimmed;
+    }
+
+    /** Cached per-entity skin lookup so each player's Elara can render a distinct synced skin at 0 per-frame I/O cost. */
+    public static Identifier resolveCachedTexture(String spec, Identifier fallback) {
+        if (spec == null || spec.isBlank()) return fallback;
+        String trimmed = spec.trim();
+        return RESOLVED_CACHE.computeIfAbsent(trimmed, key -> {
+            String safeHash = Integer.toHexString(key.hashCode());
+            return resolveTexture(key, fallback, "entity_skin_" + safeHash);
+        });
+    }
 
     public static Path skinsDir() {
         Path dir = ElaraPlatform.configDir().resolve("elara-skins");

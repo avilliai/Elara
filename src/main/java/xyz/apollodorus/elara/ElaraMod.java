@@ -41,6 +41,7 @@ import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.item.ModItems;
 import xyz.apollodorus.elara.modpack.LearnedKnowledgeStore;
 import xyz.apollodorus.elara.modpack.ModpackIntrospector;
+import xyz.apollodorus.elara.net.AppearanceUpdatePayload;
 import xyz.apollodorus.elara.net.ConfigUpdatePayload;
 import xyz.apollodorus.elara.net.ModNetworking;
 import xyz.apollodorus.elara.net.OreFilterPayload;
@@ -56,6 +57,7 @@ public class ElaraMod implements ModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     public static ChatBrain BRAIN;
+    private static final java.util.Map<java.util.UUID, Long> LAST_MP_CHAT_MS = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override
     public void onInitialize() {
@@ -72,9 +74,12 @@ public class ElaraMod implements ModInitializer {
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register(
             (dispatcher, registryAccess, environment) -> ElaraCommands.registerDispatcher(dispatcher));
 
-        // In-game config & ore filter screen sync (C2S)
+        // In-game config, personal appearance & ore filter screen sync (C2S)
         ServerPlayNetworking.registerGlobalReceiver(ConfigUpdatePayload.ID, (payload, context) ->
             applyConfigUpdate(context.player(), payload));
+
+        ServerPlayNetworking.registerGlobalReceiver(AppearanceUpdatePayload.ID, (payload, context) ->
+            applyAppearanceUpdate(context.player(), payload));
 
         ServerPlayNetworking.registerGlobalReceiver(OreFilterPayload.ID, (payload, context) ->
             applyOreFilterUpdate(context.player(), payload));
@@ -181,32 +186,104 @@ public class ElaraMod implements ModInitializer {
         LOGGER.info("[elara] Elara AI Companion initialized.");
     }
 
+    /**
+     * Unified Singleplayer + Multiplayer authority check:
+     * <ul>
+     *   <li>Singleplayer / LAN host ({@code !server.isDedicated() && server.isHost(...)}): ALWAYS allowed (even with cheats off).</li>
+     *   <li>Dedicated server / LAN guest: requires Server Operator (OP) status.</li>
+     * </ul>
+     */
+    public static boolean canEditServerConfig(ServerPlayerEntity player) {
+        if (player == null) return true; // server console
+        var server = player.getEntityWorld().getServer();
+        if (server == null) return false;
+        var entry = player.getPlayerConfigEntry();
+        if (!server.isDedicated() && server.isHost(entry)) return true;
+        return server.getPlayerManager().isOperator(entry);
+    }
+
+    /** Updates ONLY the sender's own Elara's name/skins (safe for all multiplayer players; never touches server API keys). */
+    public static void applyAppearanceUpdate(ServerPlayerEntity player, AppearanceUpdatePayload payload) {
+        if (player == null || payload == null) return;
+        ElaraEntity comp = (payload.entityId() >= 0
+                && player.getEntityWorld().getEntityById(payload.entityId()) instanceof ElaraEntity e && e.isOwner(player))
+            ? e : CompanionFinder.forOwnerOrNearest(player, 128.0);
+
+        String name = payload.displayName() == null ? "" : payload.displayName().trim();
+        String skin1 = payload.skinTexture() == null ? "" : payload.skinTexture().trim();
+        String skin2 = payload.skinTextureForm2() == null ? "" : payload.skinTextureForm2().trim();
+
+        if (comp != null && comp.isOwner(player)) {
+            if (!name.isBlank()) comp.setCustomDisplayName(name);
+            comp.setSyncedSkinF1(skin1);
+            comp.setSyncedSkinF2(skin2);
+        }
+
+        // In singleplayer (non-dedicated host), also persist global persona defaults for convenience!
+        var server = player.getEntityWorld().getServer();
+        if (server != null && !server.isDedicated() && canEditServerConfig(player)) {
+            ElaraConfig cfg = ConfigManager.get();
+            if (!name.isBlank()) cfg.persona.displayName = name;
+            cfg.persona.skinTexture = skin1;
+            cfg.persona.skinTextureForm2 = skin2;
+            ConfigManager.save(cfg);
+        }
+        String label = (comp != null) ? comp.getEffectiveDisplayName() : (name.isBlank() ? ConfigManager.get().persona.displayName : name);
+        player.sendMessage(Text.literal("「" + label + "」的外观已更新并同步~"), false);
+    }
+
     public static void applyConfigUpdate(ServerPlayerEntity player, ConfigUpdatePayload payload) {
+        // Always sync the player's own Elara personal name & skin cleanly
+        if (player != null) {
+            ElaraEntity own = CompanionFinder.forOwnerOrNearest(player, 128.0);
+            if (own != null && own.isOwner(player)) {
+                if (!payload.displayName().isBlank()) own.setCustomDisplayName(payload.displayName().trim());
+                own.setSyncedSkinF1(payload.skinTexture().trim());
+                own.setSyncedSkinF2(payload.skinTextureForm2().trim());
+            }
+        }
+
+        // Non-OP players on multiplayer servers cannot overwrite server-wide LLM/RAG/API keys or behavior toggles!
+        if (player != null && !canEditServerConfig(player)) {
+            player.sendMessage(Text.literal("你的本地语音、音量与个人外观已保存~（服务端全局 LLM/RAG/行为配置仅服主/OP 可修改）"), false);
+            return;
+        }
+
         ElaraConfig cfg = ConfigManager.get();
+        boolean dedicated = player != null && player.getEntityWorld().getServer() != null
+            && player.getEntityWorld().getServer().isDedicated();
+
         if (!payload.displayName().isBlank()) cfg.persona.displayName = payload.displayName().trim();
         cfg.persona.skinTexture = payload.skinTexture().trim();
         cfg.persona.skinTextureForm2 = payload.skinTextureForm2().trim();
-        cfg.llm.baseURL = payload.llmBaseURL().trim();
-        cfg.llm.apiKey = payload.llmApiKey().trim();
-        cfg.llm.model = payload.llmModel().trim();
-        cfg.llm.fastModel = payload.llmFastModel().trim();
+
+        // On dedicated servers, never silently wipe existing server secrets/URLs if an OP hits Save from an unconfigured client!
+        String llmUrl = payload.llmBaseURL().trim();
+        String llmKey = payload.llmApiKey().trim();
+        String llmModel = payload.llmModel().trim();
+        String llmFast = payload.llmFastModel().trim();
+        if (!dedicated || !llmUrl.isBlank()) cfg.llm.baseURL = llmUrl;
+        if (!dedicated || !llmKey.isBlank()) cfg.llm.apiKey = llmKey;
+        if (!dedicated || !llmModel.isBlank()) cfg.llm.model = llmModel;
+        if (!dedicated || !llmFast.isBlank()) cfg.llm.fastModel = llmFast;
         cfg.llm.fastDecisionEnabled = payload.fastDecisionEnabled();
+
         cfg.tts.enabled = payload.ttsEnabled();
-        cfg.tts.url = payload.ttsUrl().trim();
-        cfg.tts.speaker = payload.ttsSpeaker().trim();
-        cfg.tts.speakerForm2 = payload.ttsSpeakerForm2().trim();
-        cfg.tts.instruction = payload.ttsInstruction().trim();
+        if (!dedicated || !payload.ttsUrl().trim().isBlank()) cfg.tts.url = payload.ttsUrl().trim();
+        if (!dedicated || !payload.ttsSpeaker().trim().isBlank()) cfg.tts.speaker = payload.ttsSpeaker().trim();
+        if (!dedicated || !payload.ttsSpeakerForm2().trim().isBlank()) cfg.tts.speakerForm2 = payload.ttsSpeakerForm2().trim();
+        if (!dedicated || !payload.ttsInstruction().trim().isBlank()) cfg.tts.instruction = payload.ttsInstruction().trim();
         cfg.tts.volume = Math.max(0.0, Math.min(2.0, payload.ttsVolume()));
         cfg.behavior.sfxVolume = Math.max(0.0, Math.min(2.0, payload.sfxVolume()));
 
         cfg.rag.enabled = payload.ragEnabled();
         String prov = payload.ragProvider() == null ? "cloudflare" : payload.ragProvider().trim().toLowerCase(java.util.Locale.ROOT);
         cfg.rag.provider = "openai".equals(prov) ? "openai" : "cloudflare";
-        cfg.rag.openaiBaseUrl = payload.ragOpenaiBaseUrl().trim();
-        cfg.rag.openaiApiKey = payload.ragOpenaiApiKey().trim();
+        if (!dedicated || !payload.ragOpenaiBaseUrl().trim().isBlank()) cfg.rag.openaiBaseUrl = payload.ragOpenaiBaseUrl().trim();
+        if (!dedicated || !payload.ragOpenaiApiKey().trim().isBlank()) cfg.rag.openaiApiKey = payload.ragOpenaiApiKey().trim();
         if (!payload.ragOpenaiModel().isBlank()) cfg.rag.openaiModel = payload.ragOpenaiModel().trim();
-        cfg.rag.cloudflareAccountId = payload.ragCfAccountId().trim();
-        cfg.rag.cloudflareApiToken = payload.ragCfApiToken().trim();
+        if (!dedicated || !payload.ragCfAccountId().trim().isBlank()) cfg.rag.cloudflareAccountId = payload.ragCfAccountId().trim();
+        if (!dedicated || !payload.ragCfApiToken().trim().isBlank()) cfg.rag.cloudflareApiToken = payload.ragCfApiToken().trim();
         if (!payload.ragCfModel().isBlank()) cfg.rag.cloudflareModel = payload.ragCfModel().trim();
 
         cfg.behavior.autoGatherWood = payload.autoGatherWood();
@@ -218,11 +295,15 @@ public class ElaraMod implements ModInitializer {
         cfg.behavior.autoFarm = payload.autoFarm();
         ConfigManager.save(cfg);
         if (player != null) {
-            player.sendMessage(Text.literal("「" + cfg.persona.displayName + "」的配置已保存并生效~"), false);
+            player.sendMessage(Text.literal("「" + cfg.persona.displayName + "」的服务端配置已保存并生效~"), false);
         }
     }
 
     public static void applyOreFilterUpdate(ServerPlayerEntity player, OreFilterPayload payload) {
+        if (player != null && !canEditServerConfig(player)) {
+            player.sendMessage(Text.literal("全服矿物采集过滤规则仅服主/OP 可修改（你可以用 /elara avoid <物品> 或 /elara allow <物品> 单独调整自己同伴的黑名单~）"), false);
+            return;
+        }
         ElaraConfig cfg = ConfigManager.get();
         cfg.behavior.excludedOres = new java.util.ArrayList<>(payload.excludedOres());
         cfg.behavior.enabledModdedOres = new java.util.ArrayList<>(payload.enabledModdedOres());
@@ -287,10 +368,56 @@ public class ElaraMod implements ModInitializer {
     }
 
     public static void handlePlayerChat(ServerPlayerEntity sender, String text) {
-        double radius = ConfigManager.get().behavior.chatRadius;
+        if (sender == null || text == null || text.isBlank()) return;
+        ElaraConfig cfg = ConfigManager.get();
+        double radius = cfg.behavior.chatRadius;
         ElaraEntity comp = CompanionFinder.forOwnerOrNearest(sender, radius);
         if (comp == null) return;
         if (comp.getOwnerUuid() == null) comp.setOwnerUuid(sender.getUuid());
+        if (!comp.isOwner(sender)) return;
+
+        var server = sender.getEntityWorld().getServer();
+        int onlineCount = server != null ? server.getPlayerManager().getPlayerList().size() : 1;
+        String mode = cfg.multiplayer.chatTriggerMode == null ? "auto" : cfg.multiplayer.chatTriggerMode.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean requireMention = "mention".equals(mode) || ("auto".equals(mode) && onlineCount > 1);
+
+        String effectiveText = text.trim();
+        if (requireMention) {
+            String stripped = stripMentionIfAddressed(effectiveText, comp.getEffectiveDisplayName(), cfg.multiplayer.mentionPrefix);
+            if (stripped == null) return; // Normal player-to-player chat in multiplayer — ignore!
+            effectiveText = stripped;
+            if (effectiveText.isBlank()) effectiveText = "在吗";
+        }
+
+        dispatchChatToCompanion(sender, comp, effectiveText, onlineCount > 1);
+    }
+
+    /** Direct private chat via {@code /elara chat <msg>} (bypasses public chat &amp; mention filter). */
+    public static boolean handleDirectChat(ServerPlayerEntity sender, String text) {
+        if (sender == null || text == null || text.isBlank()) return false;
+        ElaraEntity comp = CompanionFinder.forOwnerOrNearest(sender, ConfigManager.get().behavior.chatRadius);
+        if (comp == null) return false;
+        if (comp.getOwnerUuid() == null) comp.setOwnerUuid(sender.getUuid());
+        if (!comp.isOwner(sender)) return false;
+
+        var server = sender.getEntityWorld().getServer();
+        int onlineCount = server != null ? server.getPlayerManager().getPlayerList().size() : 1;
+        dispatchChatToCompanion(sender, comp, text.trim(), onlineCount > 1);
+        return true;
+    }
+
+    private static void dispatchChatToCompanion(ServerPlayerEntity sender, ElaraEntity comp, String text, boolean multiplayer) {
+        if (multiplayer) {
+            int cdSec = Math.max(0, ConfigManager.get().multiplayer.chatCooldownSeconds);
+            if (cdSec > 0) {
+                long nowMs = System.currentTimeMillis();
+                Long prev = LAST_MP_CHAT_MS.get(sender.getUuid());
+                if (prev != null && nowMs - prev < cdSec * 1000L) {
+                    return;
+                }
+                LAST_MP_CHAT_MS.put(sender.getUuid(), nowMs);
+            }
+        }
 
         // Instant deterministic response for unambiguous recall / free-roam instructions even at long range!
         String trimmed = text.trim();
@@ -305,6 +432,27 @@ public class ElaraMod implements ModInitializer {
         }
 
         if (BRAIN != null) BRAIN.handleChat(sender, comp, text);
+    }
+
+    /**
+     * Checks if {@code raw} addresses Elara via prefix (e.g. {@code @}) or name ({@code Elara} / custom displayName / {@code 艾拉拉}).
+     * Returns the cleaned message without the leading prefix, or {@code null} if not addressed to her.
+     */
+    private static String stripMentionIfAddressed(String raw, String displayName, String prefix) {
+        String pfx = (prefix == null || prefix.isBlank()) ? "@" : prefix.trim();
+        if (raw.startsWith(pfx)) {
+            String rest = raw.substring(pfx.length()).trim();
+            if (!displayName.isBlank() && rest.toLowerCase(java.util.Locale.ROOT).startsWith(displayName.toLowerCase(java.util.Locale.ROOT))) {
+                rest = rest.substring(displayName.length()).replaceFirst("^[,，:：\\s]+", "").trim();
+            }
+            return rest;
+        }
+        String lower = raw.toLowerCase(java.util.Locale.ROOT);
+        if ((!displayName.isBlank() && lower.contains(displayName.toLowerCase(java.util.Locale.ROOT)))
+                || lower.contains("elara") || raw.contains("艾拉拉")) {
+            return raw;
+        }
+        return null;
     }
 
     private static boolean isRecallIntent(String s) {
