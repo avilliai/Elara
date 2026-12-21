@@ -399,22 +399,24 @@ public final class AstralAbilities {
      */
     public static void castAstralZeroGExecution(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         if (target == null || !target.isAlive()) return;
-        elara.playAnim(ElaraEntity.ANIM_F2_4A, 26);
+        elara.playAnim(ElaraEntity.ANIM_F2_4A, 30);
         ElaraCombatEngine.playSfx(sw, target.getX(), target.getY(), target.getZ(),
             SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.05f, 1.5f);
 
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 28, 2, false, false));
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 65, 0, false, false));
-        target.setVelocity(0.0, 0.56, 0.0);
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 34, 5, false, false));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 75, 0, false, false));
+        target.setVelocity(0.0, 0.85, 0.0);
         target.velocityDirty = true;
 
         final long t0 = sw.getTime();
-        final int suspendTicks = 24;
+        final int suspendTicks = 30;
         AbilityManager.schedule(sw, t0 + suspendTicks - 1L, () -> {
             if (!target.isAlive()) return;
             long age = sw.getTime() - t0;
             Vec3d v = target.getVelocity();
-            target.setVelocity(v.x * 0.25, Math.min(0.14, Math.max(0.03, v.y)), v.z * 0.25);
+            // Phase 1 (first 12 ticks): violent high-altitude launch (~10-11 blocks!); Phase 2: locked suspension at peak
+            double liftVy = (age < 12) ? 0.72 : 0.06;
+            target.setVelocity(v.x * 0.20, liftVy, v.z * 0.20);
             target.velocityDirty = true;
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
             double spin = age * 0.35;
@@ -423,13 +425,16 @@ public final class AstralAbilities {
                 sw.spawnParticles(new DustParticleEffect((i % 2 == 0) ? STAR_GOLD : COSMIC_BLACK, 1.35f),
                     c.x + Math.cos(a) * 1.35, c.y, c.z + Math.sin(a) * 1.35, 1, 0, 0, 0, 0);
             }
+            if (age < 12 && age % 2 == 0) {
+                sw.spawnParticles(ParticleTypes.END_ROD, c.x, c.y - 0.6, c.z, 3, 0.35, 0.4, 0.35, 0.04);
+            }
         });
 
-        // 3 rapid mid-air execution spears while suspended (ticks +8, +13, +18)
+        // 3 rapid mid-air execution spears at high altitude (ticks +12, +17, +22)
         double[][] angles = { { -3.5, 1.5, -2.0 }, { 3.5, 1.5, -2.0 }, { 0.0, 2.0, 3.8 } };
         for (int i = 0; i < 3; i++) {
             final int idx = i;
-            AbilityManager.delay(sw, t0 + 8L + idx * 5L, () -> {
+            AbilityManager.delay(sw, t0 + 12L + idx * 5L, () -> {
                 if (!target.isAlive()) return;
                 Vec3d hit = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
                 Vec3d orig = hit.add(angles[idx][0], angles[idx][1], angles[idx][2]);
@@ -440,13 +445,14 @@ public final class AstralAbilities {
             });
         }
 
-        // Violent downward slam + detonation at tick +24!
+        // Violent downward slam + detonation from high altitude at tick +30!
         AbilityManager.delay(sw, t0 + suspendTicks, () -> {
             if (!target.isAlive()) return;
+            target.removeStatusEffect(StatusEffects.LEVITATION);
             Vec3d hit = target.getEntityPos();
-            target.setVelocity(0.0, -1.25, 0.0);
+            target.setVelocity(0.0, -1.65, 0.0);
             target.velocityDirty = true;
-            StarlightAbilities.drawStarBeam(sw, hit.add(0, 7.5, 0), hit, PURE_WHT);
+            StarlightAbilities.drawStarBeam(sw, hit.add(0, 9.5, 0), hit, PURE_WHT);
             sw.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, hit.x, hit.y + 0.5, hit.z, 1, 0, 0, 0, 0);
             sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.8f), hit.x, hit.y + 0.4, hit.z, 26, 1.2, 0.4, 1.2, 0.06);
             sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.75f), hit.x, hit.y + 0.4, hit.z, 18, 1.0, 0.3, 1.0, 0.04);

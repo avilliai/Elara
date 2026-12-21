@@ -94,22 +94,23 @@ public final class StarlightAbilities {
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 0.75f, 1.65f);
     }
 
-    /** 3A (失重星锚 · Zero-G Star Anchor): Smoothly lifts a single target into Zero-Gravity stasis, then strikes it! */
+    /** 3A (失重星锚 · Zero-G Star Anchor): Smoothly lifts a single target high into Zero-Gravity stasis, then strikes it! */
     public static void castCombo3(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
-        elara.playAnim(ElaraEntity.ANIM_F1_3A, 18);
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 20, 1, false, false));
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 45, 0, false, false));
-        target.setVelocity(target.getVelocity().x * 0.15, 0.34, target.getVelocity().z * 0.15);
+        elara.playAnim(ElaraEntity.ANIM_F1_3A, 20);
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 22, 3, false, false));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 50, 0, false, false));
+        target.setVelocity(target.getVelocity().x * 0.15, 0.52, target.getVelocity().z * 0.15);
         target.velocityDirty = true;
 
         final long t0 = sw.getTime();
-        final int dur = 18;
+        final int dur = 20;
         AbilityManager.schedule(sw, t0 + dur - 1L, () -> {
             if (!target.isAlive()) return;
             long age = sw.getTime() - t0;
-            // Freeze horizontal drift gently while floating in Zero-G
+            // Phase 1 (first 8 ticks): brisk upward lift (~5 blocks high); Phase 2: weightless hover at apex
             Vec3d v = target.getVelocity();
-            target.setVelocity(v.x * 0.55, Math.min(0.14, v.y), v.z * 0.55);
+            double liftVy = (age < 8) ? 0.44 : 0.06;
+            target.setVelocity(v.x * 0.45, liftVy, v.z * 0.45);
             target.velocityDirty = true;
 
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
@@ -128,10 +129,11 @@ public final class StarlightAbilities {
 
         AbilityManager.delay(sw, t0 + dur, () -> {
             if (!target.isAlive()) return;
+            target.removeStatusEffect(StatusEffects.LEVITATION);
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
             drawStarBeam(sw, elara.getEyePos(), c, STAR_GOLD);
             ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.35f, null);
-            target.setVelocity(0.0, -0.55, 0.0);
+            target.setVelocity(0.0, -0.85, 0.0);
             target.velocityDirty = true;
             sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y, c.z, 12, 0.35, 0.35, 0.35, 0.08);
             ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.95f, 1.55f);
@@ -262,22 +264,23 @@ public final class StarlightAbilities {
      */
     public static void castZeroGStarbind(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         if (target == null || !target.isAlive()) return;
-        elara.playAnim(ElaraEntity.ANIM_F1_ZEROG, 24);
+        elara.playAnim(ElaraEntity.ANIM_F1_ZEROG, 26);
         ElaraCombatEngine.playSfx(sw, target.getX(), target.getY(), target.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.75f);
 
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 34, 1, false, false));
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 65, 0, false, false));
-        target.setVelocity(0.0, 0.42, 0.0);
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 38, 4, false, false));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 70, 0, false, false));
+        target.setVelocity(0.0, 0.68, 0.0);
         target.velocityDirty = true;
 
         final long t0 = sw.getTime();
-        final int holdTicks = 30;
+        final int holdTicks = 34;
         AbilityManager.schedule(sw, t0 + holdTicks - 1L, () -> {
             if (!target.isAlive()) return;
             long age = sw.getTime() - t0;
             Vec3d v = target.getVelocity();
-            // Keep target serenely suspended in Zero-G with minimal drift
-            target.setVelocity(v.x * 0.35, Math.min(0.11, Math.max(0.02, v.y)), v.z * 0.35);
+            // Phase 1 (first 12 ticks): soar ~8 blocks high into the sky; Phase 2: serene weightless suspension at peak!
+            double liftVy = (age < 12) ? 0.56 : 0.05;
+            target.setVelocity(v.x * 0.30, liftVy, v.z * 0.30);
             target.velocityDirty = true;
 
             Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
@@ -290,18 +293,19 @@ public final class StarlightAbilities {
                 sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.0f),
                     c.x + Math.cos(a2) * 0.95, c.y + 0.45, c.z + Math.sin(a2) * 0.95, 1, 0, 0, 0, 0);
             }
-            if (age % 3 == 0) {
-                sw.spawnParticles(ParticleTypes.END_ROD, c.x, c.y, c.z, 2, 0.3, 0.5, 0.3, 0.02);
+            if (age % 2 == 0) {
+                sw.spawnParticles(ParticleTypes.END_ROD, c.x, c.y - 0.5, c.z, 2, 0.3, 0.6, 0.3, 0.03);
             }
         });
 
         AbilityManager.delay(sw, t0 + holdTicks, () -> {
             if (!target.isAlive()) return;
+            target.removeStatusEffect(StatusEffects.LEVITATION);
             Vec3d hit = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
-            Vec3d sky = hit.add(0, 6.5, 0);
+            Vec3d sky = hit.add(0, 8.5, 0);
             drawStarBeam(sw, sky, hit, STAR_GOLD);
             ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.05f, null);
-            target.setVelocity(0.0, -0.78, 0.0);
+            target.setVelocity(0.0, -1.15, 0.0);
             target.velocityDirty = true;
             sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y, hit.z, 18, 0.5, 0.5, 0.5, 0.1);
             ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.0f, 1.35f);
