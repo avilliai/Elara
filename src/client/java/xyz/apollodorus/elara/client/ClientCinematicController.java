@@ -13,13 +13,14 @@ import xyz.apollodorus.elara.net.InteractPromptPayload;
 /**
  * Cyberpunk 2077-Style First-Person Cinematic Director &amp; Galgame Prompt Renderer:
  * <ul>
- *   <li>Runs at native display framerate (60/120/144fps) using monotonic nanosecond timing &amp; sub-tick entity interpolation
- *       ({@link Entity#getLerpedPos(float)}) — ZERO 20Hz stutter!</li>
- *   <li>Smooth quartic ease-in / ease-out blending between the player's natural view and Elara's face, outstretched hand,
- *       or bedside sleeping silhouette, layered with organic handheld breathing sway &amp; subtle head-tilt roll.</li>
- *   <li>Smooth FOV intimacy zoom, subtle translucent cinema letterbox bars, warm atmospheric vignette, and sleek
- *       Galgame interactive hand-hold prompts on HUD.</li>
- *   <li>Instantly &amp; safely yields if the player takes damage, leaves the world, or opens a menu!</li>
+ *   <li><b>Tier A (Focus Shots)</b>: 60/144fps nanosecond sub-tick interpolated first-person framing tracking Elara's face,
+ *       outstretched hand, bedside sleeping silhouette, or lethal-rescue catch — layered with organic handheld breathing sway,
+ *       subtle roll tilt, FOV intimacy zoom, and seamless scene-to-scene handoffs!</li>
+ *   <li><b>Tier B (Free-Look Ambient Cinema Framing)</b>: sleek 2.35:1 cinema letterbox bars + feathered vignette + thematic
+ *       rim glow with ZERO camera hijack during hand-in-hand walks to chests/beds, Form 2 Awakening, sunset gazing,
+ *       thunderstorm lean-in, and reunion waves!</li>
+ *   <li><b>Safety First</b>: cleanly yields if player leaves world or gets hurt (exempting Underwater Kiss, Death Revive,
+ *       and non-intrusive free-look framing).</li>
  * </ul>
  */
 public final class ClientCinematicController {
@@ -34,7 +35,7 @@ public final class ClientCinematicController {
     private static int sceneId = CinematicPayload.SCENE_CLEAR;
     private static long startNs = 0L;
     private static double durationSec = 0.0;
-    private static float targetYOffset = 1.42f;
+    private static float targetYOffset = 1.46f;
     private static float targetFovDelta = 0.0f;
     private static float targetRollDeg = 0.0f;
     private static boolean showBars = false;
@@ -43,18 +44,22 @@ public final class ClientCinematicController {
     private static String promptText = "";
     private static long promptExpireNs = 0L;
 
-    // Seamless scene-to-scene continuity (e.g., Goodnight Kiss -> Bed Cuddle with ZERO camera jump!)
+    // Seamless scene-to-scene continuity (e.g., Goodnight Kiss -> Bed Cuddle, Hand Walk -> Arrival Glance!)
     private static boolean hasPrevPose = false;
     private static float prevYaw = 0f, prevPitch = 0f, prevRoll = 0f, prevFov = 0f;
     private static float transitionFromYaw = 0f, transitionFromPitch = 0f, transitionFromRoll = 0f, transitionFromFov = 0f;
     private static boolean seamlessHandoff = false;
+    private static float currentBarHeightRatio = 0.0f;
+    private static long lastOverlayNs = 0L;
 
     public static void handleCinematic(CinematicPayload p) {
         if (p == null || p.sceneId() == CinematicPayload.SCENE_CLEAR || p.durationTicks() <= 0) {
             clearScene();
             return;
         }
-        seamlessHandoff = (sceneId != CinematicPayload.SCENE_CLEAR && hasPrevPose);
+        boolean prevWasCamera = sceneId != CinematicPayload.SCENE_CLEAR && !CinematicPayload.isFreeLookScene(sceneId);
+        boolean nextIsCamera = !CinematicPayload.isFreeLookScene(p.sceneId());
+        seamlessHandoff = (prevWasCamera && nextIsCamera && hasPrevPose);
         if (seamlessHandoff) {
             transitionFromYaw = prevYaw;
             transitionFromPitch = prevPitch;
@@ -64,7 +69,7 @@ public final class ClientCinematicController {
         entityId = p.entityId();
         sceneId = p.sceneId();
         startNs = System.nanoTime();
-        durationSec = Math.max(0.4, p.durationTicks() / 20.0);
+        durationSec = Math.max(0.45, p.durationTicks() / 20.0);
         targetYOffset = p.targetYOffset();
         targetFovDelta = p.fovDelta();
         targetRollDeg = p.rollDeg();
@@ -99,8 +104,12 @@ public final class ClientCinematicController {
         if (sceneId == CinematicPayload.SCENE_CLEAR || durationSec <= 0.0) return 0.0f;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.player == null || mc.world == null) { clearScene(); return 0.0f; }
-        // Safety release: never trap the player if hurt or pausing to menu (except sleeping screen during bed scenes!)
-        if (mc.player.hurtTime > 0 && sceneId != CinematicPayload.SCENE_UNDERWATER_KISS) {
+
+        boolean freeLook = CinematicPayload.isFreeLookScene(sceneId);
+        // Never trap player camera on surprise damage — except Underwater Kiss (drowning ticks), Death Revive (triggered ON hit!), and Free-Look bars!
+        if (!freeLook && mc.player.hurtTime > 0
+                && sceneId != CinematicPayload.SCENE_UNDERWATER_KISS
+                && sceneId != CinematicPayload.SCENE_DEATH_REVIVE) {
             clearScene();
             return 0.0f;
         }
@@ -112,15 +121,16 @@ public final class ClientCinematicController {
         double el = elapsedSec();
         if (el >= durationSec) {
             if (sceneId == CinematicPayload.SCENE_BED_CUDDLE && mc.player.isSleeping()) {
-                // Keep soft gentle bedside gaze while still peacefully asleep in bed!
                 return 0.88f;
             }
             clearScene();
             return 0.0f;
         }
 
-        double easeIn = Math.min(0.42, durationSec * 0.28);
-        double easeOut = Math.min(0.55, durationSec * 0.32);
+        double easeIn = (sceneId == CinematicPayload.SCENE_DEATH_REVIVE)
+            ? 0.22
+            : Math.min(0.42, durationSec * 0.26);
+        double easeOut = Math.min(0.55, durationSec * 0.30);
         if (el < easeIn) {
             return easeOutCubic((float) (el / easeIn));
         }
@@ -134,6 +144,7 @@ public final class ClientCinematicController {
     public static CameraAdjustment computeCamera(Camera camera, float tickDelta) {
         float w = currentWeight();
         if (w <= 0.001f || camera == null) return CameraAdjustment.NONE;
+        if (CinematicPayload.isFreeLookScene(sceneId)) return CameraAdjustment.NONE;
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.world == null || mc.player == null) return CameraAdjustment.NONE;
@@ -156,34 +167,36 @@ public final class ClientCinematicController {
 
         // Organic Cyberpunk 2077 handheld breathing micro-sway
         double el = elapsedSec();
-        float swayYaw = (float) (Math.cos(el * 1.45) * 0.45);
-        float swayPitch = (float) (Math.sin(el * 2.05) * 0.55);
-        float swayRoll = (float) (Math.sin(el * 1.55) * 0.65);
+        float swayScale = (sceneId == CinematicPayload.SCENE_DEATH_REVIVE) ? 1.35f : 1.0f;
+        float swayYaw = (float) (Math.cos(el * 1.45) * 0.42 * swayScale);
+        float swayPitch = (float) (Math.sin(el * 2.05) * 0.50 * swayScale);
+        float swayRoll = (float) (Math.sin(el * 1.55) * 0.60 * swayScale);
 
-        // Soft glance mode lets player retain slight freedom; close-up scenes draw full intimate focus
         float blendStrength = switch (sceneId) {
-            case CinematicPayload.SCENE_HAND_OFFER_GLANCE -> 0.72f * w;
-            case CinematicPayload.SCENE_MORNING_WAKE -> 0.84f * w;
-            case CinematicPayload.SCENE_BED_CUDDLE -> 0.90f * w;
-            default -> 0.96f * w;
+            case CinematicPayload.SCENE_HAND_OFFER_GLANCE -> 0.78f * w;
+            case CinematicPayload.SCENE_HAND_ARRIVE -> 0.85f * w;
+            case CinematicPayload.SCENE_MORNING_WAKE -> 0.88f * w;
+            case CinematicPayload.SCENE_BED_CUDDLE -> 0.92f * w;
+            case CinematicPayload.SCENE_DEATH_REVIVE -> 0.95f * w;
+            case CinematicPayload.SCENE_UNDERWATER_KISS -> 0.99f * w;
+            default -> 0.97f * w;
         };
 
         float baseYaw = camera.getYaw();
         float basePitch = camera.getPitch();
         float outYaw, outPitch, outRoll;
-        if (seamlessHandoff && el < 0.75) {
-            // Unbroken silk handoff from previous scene (e.g. Goodnight Kiss -> Side-by-Side Bed Cuddle!)
-            float u = easeOutCubic((float) (el / 0.75));
-            float fullYaw = baseYaw + MathHelper.wrapDegrees(desiredYaw - baseYaw) * 0.92f + swayYaw;
-            float fullPitch = MathHelper.clamp(basePitch + (desiredPitch - basePitch) * 0.92f + swayPitch, -86f, 86f);
+        if (seamlessHandoff && el < 0.70) {
+            float u = easeOutCubic((float) (el / 0.70));
+            float fullYaw = baseYaw + MathHelper.wrapDegrees(desiredYaw - baseYaw) * 0.94f + swayYaw;
+            float fullPitch = MathHelper.clamp(basePitch + (desiredPitch - basePitch) * 0.94f + swayPitch, -84f, 84f);
             outYaw = transitionFromYaw + MathHelper.wrapDegrees(fullYaw - transitionFromYaw) * u;
-            outPitch = MathHelper.clamp(MathHelper.lerp(u, transitionFromPitch, fullPitch), -86f, 86f);
+            outPitch = MathHelper.clamp(MathHelper.lerp(u, transitionFromPitch, fullPitch), -84f, 84f);
             outRoll = MathHelper.lerp(u, transitionFromRoll, targetRollDeg + swayRoll);
         } else {
             seamlessHandoff = false;
             float deltaYaw = MathHelper.wrapDegrees(desiredYaw - baseYaw);
             outYaw = baseYaw + deltaYaw * blendStrength + swayYaw * w;
-            outPitch = MathHelper.clamp(basePitch + (desiredPitch - basePitch) * blendStrength + swayPitch * w, -86f, 86f);
+            outPitch = MathHelper.clamp(basePitch + (desiredPitch - basePitch) * blendStrength + swayPitch * w, -84f, 84f);
             outRoll = (targetRollDeg + swayRoll) * w;
         }
 
@@ -200,42 +213,85 @@ public final class ClientCinematicController {
         float w = currentWeight();
         if (w <= 0.001f) return 0.0f;
         double el = elapsedSec();
-        if (seamlessHandoff && el < 0.75) {
-            return MathHelper.lerp(easeOutCubic((float) (el / 0.75)), transitionFromFov, targetFovDelta);
+        if (seamlessHandoff && el < 0.70) {
+            return MathHelper.lerp(easeOutCubic((float) (el / 0.70)), transitionFromFov, targetFovDelta);
         }
         return targetFovDelta * w;
     }
 
-    /** Renders subtle 2077-style cinematic letterbox bars, atmospheric edge glow, and Galgame hand-hold prompt pill! */
+    /** Renders sleek 2077-style cinema letterbox bars with feathered edges, thematic rim glow, revive flash &amp; Galgame prompts! */
     public static void renderHudOverlay(DrawContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.player == null || mc.options.hudHidden) return;
         int sw = ctx.getScaledWindowWidth();
         int sh = ctx.getScaledWindowHeight();
 
-        // 1. Cinematic letterbox bars & warm/aqua edge ambiance during intimate scenes
+        long nowNs = System.nanoTime();
+        double dt = lastOverlayNs == 0L ? 0.016 : Math.min(0.08, Math.max(0.001, (nowNs - lastOverlayNs) / 1_000_000_000.0));
+        lastOverlayNs = nowNs;
+
         float w = currentWeight();
-        if (w > 0.01f) {
-            if (showBars) {
-                int barH = Math.round(Math.min(28, sh * 0.085f) * w);
-                int alpha = MathHelper.clamp(Math.round(185 * w), 0, 200);
-                int barColor = (alpha << 24) | 0x080A12;
-                ctx.fill(0, 0, sw, barH, barColor);
-                ctx.fill(0, sh - barH, sw, sh, barColor);
+        float desiredBarRatio = (w > 0.005f && showBars) ? (barScaleForScene(sceneId) * w) : 0.0f;
+        // Silky continuous cinema bar easing even across seamless scene transitions or sudden clear!
+        float rate = (desiredBarRatio > currentBarHeightRatio) ? 9.0f : 6.5f;
+        currentBarHeightRatio += (desiredBarRatio - currentBarHeightRatio) * (float) Math.min(1.0, dt * rate);
+        if (currentBarHeightRatio < 0.003f && desiredBarRatio == 0.0f) currentBarHeightRatio = 0.0f;
+
+        if (currentBarHeightRatio > 0.004f) {
+            int maxBar = Math.max(22, Math.round(sh * 0.105f));
+            int barH = Math.round(maxBar * currentBarHeightRatio);
+            int solidAlpha = MathHelper.clamp(Math.round(225 * Math.min(1.0f, currentBarHeightRatio * 1.15f)), 0, 232);
+            int barColor = (solidAlpha << 24) | 0x06080F;
+
+            // Main 2.35:1 cinema top & bottom letterbox bars
+            ctx.fill(0, 0, sw, barH, barColor);
+            ctx.fill(0, sh - barH, sw, sh, barColor);
+
+            // Soft 5-step feathered inner gradient for a refined film-grade transition
+            int featherSteps = 5;
+            for (int i = 0; i < featherSteps; i++) {
+                float frac = 1.0f - (i + 1) / (float) (featherSteps + 1);
+                int fa = MathHelper.clamp(Math.round(solidAlpha * frac * 0.42f), 0, 110);
+                int fc = (fa << 24) | 0x06080F;
+                ctx.fill(0, barH + i * 2, sw, barH + (i + 1) * 2, fc);
+                ctx.fill(0, sh - barH - (i + 1) * 2, sw, sh - barH - i * 2, fc);
             }
-            // Delicate soft atmospheric tint at screen edges (ocean-aqua for underwater kiss, warm sunset-rose for bedtime/morning)
-            int tintRgb = (sceneId == CinematicPayload.SCENE_UNDERWATER_KISS) ? 0x62D8FF : 0xFFB896;
-            int tintAlpha = MathHelper.clamp(Math.round(30 * w), 0, 42);
-            int edgeColor = (tintAlpha << 24) | tintRgb;
-            ctx.fill(0, 0, sw, 3, edgeColor);
-            ctx.fill(0, sh - 3, sw, sh, edgeColor);
+
+            // Crisp 1px thematic rim accent hairline kissing the inner cinema frame
+            int accentRgb = accentColorForScene(sceneId);
+            int rimAlpha = MathHelper.clamp(Math.round(96 * Math.min(1.0f, currentBarHeightRatio)), 0, 128);
+            int rimColor = (rimAlpha << 24) | accentRgb;
+            ctx.fill(0, barH, sw, barH + 1, rimColor);
+            ctx.fill(0, sh - barH - 1, sw, sh - barH, rimColor);
         }
 
-        // 2. Delicate Galgame / 2077-style interactive hand-hold prompt pill above hotbar
-        if (!promptText.isEmpty() && System.nanoTime() < promptExpireNs && mc.currentScreen == null) {
-            double secLeft = (promptExpireNs - System.nanoTime()) / 1_000_000_000.0;
+        // Subtle thematic glow / rescue pulse during active scenes
+        if (w > 0.01f) {
+            int accentRgb = accentColorForScene(sceneId);
+            double el = elapsedSec();
+            if (sceneId == CinematicPayload.SCENE_DEATH_REVIVE && el < 0.55) {
+                // Warm golden-white lifeline flash fading gracefully as Elara catches you!
+                float flash = easeOutCubic(1.0f - (float) (el / 0.55));
+                int fa = MathHelper.clamp(Math.round(105 * flash), 0, 120);
+                ctx.fill(0, 0, sw, sh, (fa << 24) | 0xFFF2C6);
+            } else if (sceneId == CinematicPayload.SCENE_FORM2_AWAKEN && el < 0.40) {
+                // Crisp sapphire-gold awakening pulse
+                float flash = easeOutCubic(1.0f - (float) (el / 0.40));
+                int fa = MathHelper.clamp(Math.round(52 * flash), 0, 64);
+                ctx.fill(0, 0, sw, sh, (fa << 24) | 0x8CE2FF);
+            }
+            // Delicate atmospheric edge tint
+            int tintAlpha = MathHelper.clamp(Math.round(24 * w), 0, 36);
+            int edgeColor = (tintAlpha << 24) | accentRgb;
+            ctx.fill(0, 0, sw, 2, edgeColor);
+            ctx.fill(0, sh - 2, sw, sh, edgeColor);
+        }
+
+        // Delicate Galgame / 2077-style interactive hand-hold prompt pill above hotbar
+        if (!promptText.isEmpty() && nowNs < promptExpireNs && mc.currentScreen == null) {
+            double secLeft = (promptExpireNs - nowNs) / 1_000_000_000.0;
             float fade = (float) Math.min(1.0, secLeft / 0.45);
-            float pulse = 0.85f + 0.15f * (float) Math.sin(System.nanoTime() / 220_000_000.0);
+            float pulse = 0.85f + 0.15f * (float) Math.sin(nowNs / 220_000_000.0);
 
             String label = "✦ " + promptText + " ✦";
             int textW = mc.textRenderer.getWidth(label);
@@ -250,7 +306,6 @@ public final class ClientCinematicController {
             int txA = MathHelper.clamp(Math.round(255 * fade), 0, 255);
 
             ctx.fill(x1, y1, x1 + boxW, y1 + boxH, (bgA << 24) | 0x131726);
-            // Crisp golden filigree border
             int border = (bdA << 24) | 0xFFE082;
             ctx.fill(x1, y1, x1 + boxW, y1 + 1, border);
             ctx.fill(x1, y1 + boxH - 1, x1 + boxW, y1 + boxH, border);
@@ -258,9 +313,43 @@ public final class ClientCinematicController {
             ctx.fill(x1 + boxW - 1, y1, x1 + boxW, y1 + boxH, border);
 
             ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.literal(label), sw / 2, y1 + 5, (txA << 24) | 0xFFF7DC);
-        } else if (!promptText.isEmpty() && System.nanoTime() >= promptExpireNs) {
+        } else if (!promptText.isEmpty() && nowNs >= promptExpireNs) {
             promptText = "";
         }
+    }
+
+    private static float barScaleForScene(int id) {
+        return switch (id) {
+            case CinematicPayload.SCENE_UNDERWATER_KISS,
+                 CinematicPayload.SCENE_GOODNIGHT_KISS,
+                 CinematicPayload.SCENE_DEATH_REVIVE -> 1.00f;
+            case CinematicPayload.SCENE_BED_CUDDLE,
+                 CinematicPayload.SCENE_FORM2_AWAKEN,
+                 CinematicPayload.SCENE_HAND_ARRIVE -> 0.85f;
+            case CinematicPayload.SCENE_MORNING_WAKE,
+                 CinematicPayload.SCENE_HAND_OFFER_GLANCE,
+                 CinematicPayload.SCENE_HAND_HOLD_WALK -> 0.72f;
+            case CinematicPayload.SCENE_SUNSET_MOMENT,
+                 CinematicPayload.SCENE_THUNDER_CLING,
+                 CinematicPayload.SCENE_REUNION_WAVE -> 0.62f;
+            default -> 0.80f;
+        };
+    }
+
+    private static int accentColorForScene(int id) {
+        return switch (id) {
+            case CinematicPayload.SCENE_UNDERWATER_KISS -> 0x66E0FF;
+            case CinematicPayload.SCENE_DEATH_REVIVE -> 0xFFE082;
+            case CinematicPayload.SCENE_FORM2_AWAKEN -> 0x7BC6FF;
+            case CinematicPayload.SCENE_THUNDER_CLING -> 0x8BA8FF;
+            case CinematicPayload.SCENE_SUNSET_MOMENT -> 0xFFAE70;
+            case CinematicPayload.SCENE_HAND_OFFER_GLANCE,
+                 CinematicPayload.SCENE_HAND_HOLD_WALK,
+                 CinematicPayload.SCENE_HAND_ARRIVE,
+                 CinematicPayload.SCENE_MORNING_WAKE,
+                 CinematicPayload.SCENE_REUNION_WAVE -> 0xFFE49A;
+            default -> 0xFFB896;
+        };
     }
 
     private static float easeOutCubic(float x) {

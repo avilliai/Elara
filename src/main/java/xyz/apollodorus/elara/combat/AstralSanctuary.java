@@ -75,6 +75,12 @@ public final class AstralSanctuary {
         elara.playAnim(ElaraEntity.ANIM_ULT_AWAKEN, 26);
         ElaraCombatEngine.markFormTwoAscensionGrace(elara, startTick, 30L);
         addDamageBonus(elara, b.domainDamageBonus);
+        // Free-look 2077 sapphire-gold cinema letterbox flash on Form 2 Awakening (ZERO camera lock!)
+        if (elara.getOwner() instanceof net.minecraft.server.network.ServerPlayerEntity sp
+                && sp.getEntityWorld() == world && sp.squaredDistanceTo(elara) <= 48.0 * 48.0) {
+            xyz.apollodorus.elara.platform.ElaraPlatform.sendToPlayer(sp, new xyz.apollodorus.elara.net.CinematicPayload(
+                elara.getId(), xyz.apollodorus.elara.net.CinematicPayload.SCENE_FORM2_AWAKEN, 38, 1.48f, -3.5f, 0.0f, true));
+        }
 
         ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
         ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.1f, 1.2f);

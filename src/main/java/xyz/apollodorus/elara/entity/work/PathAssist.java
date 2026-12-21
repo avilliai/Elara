@@ -48,12 +48,17 @@ public final class PathAssist {
     public boolean tickToward(ServerWorld world, ElaraEntity elara, ElaraConfig.Behavior b, BlockPos target) {
         if (blocksUsed >= b.pathAssistBlocksMax) return false;
         if (elara.isFormTwo()) return false;
+        // NEVER place stepping/pillar/bridge blocks while swimming or underwater!
+        if (elara.isTouchingWater() || elara.isSubmergedInWater() || elara.isFreeSwimming()) return false;
+        BlockPos foot = elara.getBlockPos();
+        if (world.getFluidState(foot).isIn(FluidTags.WATER) || world.getFluidState(foot.down()).isIn(FluidTags.WATER)) {
+            return false;
+        }
+        if (world.getFluidState(target).isIn(FluidTags.WATER)) return false;
 
         BlockPos home = elara.getHomePos();
         boolean nearHome = home != null
-            && home.getSquaredDistance(elara.getBlockPos()) <= b.homeProtectRadius * b.homeProtectRadius;
-
-        BlockPos foot = elara.getBlockPos();
+            && home.getSquaredDistance(foot) <= b.homeProtectRadius * b.homeProtectRadius;
         int dy = target.getY() - foot.getY();
         int hdx = target.getX() - foot.getX();
         int hdz = target.getZ() - foot.getZ();
@@ -157,6 +162,8 @@ public final class PathAssist {
     }
 
     private boolean placeSteppingBlock(ServerWorld world, ElaraEntity elara, BlockPos pos) {
+        if (elara.isTouchingWater() || elara.isSubmergedInWater()) return false;
+        if (world.getFluidState(pos).isIn(FluidTags.WATER)) return false;
         AbilityManager.blocks().place(world, pos, world.getTime() + TRANSIENT_LIFETIME, null);
         elara.swingHand(Hand.MAIN_HAND);
         blocksUsed++;

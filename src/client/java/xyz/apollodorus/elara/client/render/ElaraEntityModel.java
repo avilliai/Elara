@@ -43,9 +43,9 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             return;
         }
 
-        // Graceful underwater 3D swimming pose (smooth flutter kicks & swept arms!)
+        // Graceful underwater 3D swimming pose (blends smoothly between active breaststroke/flutter swim and soft buoyant hover-tread!)
         if (state.swimmingDive && !state.formTwo && state.animId != ElaraEntity.ANIM_UNDERWATER_KISS) {
-            applyUnderwaterSwimPose(age);
+            applyUnderwaterSwimPose(age, state.swimSpeed);
         } else if (state.formTwo) {
             float hover = MathHelper.sin(age * 0.10f);
             float sway  = MathHelper.sin(age * 0.06f);
@@ -117,6 +117,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_IDLE_TIPTOE_PEEK -> animIdleTiptoePeek(t, env);
                     case ElaraEntity.ANIM_THUNDER_STARTLE -> animThunderStartle(t, env);
                     case ElaraEntity.ANIM_GIFT_CLASP -> animGiftClasp(t, env);
+                    case ElaraEntity.ANIM_RESCUE_CATCH -> animRescueCatch(t, env);
                     default -> {}
                 }
             }
@@ -177,33 +178,33 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
     // ==================== FORM 1: ELEGANT CELESTIAL MAGE (优雅法师 · 零转圈) ====================
 
-    /** 1A (星屑轻点): Poised diagonal staff flick releasing twin swift Starlight Bolts. */
+    /** 1A (星页轻引): Graceful open-palm mage gesture conducting her floating Grimoire to fire twin Starlight Bolts! */
     private void animF1MageFlick(float t, float env) {
-        if (t < 0.26f) {
-            float a = easeOutCubic(t / 0.26f);
-            blendRightArm(MathHelper.lerp(a, -36f, -112f) * DEG, MathHelper.lerp(a, -8f, -34f) * DEG, MathHelper.lerp(a, 10f, 26f) * DEG, env);
-            blendLeftArm(-22f * a * DEG, 12f * a * DEG, -18f * a * DEG, env * 0.85f);
-            this.body.yaw -= 14f * a * DEG * env;
+        if (t < 0.28f) {
+            float a = easeOutCubic(t / 0.28f);
+            blendRightArm(MathHelper.lerp(a, -40f, -104f) * DEG, MathHelper.lerp(a, -6f, -24f) * DEG, MathHelper.lerp(a, 14f, 28f) * DEG, env);
+            blendLeftArm(-42f * a * DEG, 18f * a * DEG, -20f * a * DEG, env * 0.9f);
+            this.body.yaw -= 12f * a * DEG * env;
         } else {
-            float s = easeOutCubic(MathHelper.clamp((t - 0.26f) / 0.62f, 0f, 1f));
-            blendRightArm(MathHelper.lerp(s, -112f, -64f) * DEG, MathHelper.lerp(s, -34f, 30f) * DEG, MathHelper.lerp(s, 26f, -10f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s, -22f, -14f) * DEG, 10f * DEG, -24f * DEG, env * 0.85f);
-            this.body.yaw += MathHelper.lerp(s, -14f, 16f) * DEG * env;
+            float s = easeOutCubic(MathHelper.clamp((t - 0.28f) / 0.62f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s, -104f, -72f) * DEG, MathHelper.lerp(s, -24f, 22f) * DEG, MathHelper.lerp(s, 28f, 10f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s, -42f, -28f) * DEG, 14f * DEG, -24f * DEG, env * 0.9f);
+            this.body.yaw += MathHelper.lerp(s, -12f, 14f) * DEG * env;
         }
     }
 
-    /** 2A (双星弧光): Graceful reverse low-to-high staff arc launching twin crossing ribbons. */
+    /** 2A (双页弧光): Sweeping two-hand mage conductor arc guiding the floating Grimoire across her front! */
     private void animF1MageCrescent(float t, float env) {
-        if (t < 0.25f) {
-            float a = easeOutCubic(t / 0.25f);
-            blendRightArm(MathHelper.lerp(a, -50f, -34f) * DEG, MathHelper.lerp(a, 24f, 40f) * DEG, -14f * a * DEG, env);
-            blendLeftArm(-42f * a * DEG, 18f * a * DEG, -22f * a * DEG, env * 0.85f);
-            this.body.yaw += 16f * a * DEG * env;
+        if (t < 0.26f) {
+            float a = easeOutCubic(t / 0.26f);
+            blendRightArm(MathHelper.lerp(a, -48f, -66f) * DEG, MathHelper.lerp(a, 18f, 36f) * DEG, 8f * a * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -36f, -74f) * DEG, MathHelper.lerp(a, -12f, 22f) * DEG, -18f * a * DEG, env);
+            this.body.yaw += 14f * a * DEG * env;
         } else {
-            float s = easeOutCubic(MathHelper.clamp((t - 0.25f) / 0.62f, 0f, 1f));
-            blendRightArm(MathHelper.lerp(s, -34f, -128f) * DEG, MathHelper.lerp(s, 40f, -32f) * DEG, MathHelper.lerp(s, -14f, 28f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s, -42f, -68f) * DEG, MathHelper.lerp(s, 18f, -12f) * DEG, -30f * DEG, env * 0.85f);
-            this.body.yaw += MathHelper.lerp(s, 16f, -18f) * DEG * env;
+            float s = easeOutCubic(MathHelper.clamp((t - 0.26f) / 0.64f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s, -66f, -108f) * DEG, MathHelper.lerp(s, 36f, -34f) * DEG, MathHelper.lerp(s, 8f, 32f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s, -74f, -86f) * DEG, MathHelper.lerp(s, 22f, -24f) * DEG, MathHelper.lerp(s, -18f, -34f) * DEG, env);
+            this.body.yaw += MathHelper.lerp(s, 14f, -18f) * DEG * env;
             this.body.roll -= 4f * MathHelper.sin(s * (float) Math.PI) * DEG * env;
         }
     }
@@ -468,21 +469,31 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
     // ==================== UNDERWATER DIVING & GALGAME COMPANION ANIMATIONS ====================
 
-    /** Smooth horizontal underwater swimming: rhythmic flutter kicks + graceful swept breaststroke arms! */
-    private void applyUnderwaterSwimPose(float age) {
-        float kick = MathHelper.sin(age * 0.34f);
-        float stroke = MathHelper.sin(age * 0.17f);
-        this.head.pitch = -34f * DEG;
-        this.body.pitch = 4f * DEG;
-        this.body.roll = stroke * 4f * DEG;
-        this.rightLeg.pitch = kick * 26f * DEG + 12f * DEG;
-        this.leftLeg.pitch  = -kick * 26f * DEG + 12f * DEG;
-        this.rightLeg.roll  = 3f * DEG;
-        this.leftLeg.roll   = -3f * DEG;
-        this.rightArm.pitch = -28f * DEG + stroke * 18f * DEG;
-        this.rightArm.roll  = 24f * DEG + Math.max(0f, stroke) * 16f * DEG;
-        this.leftArm.pitch  = -28f * DEG - stroke * 18f * DEG;
-        this.leftArm.roll   = -24f * DEG - Math.max(0f, -stroke) * 16f * DEG;
+    /** Smooth free 3D underwater swimming: glides seamlessly between active mermaid-breaststroke and gentle buoyant hover! */
+    private void applyUnderwaterSwimPose(float age, float swimSpeed) {
+        float spd = MathHelper.clamp(swimSpeed, 0.0f, 1.0f);
+        float kickFreq = MathHelper.lerp(spd, 0.16f, 0.34f);
+        float kickAmp  = MathHelper.lerp(spd, 14f, 28f);
+        float kick = MathHelper.sin(age * kickFreq);
+        float stroke = MathHelper.sin(age * (kickFreq * 0.55f));
+        float hoverDrift = MathHelper.sin(age * 0.10f);
+
+        this.head.pitch = MathHelper.lerp(spd, -6f, -36f) * DEG;
+        this.body.pitch = MathHelper.lerp(spd, 2f, 5f) * DEG;
+        this.body.roll  = stroke * MathHelper.lerp(spd, 2.5f, 5.5f) * DEG;
+
+        this.rightLeg.pitch = kick * kickAmp * DEG + MathHelper.lerp(spd, 10f, 16f) * DEG;
+        this.leftLeg.pitch  = -kick * kickAmp * DEG + MathHelper.lerp(spd, 16f, 16f) * DEG;
+        this.rightLeg.roll  = 4f * DEG;
+        this.leftLeg.roll   = -4f * DEG;
+
+        // Swept breaststroke arms while cruising -> soft floating buoyant sway when hovering!
+        float armPitchBase = MathHelper.lerp(spd, -18f, -34f);
+        float armRollBase  = MathHelper.lerp(spd, 20f, 28f);
+        this.rightArm.pitch = (armPitchBase + stroke * MathHelper.lerp(spd, 8f, 22f)) * DEG;
+        this.rightArm.roll  = (armRollBase + Math.max(0f, stroke) * MathHelper.lerp(spd, 8f, 20f) + hoverDrift * 4f) * DEG;
+        this.leftArm.pitch  = (armPitchBase - stroke * MathHelper.lerp(spd, 8f, 22f)) * DEG;
+        this.leftArm.roll   = (-armRollBase - Math.max(0f, -stroke) * MathHelper.lerp(spd, 8f, 20f) - hoverDrift * 4f) * DEG;
     }
 
     /** Curled peaceful side-lying sleeping pose beside the player's pillow (head &amp; chest gently turned toward you!). */
@@ -677,6 +688,24 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         blendLeftArm(-62f * DEG, -34f * DEG, -8f * DEG, env);
         this.head.roll  += (10f + joy * 5f) * DEG * env;
         this.body.roll  += joy * 4f * DEG * env;
+    }
+
+    /** Emotional protective catch &amp; steady stance during Mom Mode lethal death rescue! */
+    private void animRescueCatch(float t, float env) {
+        if (t < 0.35f) {
+            float a = easeOutBack(t / 0.35f);
+            // Reaches both hands urgently forward to catch you & ward off the fatal blow!
+            blendRightArm(MathHelper.lerp(a, -30f, -94f) * DEG, MathHelper.lerp(a, 0f, 26f) * DEG, 12f * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -30f, -94f) * DEG, MathHelper.lerp(a, 0f, -26f) * DEG, -12f * DEG, env);
+            this.body.pitch += 10f * a * DEG * env;
+            this.head.pitch -= 4f * a * DEG * env;
+        } else {
+            float hold = easeInOutSine(MathHelper.clamp((t - 0.35f) / 0.65f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(hold, -94f, -68f) * DEG, MathHelper.lerp(hold, 26f, 18f) * DEG, 10f * DEG, env);
+            blendLeftArm(MathHelper.lerp(hold, -94f, -68f) * DEG, MathHelper.lerp(hold, -26f, -18f) * DEG, -10f * DEG, env);
+            this.body.pitch += MathHelper.lerp(hold, 10f, 4f) * DEG * env;
+            this.head.roll  += MathHelper.sin(hold * (float) Math.PI) * 9f * DEG * env;
+        }
     }
 
     private void blendRightArm(float pitch, float yaw, float roll, float alpha) {

@@ -37,6 +37,8 @@ public class RushToOwnerGoal extends Goal {
     @Override
     public boolean canStart() {
         if (!elara.isRushingToOwner()) return false;
+        if (elara.isFreeSwimming() || elara.isSubmergedInWater()
+                || xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         PlayerEntity o = elara.getOwner();
         if (o == null || o.isSpectator() || o.isRemoved()) return false;
         // Already at his side → nothing to rush toward.
@@ -48,6 +50,8 @@ public class RushToOwnerGoal extends Goal {
     @Override
     public boolean shouldContinue() {
         if (!elara.isRushingToOwner() || owner == null) return false;
+        if (elara.isFreeSwimming() || elara.isSubmergedInWater()
+                || xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         if (owner.isRemoved() || owner.isSpectator()) return false;
         return elara.squaredDistanceTo(owner) > square(reachDistance());
     }

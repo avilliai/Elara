@@ -109,6 +109,10 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
     private static final TrackedData<Boolean> SWIMMING_DIVE =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Float> SWIM_PITCH =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.FLOAT);
+    private static final TrackedData<Float> SWIM_SPEED =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.FLOAT);
     private static final TrackedData<Integer> CUDDLE_SIDE =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
 
@@ -151,6 +155,7 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_IDLE_TIPTOE_PEEK = 35;
     public static final int ANIM_THUNDER_STARTLE  = 36;
     public static final int ANIM_GIFT_CLASP       = 37;
+    public static final int ANIM_RESCUE_CATCH     = 38;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;
@@ -205,6 +210,7 @@ public class ElaraEntity extends PathAwareEntity {
     private long assistExpireTime;
     private boolean leadingChest;
     private boolean idleWorking;
+    private boolean freeSwimming;
     private long rushUntilTime;
 
     private BlockPos guideTarget;
@@ -271,18 +277,21 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(SYNCED_SKIN_F2, "");
         builder.add(CUDDLE_SLEEPING, false);
         builder.add(SWIMMING_DIVE, false);
+        builder.add(SWIM_PITCH, 0.0f);
+        builder.add(SWIM_SPEED, 0.0f);
         builder.add(CUDDLE_SIDE, 1);
     }
 
     @Override
     protected void initGoals() {
-        // Smart swim: surfaces when owner is above water, but dives smoothly in 3D when owner is underwater!
+        // Smart swim: yields completely to our smooth 3D free-swimming engine & intimate scenes (never fights buoyancy!)
         this.goalSelector.add(0, new SwimGoal(this) {
             @Override
             public boolean canStart() {
-                if (isFormTwo() || CompanionImmersionManager.isImmersionBusy(ElaraEntity.this)) return false;
+                if (isFormTwo() || isFreeSwimming() || CompanionImmersionManager.isImmersionBusy(ElaraEntity.this)) return false;
+                if (isTouchingWater() && !getEntityWorld().getFluidState(getBlockPos().up()).isEmpty()) return false;
                 PlayerEntity o = getOwner();
-                if (o != null && o.isSubmergedInWater() && squaredDistanceTo(o) <= 36.0 * 36.0) return false;
+                if (o != null && o.isTouchingWater() && squaredDistanceTo(o) <= 36.0 * 36.0) return false;
                 return super.canStart();
             }
         });
@@ -366,6 +375,7 @@ public class ElaraEntity extends PathAwareEntity {
         xyz.apollodorus.elara.combat.MomModeSupport.tick(sw, this);
         CompanionImmersionManager.tick(sw, this);
         tickUnderwaterDiving(sw);
+        ArcaneGrimoireEntity.syncFleetFor(sw, this);
         tickTaskQueueCoordinator(sw);
         tickCornerUnstick(sw);
         tickFallClutch(sw);
@@ -628,10 +638,11 @@ public class ElaraEntity extends PathAwareEntity {
      * directly beneath her feet to arrest her fall with zero fall damage, allowing safe segmented descent!
      */
     private void tickFallClutch(ServerWorld sw) {
-        if (isFormTwo() || isOnGround() || isTouchingWater() || hasVehicle()) return;
+        if (isFormTwo() || isOnGround() || isTouchingWater() || isFreeSwimming() || hasVehicle()) return;
         if (this.fallDistance < 2.6f || getVelocity().y > -0.12) return;
 
         BlockPos padPos = BlockPos.ofFloored(getX(), getY() - 0.85, getZ());
+        if (!sw.getFluidState(padPos).isEmpty() || !sw.getFluidState(padPos.down()).isEmpty()) return;
         BlockState padState = sw.getBlockState(padPos);
         if (padState.isAir() || padState.isReplaceable()) {
             AbilityManager.blocks().place(sw, padPos, sw.getTime() + 600L, null);
@@ -689,62 +700,221 @@ public class ElaraEntity extends PathAwareEntity {
     public void setCuddleSleeping(boolean v) { this.getDataTracker().set(CUDDLE_SLEEPING, v); }
     public boolean isSwimmingDive() { return this.getDataTracker().get(SWIMMING_DIVE); }
     public void setSwimmingDive(boolean v) { this.getDataTracker().set(SWIMMING_DIVE, v); }
+    public float getSwimPitch() { return this.getDataTracker().get(SWIM_PITCH); }
+    public void setSwimPitch(float v) { this.getDataTracker().set(SWIM_PITCH, v); }
+    public float getSwimSpeed() { return this.getDataTracker().get(SWIM_SPEED); }
+    public void setSwimSpeed(float v) { this.getDataTracker().set(SWIM_SPEED, v); }
+    public boolean isFreeSwimming() { return freeSwimming; }
     public int getCuddleSide() { return this.getDataTracker().get(CUDDLE_SIDE); }
     public void setCuddleSide(int side) { this.getDataTracker().set(CUDDLE_SIDE, side >= 0 ? 1 : -1); }
 
-    /** Native 3D underwater swimming &amp; diving companion controller so Elara can explore oceans &amp; monuments beside you! */
+    /**
+     * Genuine Free 3D Underwater Swimming &amp; Diving Controller:
+     * <ul>
+     *   <li>Eliminates gravity sink/bobbing jitter and stops land-pathing / block-placing goals completely while swimming!</li>
+     *   <li>Steers smoothly in 3D curves around solid walls/reefs/pillars with dynamic dive/climb pitch &amp; graceful figure-8 hover beside you!</li>
+     *   <li>Immediately clears dive tilt during {@link CompanionImmersionManager} scenes (e.g. Underwater Kiss) so she stays upright eye-to-eye!</li>
+     * </ul>
+     */
     private void tickUnderwaterDiving(ServerWorld sw) {
         if (isFormTwo() || isCuddleSleeping()) {
+            freeSwimming = false;
             setSwimmingDive(false);
+            setSwimPitch(0.0f);
+            setSwimSpeed(0.0f);
             return;
         }
+        // CRITICAL: yield completely upright during intimate underwater scenes (Oxygen Kiss!)
+        if (CompanionImmersionManager.isImmersionBusy(this)) {
+            freeSwimming = false;
+            setSwimmingDive(false);
+            setSwimPitch(0.0f);
+            setSwimSpeed(0.0f);
+            return;
+        }
+
         boolean inWater = isTouchingWater();
         PlayerEntity owner = getOwner();
-        boolean ownerDiving = owner != null && owner.isAlive() && owner.getEntityWorld() == sw && owner.isSubmergedInWater();
+        boolean ownerInWorld = owner != null && owner.isAlive() && owner.getEntityWorld() == sw;
+        boolean ownerInWater = ownerInWorld && (owner.isTouchingWater() || owner.isSubmergedInWater());
 
         if (!inWater) {
-            setSwimmingDive(false);
+            if (freeSwimming) {
+                freeSwimming = false;
+                setSwimmingDive(false);
+                setSwimPitch(0.0f);
+                setSwimSpeed(0.0f);
+                setNoGravity(false);
+            }
             return;
         }
 
-        // Graceful horizontal diving pose whenever submerged and swimming (or diving alongside owner)
-        setSwimmingDive(isSubmergedInWater() && (ownerDiving || getVelocity().horizontalLengthSquared() > 0.003));
-        if (CompanionImmersionManager.isImmersionBusy(this)) return;
+        // Shallow 1-block ankle puddle when owner is on dry land -> let her walk normally across it
+        boolean deepWater = isSubmergedInWater()
+            || !sw.getFluidState(getBlockPos().up()).isEmpty()
+            || ownerInWater;
+        if (!deepWater) {
+            if (freeSwimming) {
+                freeSwimming = false;
+                setSwimmingDive(false);
+                setSwimPitch(0.0f);
+                setSwimSpeed(0.0f);
+                setNoGravity(false);
+            }
+            return;
+        }
 
-        // Smooth 3D underwater follow when owner is diving underwater!
-        if (ownerDiving && isFollowing() && getTarget() == null && getTask() == null && !isGarrisoned()) {
+        // True Weightless 3D Free-Swimming Mode!
+        freeSwimming = true;
+        setNoGravity(true);
+        getNavigation().stop();
+        this.fallDistance = 0.0f;
+
+        Vec3d desiredVel = Vec3d.ZERO;
+        LivingEntity combatTarget = getTarget();
+
+        if (combatTarget != null && combatTarget.isAlive()) {
+            // 3D underwater combat kiting (Drowned / Guardians / Elder Guardians)
+            double orbitAng = sw.getTime() * 0.055;
+            Vec3d combatSpot = new Vec3d(
+                combatTarget.getX() + Math.cos(orbitAng) * 5.2,
+                combatTarget.getEyeY() + 0.55 + Math.sin(sw.getTime() * 0.08) * 0.45,
+                combatTarget.getZ() + Math.sin(orbitAng) * 5.2
+            );
+            Vec3d d = combatSpot.subtract(getEntityPos());
+            double len = d.length();
+            if (len > 0.6) {
+                desiredVel = steerAroundUnderwaterObstacles(sw, d.normalize()).multiply(Math.min(0.28, 0.09 + len * 0.04));
+            }
+            getLookControl().lookAt(combatTarget, 35f, 35f);
+        } else if (ownerInWorld && !ownerInWater && isFollowing() && !isGarrisoned()) {
+            // Owner stepped back onto land -> glide briskly up to the water surface & hop gracefully onto shore!
+            Vec3d toShore = owner.getEntityPos().add(0.0, 0.65, 0.0).subtract(getEntityPos());
+            double len = toShore.length();
+            if (len > 28.0) {
+                requestTeleport(owner.getX(), owner.getY(), owner.getZ());
+                freeSwimming = false;
+                setSwimmingDive(false);
+                setNoGravity(false);
+                return;
+            }
+            boolean headAtSurface = sw.getFluidState(getBlockPos().up()).isEmpty();
+            if (headAtSurface && this.horizontalCollision) {
+                // Clean shore climb-out hop!
+                Vec3d hDir = new Vec3d(toShore.x, 0.0, toShore.z);
+                if (hDir.lengthSquared() > 1e-4) hDir = hDir.normalize();
+                setNoGravity(false);
+                freeSwimming = false;
+                setSwimmingDive(false);
+                setVelocity(hDir.x * 0.24, 0.44, hDir.z * 0.24);
+                velocityDirty = true;
+                return;
+            }
+            Vec3d swimDir = len > 0.4 ? steerAroundUnderwaterObstacles(sw, toShore.normalize()) : new Vec3d(0, 0.4, 0);
+            desiredVel = swimDir.multiply(Math.min(0.28, 0.12 + len * 0.035));
+            if (desiredVel.y < 0.08 && !headAtSurface) {
+                desiredVel = new Vec3d(desiredVel.x, 0.14, desiredVel.z);
+            }
+        } else if (ownerInWorld && isFollowing() && !isGarrisoned()) {
+            // Free 3D mermaid/dolphin cruising & gentle hovering right beside the diving owner!
             double distSq = squaredDistanceTo(owner);
-            if (distSq > 30.0 * 30.0) {
+            if (distSq > 32.0 * 32.0) {
                 requestTeleport(owner.getX(), owner.getY(), owner.getZ());
                 return;
             }
-            Vec3d desired = owner.getEntityPos().add(0.0, 0.15, 0.0);
-            Vec3d diff = desired.subtract(getEntityPos());
-            double dist = diff.length();
-            if (dist > 2.35) {
-                getNavigation().stop();
-                double speed = Math.min(0.24, 0.07 + (dist - 2.35) * 0.05);
-                Vec3d cur = getVelocity();
-                Vec3d swim = diff.normalize().multiply(speed);
-                setVelocity(cur.x * 0.55 + swim.x * 0.65, cur.y * 0.55 + swim.y * 0.65, cur.z * 0.55 + swim.z * 0.65);
-                velocityDirty = true;
-                getLookControl().lookAt(owner, 30f, 30f);
-                if (sw.getTime() % 5 == 0) {
-                    sw.spawnParticles(ParticleTypes.BUBBLE, getX(), getY() + 0.8, getZ(), 1, 0.25, 0.2, 0.25, 0.02);
-                }
-            } else {
-                // Neutral buoyancy hover right beside owner underwater
-                Vec3d cur = getVelocity();
-                setVelocity(cur.x * 0.72, MathHelper.clamp((desired.y - getY()) * 0.12, -0.08, 0.08), cur.z * 0.72);
-                velocityDirty = true;
+            Vec3d oLook = owner.getRotationVector().multiply(1.0, 0.0, 1.0);
+            if (oLook.lengthSquared() < 1e-4) oLook = new Vec3d(0.0, 0.0, 1.0);
+            oLook = oLook.normalize();
+            Vec3d oRight = new Vec3d(-oLook.z, 0.0, oLook.x);
+
+            long t = sw.getTime();
+            // Graceful organic drift beside the player so swimming together feels alive & free!
+            double sideOff = 2.15 + Math.sin(t * 0.038) * 0.55;
+            double fwdOff  = 0.55 + Math.cos(t * 0.030) * 0.70;
+            double bobY    = 0.18 + Math.sin(t * 0.062) * 0.28;
+            Vec3d escort = owner.getEntityPos()
+                .add(oRight.multiply(sideOff))
+                .add(oLook.multiply(fwdOff))
+                .add(0.0, bobY, 0.0);
+
+            // Don't aim into dry air above surface while swimming
+            if (sw.getFluidState(BlockPos.ofFloored(escort.x, escort.y + 0.5, escort.z)).isEmpty()) {
+                escort = new Vec3d(escort.x, owner.getY(), escort.z);
             }
-        } else if (getTarget() != null && getTarget().isTouchingWater()) {
-            // Smooth 3D underwater combat depth adjustment against Drowned / Guardians!
-            double dy = getTarget().getY() - getY();
-            Vec3d cur = getVelocity();
-            setVelocity(cur.x, cur.y * 0.65 + MathHelper.clamp(dy * 0.08, -0.14, 0.14), cur.z);
-            velocityDirty = true;
+
+            Vec3d diff = escort.subtract(getEntityPos());
+            double dist = diff.length();
+            if (dist > 0.75) {
+                double speed = Math.min(0.32, 0.06 + (dist - 0.75) * 0.055);
+                desiredVel = steerAroundUnderwaterObstacles(sw, diff.normalize()).multiply(speed);
+            } else {
+                // Soft buoyant underwater tread matching owner's depth
+                desiredVel = new Vec3d(
+                    Math.cos(t * 0.05) * 0.025,
+                    MathHelper.clamp((escort.y - getY()) * 0.10, -0.05, 0.05),
+                    Math.sin(t * 0.05) * 0.025
+                );
+            }
+            getLookControl().lookAt(owner, 28f, 28f);
+        } else {
+            // Garrisoned / free-floating gently in water
+            desiredVel = new Vec3d(0.0, Math.sin(sw.getTime() * 0.07) * 0.02, 0.0);
         }
+
+        // Silky exponential fluid velocity blend (overcomes vanilla water drag cleanly!)
+        Vec3d cur = getVelocity();
+        Vec3d nextVel = cur.lerp(desiredVel, 0.28);
+        setVelocity(nextVel);
+        velocityDirty = true;
+
+        // Smooth 3D body yaw + dynamic dive/climb pitch aligned with actual swimming trajectory!
+        double spd = nextVel.length();
+        double horiz = Math.hypot(nextVel.x, nextVel.z);
+        float normSpd = MathHelper.clamp((float) ((spd - 0.025) / 0.20), 0.0f, 1.0f);
+        setSwimSpeed(MathHelper.lerp(0.24f, getSwimSpeed(), normSpd));
+
+        if (horiz > 0.03) {
+            float targetYaw = (float) Math.toDegrees(Math.atan2(-nextVel.x, nextVel.z));
+            float newYaw = this.getYaw() + MathHelper.wrapDegrees(targetYaw - this.getYaw()) * 0.24f;
+            this.setYaw(newYaw);
+            this.setBodyYaw(newYaw);
+        }
+        // Positive swimPitch when swimming UP (less horizontal), negative when diving DOWN!
+        float targetPitch = (spd > 0.04)
+            ? MathHelper.clamp((float) Math.toDegrees(Math.atan2(nextVel.y, Math.max(0.04, horiz))), -46.0f, 46.0f)
+            : 0.0f;
+        setSwimPitch(MathHelper.lerp(0.22f, getSwimPitch(), targetPitch));
+        setSwimmingDive(true);
+
+        // Delicate mermaid bubble stream while gliding smoothly underwater
+        if (normSpd > 0.22f && sw.getTime() % 4 == 0) {
+            sw.spawnParticles(ParticleTypes.BUBBLE, getX(), getY() + 0.65, getZ(), 1, 0.22, 0.18, 0.22, 0.03);
+        }
+    }
+
+    /** Probes 1.2 blocks ahead underwater and smoothly steers up or around reefs, walls, and monument pillars! */
+    private Vec3d steerAroundUnderwaterObstacles(ServerWorld sw, Vec3d dir) {
+        Vec3d probe = getEntityPos().add(0.0, 0.5, 0.0).add(dir.multiply(1.2));
+        BlockPos bp = BlockPos.ofFloored(probe);
+        if (sw.getBlockState(bp).getCollisionShape(sw, bp).isEmpty()) {
+            return dir;
+        }
+        // Try gliding upward through open water first
+        BlockPos upBp = getBlockPos().up(2);
+        if (!sw.getFluidState(upBp).isEmpty() && sw.getBlockState(upBp).getCollisionShape(sw, upBp).isEmpty()) {
+            return dir.multiply(0.45).add(0.0, 0.85, 0.0).normalize();
+        }
+        // Otherwise smoothly bank left or right around the obstacle
+        Vec3d side = new Vec3d(-dir.z, 0.0, dir.x);
+        if (side.lengthSquared() > 1e-4) {
+            side = side.normalize();
+            BlockPos leftBp = BlockPos.ofFloored(getEntityPos().add(side.multiply(1.2)).add(0, 0.5, 0));
+            if (sw.getBlockState(leftBp).getCollisionShape(sw, leftBp).isEmpty()) {
+                return dir.multiply(0.35).add(side.multiply(0.85)).normalize();
+            }
+            return dir.multiply(0.35).add(side.multiply(-0.85)).normalize();
+        }
+        return dir;
     }
 
     /**
@@ -1138,6 +1308,7 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     private void maybeRaiseStarlightWall(ServerWorld world, DamageSource source) {
+        if (isTouchingWater() || isSubmergedInWater() || isFreeSwimming()) return;
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
         if (!b.projectileWallEnabled || !(source.getSource() instanceof ProjectileEntity proj)) return;
         long cd = (long) Math.max(1, b.projectileWallCooldownSeconds) * 20L;
@@ -1165,6 +1336,7 @@ public class ElaraEntity extends PathAwareEntity {
             BlockPos col = base.offset(perp, side);
             for (int h = 0; h <= 1; h++) {
                 BlockPos pos = col.up(h);
+                if (!world.getFluidState(pos).isEmpty()) continue;
                 BlockState st = world.getBlockState(pos);
                 if (st.isAir() || st.isReplaceable()) {
                     AbilityManager.blocks().place(world, pos, expiry, null);
@@ -1194,6 +1366,7 @@ public class ElaraEntity extends PathAwareEntity {
 
     @Override
     public void onDeath(DamageSource source) {
+        ArcaneGrimoireEntity.dismissFleet(getUuid());
         if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);
         if (getEntityWorld() instanceof ServerWorld && ownerUuid != null) {
             DownedManager.Snapshot snap = new DownedManager.Snapshot();
@@ -1249,6 +1422,7 @@ public class ElaraEntity extends PathAwareEntity {
     @Override
     public void remove(RemovalReason reason) {
         ACTIVE.remove(this);
+        ArcaneGrimoireEntity.dismissFleet(getUuid());
         xyz.apollodorus.elara.modpack.AccessoryBridge.cleanup(getUuid());
         CompanionImmersionManager.cleanup(getUuid());
         if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);

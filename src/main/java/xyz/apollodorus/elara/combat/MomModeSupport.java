@@ -232,9 +232,9 @@ public final class MomModeSupport {
         player.setHealth(Math.max(10.0f, player.getMaxHealth() * 0.65f));
         player.extinguish();
         stripHarmfulEffects(player);
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 140, 2, false, false, true));
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 80, 2, false, false, true));
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 160, 1, false, false, true));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 160, 2, false, false, true));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 80, 3, false, false, true));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 180, 1, false, false, true));
         player.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, 160, 0, false, false, true));
 
         // Push surrounding monsters safely back so they can't immediately double-tap the player
@@ -247,15 +247,23 @@ public final class MomModeSupport {
             e.velocityDirty = true;
         }
 
-        // Bring Elara right to the player's side to catch them!
-        if (bestSq > 9.0) {
-            Vec3d look = player.getRotationVector().multiply(1.0, 0.0, 1.0);
-            if (look.lengthSquared() < 1e-4) look = new Vec3d(0, 0, 1);
-            Vec3d dest = pPos.add(look.normalize().multiply(1.5));
-            savior.getNavigation().stop();
-            savior.requestTeleport(dest.x, pPos.y, dest.z);
+        // Bring Elara cleanly right in front of the player's eyes so the 2077 Rescue Cinema Shot frames her catching you!
+        Vec3d look = player.getRotationVector().multiply(1.0, 0.0, 1.0);
+        if (look.lengthSquared() < 1e-4) look = new Vec3d(0, 0, 1);
+        look = look.normalize();
+        Vec3d rescuePos = pPos.add(look.multiply(1.55));
+        if (!sw.isSpaceEmpty(savior, savior.getDimensions(savior.getPose()).getBoxAt(rescuePos))) {
+            rescuePos = pPos.add(look.multiply(1.10));
         }
-        savior.playAnim(ElaraEntity.ANIM_F1_COUNTER_SLAM, 18);
+        savior.getNavigation().stop();
+        savior.setVelocity(Vec3d.ZERO);
+        savior.requestTeleport(rescuePos.x, pPos.y, rescuePos.z);
+        ElaraCombatEngine.facePoint(savior, player.getEyePos());
+        savior.playAnim(ElaraEntity.ANIM_RESCUE_CATCH, 34);
+
+        // Dramatic Golden-Starlight 2077 Cinema Letterbox Rescue Shot (1.7s, full resistance & knockback shield active!)
+        xyz.apollodorus.elara.platform.ElaraPlatform.sendToPlayer(player, new xyz.apollodorus.elara.net.CinematicPayload(
+            savior.getId(), xyz.apollodorus.elara.net.CinematicPayload.SCENE_DEATH_REVIVE, 34, 1.46f, -9.5f, 2.4f, true));
 
         sw.spawnParticles(ParticleTypes.TOTEM_OF_UNDYING, pPos.x, pPos.y + 1.0, pPos.z, 40, 0.6, 0.8, 0.6, 0.35);
         sw.spawnParticles(new DustParticleEffect(0xFFE082, 1.5f), pPos.x, pPos.y + 1.0, pPos.z, 24, 0.8, 0.6, 0.8, 0.05);

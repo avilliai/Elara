@@ -70,7 +70,7 @@ public final class CompanionImmersionManager {
         long sceneStartTick = 0L;
         int sceneDuration = 0;
         BlockPos targetPos = null;
-        Vec3d kissAnchor = null;
+        Vec3d kissDir = null;
         float cuddleYaw = 0.0f;
         boolean kissDelivered = false;
         boolean sleptTogether = false;
@@ -163,7 +163,10 @@ public final class CompanionImmersionManager {
             elara.setLeadingChest(true);
             elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 360);
             elara.setActivity("牵着你的手去看宝箱");
-            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 正带你走向宝箱（潜行可松开）", 120));
+            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 正带你走向宝箱（潜行可松开）", 360));
+            // Free-look 2077 warm cinema letterbox for the entire hand-in-hand walk to the chest!
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_HAND_HOLD_WALK, 360, 1.44f, -2.4f, 0.0f, true));
             ElaraCombatEngine.playSfx((ServerWorld) elara.getEntityWorld(), elara.getX(), elara.getY() + 1.0, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.65f);
             SpeechBus.speak(elara, "嘿嘿，抓稳咯，就在前面不远！");
@@ -176,7 +179,10 @@ public final class CompanionImmersionManager {
             s.sceneDuration = 360;
             elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 360);
             elara.setActivity("牵着你的手一起去睡");
-            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 正一起回屋睡觉（潜行可松开）", 120));
+            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 正一起回屋睡觉（潜行可松开）", 360));
+            // Free-look 2077 cozy cinema letterbox while walking hand-in-hand home to bed!
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_HAND_HOLD_WALK, 360, 1.44f, -2.4f, 0.0f, true));
             ElaraCombatEngine.playSfx((ServerWorld) elara.getEntityWorld(), elara.getX(), elara.getY() + 1.0, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.55f);
             SpeechBus.speak(elara, "走吧走吧，好困呀~");
@@ -294,64 +300,98 @@ public final class CompanionImmersionManager {
     private static void startUnderwaterKiss(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
         s.scene = Scene.UNDERWATER_KISS;
         s.sceneStartTick = now;
-        s.sceneDuration = 54;
+        s.sceneDuration = 58;
         s.kissDelivered = false;
         elara.getNavigation().stop();
+        // CRITICAL: clear horizontal dive tilt IMMEDIATELY so she hovers upright eye-to-eye right in front of your camera!
+        elara.setSwimmingDive(false);
+        elara.setSwimPitch(0.0f);
+        elara.setSwimSpeed(0.0f);
         elara.setNoGravity(true);
+        elara.noClip = true;
 
         Vec3d look = owner.getRotationVector();
         Vec3d flatLook = new Vec3d(look.x, 0.0, look.z);
         if (flatLook.lengthSquared() < 1e-4) flatLook = new Vec3d(0.0, 0.0, 1.0);
         Vec3d dir = flatLook.normalize();
-        Vec3d anchor = owner.getEntityPos().add(dir.multiply(0.76)).add(0.0, 0.04, 0.0);
-        s.kissAnchor = anchor;
+        s.kissDir = dir;
 
-        elara.requestTeleport(anchor.x, anchor.y, anchor.z);
+        // Align Elara's face (footY + 1.48) EXACTLY to owner's live eye camera height (whether swimming at +0.4m or standing at +1.62m!)
+        Vec3d playerEye = owner.getEyePos();
+        Vec3d startPos = new Vec3d(playerEye.x + dir.x * 1.38, playerEye.y - 1.48, playerEye.z + dir.z * 1.38);
+
+        elara.setPosition(startPos.x, startPos.y, startPos.z);
         elara.setVelocity(Vec3d.ZERO);
-        facePoint(elara, owner.getEyePos());
-        elara.playAnim(ElaraEntity.ANIM_UNDERWATER_KISS, 54);
+        facePoint(elara, playerEye);
+        elara.playAnim(ElaraEntity.ANIM_UNDERWATER_KISS, 58);
         elara.setActivity("水下给你渡气");
 
-        // Smooth Cyberpunk 2077-style underwater close-up camera!
+        // Silky Cyberpunk 2077-style underwater close-up camera locked cleanly on her eyes (1.48m above her feet)!
         ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-            elara.getId(), CinematicPayload.SCENE_UNDERWATER_KISS, 48, 1.44f, -10.5f, 3.0f, true));
-        ElaraCombatEngine.playSfx(sw, anchor.x, anchor.y + 1.2, anchor.z,
+            elara.getId(), CinematicPayload.SCENE_UNDERWATER_KISS, 56, 1.48f, -11.5f, 3.0f, true));
+        ElaraCombatEngine.playSfx(sw, startPos.x, startPos.y + 1.3, startPos.z,
             SoundEvents.ENTITY_DOLPHIN_SWIM, SoundCategory.PLAYERS, 0.7f, 1.35f);
     }
 
     private static void tickUnderwaterKiss(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
         long age = now - s.sceneStartTick;
         if (!owner.isSubmergedInWater() || age >= s.sceneDuration) {
-            elara.setNoGravity(false);
+            elara.noClip = false;
+            // Ensure Elara isn't stuck inside seafloor after temporary noClip
+            if (elara.isInsideWall()) {
+                elara.setPosition(elara.getX(), owner.getY(), elara.getZ());
+            }
             endScene(elara, owner, s);
             if (s.kissDelivered) {
-                elara.playAnim(ElaraEntity.ANIM_SHY_BLUSH, 30);
+                elara.playAnim(ElaraEntity.ANIM_SHY_BLUSH, 32);
                 SpeechBus.speak(elara, pick(elara, UNDERWATER_KISS_LINES));
             }
             return;
         }
 
-        // Smoothly glide closer during embrace peak (ticks 12..36), then softly pull back
-        Vec3d dir = elara.getEntityPos().subtract(owner.getEntityPos()).multiply(1.0, 0.0, 1.0);
-        if (dir.lengthSquared() < 1e-4) dir = owner.getRotationVector().multiply(1.0, 0.0, 1.0);
-        if (dir.lengthSquared() < 1e-4) dir = new Vec3d(0.0, 0.0, 1.0);
-        dir = dir.normalize();
+        // Keep her strictly upright, eye-to-eye, and dead-center in the 2077 close-up frame (never clips near-plane!)
+        elara.setSwimmingDive(false);
+        elara.setNoGravity(true);
+        elara.noClip = true;
+        Vec3d dir = s.kissDir;
+        if (dir == null || dir.lengthSquared() < 1e-4) {
+            dir = owner.getRotationVector().multiply(1.0, 0.0, 1.0);
+            dir = dir.lengthSquared() < 1e-4 ? new Vec3d(0.0, 0.0, 1.0) : dir.normalize();
+            s.kissDir = dir;
+        }
 
-        double desiredDist = (age < 12) ? (0.86 - age * 0.024)
-            : (age <= 36 ? 0.56 : 0.56 + (age - 36) * 0.032);
-        Vec3d targetPos = owner.getEntityPos().add(dir.multiply(desiredDist)).add(0.0, 0.05, 0.0);
-        Vec3d delta = targetPos.subtract(elara.getEntityPos());
-        elara.setVelocity(delta.multiply(0.38));
+        // Approach (0..12): 1.38 -> 0.84m; Intimate Kiss Peak (12..38): 0.84 -> 0.74m (outside MC near-clip!); Shy release (38..58): 0.74 -> 1.18m
+        double desiredDist;
+        if (age < 12) {
+            double u = age / 12.0;
+            desiredDist = 1.38 - u * 0.54;
+        } else if (age <= 38) {
+            double u = Math.sin(((age - 12) / 26.0) * Math.PI);
+            desiredDist = 0.84 - u * 0.10;
+        } else {
+            double u = (age - 38) / 20.0;
+            desiredDist = 0.84 + u * 0.34;
+        }
+
+        Vec3d playerEye = owner.getEyePos();
+        Vec3d targetPos = new Vec3d(
+            playerEye.x + dir.x * desiredDist,
+            playerEye.y - 1.48 + Math.sin(age * 0.18) * 0.025,
+            playerEye.z + dir.z * desiredDist
+        );
+        Vec3d smoothed = elara.getEntityPos().lerp(targetPos, 0.45);
+        elara.setPosition(smoothed.x, smoothed.y, smoothed.z);
+        elara.setVelocity(Vec3d.ZERO);
         elara.velocityDirty = true;
-        facePoint(elara, owner.getEyePos());
+        facePoint(elara, playerEye);
 
-        // Bubbles + gentle underwater shimmer around both of them
+        // Bubbles + gentle aqua shimmer around both of them
         if (age % 2 == 0) {
-            Vec3d mid = owner.getEyePos().lerp(elara.getEyePos(), 0.5);
-            sw.spawnParticles(ParticleTypes.BUBBLE, mid.x, mid.y, mid.z, 3, 0.25, 0.25, 0.25, 0.05);
-            if (age >= 16 && age <= 38 && age % 4 == 0) {
-                sw.spawnParticles(ParticleTypes.HEART, mid.x, mid.y + 0.25, mid.z, 1, 0.18, 0.12, 0.18, 0.02);
-                sw.spawnParticles(new DustParticleEffect(0xA8ECFF, 1.0f), mid.x, mid.y, mid.z, 3, 0.25, 0.2, 0.25, 0.01);
+            Vec3d mid = playerEye.lerp(elara.getEyePos(), 0.5);
+            sw.spawnParticles(ParticleTypes.BUBBLE, mid.x, mid.y - 0.08, mid.z, 3, 0.25, 0.22, 0.25, 0.05);
+            if (age >= 16 && age <= 40 && age % 4 == 0) {
+                sw.spawnParticles(ParticleTypes.HEART, mid.x, mid.y + 0.16, mid.z, 1, 0.16, 0.10, 0.16, 0.02);
+                sw.spawnParticles(new DustParticleEffect(0xA8ECFF, 1.0f), mid.x, mid.y, mid.z, 3, 0.25, 0.18, 0.25, 0.01);
             }
         }
 
@@ -359,11 +399,11 @@ public final class CompanionImmersionManager {
         if (!s.kissDelivered && age >= 24) {
             s.kissDelivered = true;
             owner.setAir(owner.getMaxAir());
-            owner.addStatusEffect(new StatusEffectInstance(StatusEffects.WATER_BREATHING, 200, 0, false, false, true));
-            owner.addStatusEffect(new StatusEffectInstance(StatusEffects.DOLPHINS_GRACE, 160, 0, false, false, true));
+            owner.addStatusEffect(new StatusEffectInstance(StatusEffects.WATER_BREATHING, 220, 0, false, false, true));
+            owner.addStatusEffect(new StatusEffectInstance(StatusEffects.DOLPHINS_GRACE, 180, 0, false, false, true));
             elara.addAffection(1);
-            Vec3d mid = owner.getEyePos().lerp(elara.getEyePos(), 0.5);
-            sw.spawnParticles(ParticleTypes.HEART, mid.x, mid.y + 0.3, mid.z, 5, 0.3, 0.2, 0.3, 0.03);
+            Vec3d mid = playerEye.lerp(elara.getEyePos(), 0.5);
+            sw.spawnParticles(ParticleTypes.HEART, mid.x, mid.y + 0.22, mid.z, 5, 0.28, 0.18, 0.28, 0.03);
             sw.spawnParticles(ParticleTypes.BUBBLE_POP, mid.x, mid.y, mid.z, 10, 0.35, 0.25, 0.35, 0.05);
             ElaraCombatEngine.playSfx(sw, mid.x, mid.y, mid.z,
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.75f, 1.65f);
@@ -439,7 +479,7 @@ public final class CompanionImmersionManager {
 
             // Smooth silk handoff from Goodnight Kiss -> turning your head gently sideways to see her sleeping face beside you!
             ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 240, 0.36f, -4.5f, placement.sideSign() * 3.5f, false));
+                elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 240, 0.36f, -4.5f, placement.sideSign() * 3.5f, true));
         }
     }
 
@@ -471,9 +511,9 @@ public final class CompanionImmersionManager {
         facePoint(elara, owner.getEyePos());
         elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 38);
 
-        // Brief warm morning wake-up camera glance (1.7s, smoothly hands full control back!)
+        // Brief warm morning wake-up camera glance with golden cinema letterbox (1.9s, smoothly hands full control back!)
         ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-            elara.getId(), CinematicPayload.SCENE_MORNING_WAKE, 34, 1.44f, -5.0f, 1.4f, false));
+            elara.getId(), CinematicPayload.SCENE_MORNING_WAKE, 38, 1.46f, -5.5f, 1.4f, true));
 
         if (giveBreakfast) {
             String mealName = grantRandomBreakfast(elara, owner);
@@ -591,9 +631,9 @@ public final class CompanionImmersionManager {
             boolean isBed = s.scene == Scene.OFFER_HAND_BED;
             String prompt = isBed ? "右键拉住她的手 · 一起回屋睡觉" : "右键拉住她的手 · 去看发现的宝箱";
             ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), prompt, (int) Math.max(40, s.sceneDuration - age)));
-            // Ultra-brief 1.1s gentle glance toward her outstretched hand (immediately gives full control back!)
+            // Ultra-brief 1.3s gentle cinema-letterbox glance toward her outstretched hand (immediately gives full control back!)
             ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_HAND_OFFER_GLANCE, 22, 1.26f, -4.0f, isBed ? 1.2f : -1.2f, false));
+                elara.getId(), CinematicPayload.SCENE_HAND_OFFER_GLANCE, 26, 1.30f, -4.5f, isBed ? 1.4f : -1.4f, true));
         }
 
         if (age % 8 == 0) {
@@ -615,8 +655,11 @@ public final class CompanionImmersionManager {
         // Check arrival at destination (chest or bed!)
         if (elara.squaredDistanceTo(dest) <= 2.6 * 2.6 && owner.squaredDistanceTo(dest) <= 4.0 * 4.0) {
             endScene(elara, owner, s);
-            elara.playAnim(ElaraEntity.ANIM_HAPPY_HOP, 26);
+            elara.playAnim(ElaraEntity.ANIM_HAPPY_HOP, 30);
             facePoint(elara, owner.getEyePos());
+            // Warm 1.5s arrival cinema shot glancing at her happy smile beside the chest/bed!
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_HAND_ARRIVE, 30, 1.46f, -5.5f, isBed ? 1.5f : -1.5f, true));
             sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.85, elara.getZ(), 5, 0.35, 0.2, 0.35, 0.03);
             if (isBed) {
                 SpeechBus.speak(elara, "到床边啦，快躺上去吧，我就在旁边陪着你~");
@@ -678,10 +721,11 @@ public final class CompanionImmersionManager {
     private static void endScene(ElaraEntity elara, ServerPlayerEntity owner, State s) {
         s.scene = Scene.NONE;
         s.targetPos = null;
-        s.kissAnchor = null;
+        s.kissDir = null;
+        elara.noClip = false;
         elara.setLeadingChest(false);
         elara.setCuddleSleeping(false);
-        if (!elara.isFormTwo()) elara.setNoGravity(false);
+        if (!elara.isFormTwo() && !elara.isFreeSwimming()) elara.setNoGravity(false);
         if (owner != null) {
             ElaraPlatform.sendToPlayer(owner, CinematicPayload.clear());
             ElaraPlatform.sendToPlayer(owner, InteractPromptPayload.clear());
@@ -703,7 +747,9 @@ public final class CompanionImmersionManager {
             s.wasFarApart = false;
             if (elara.getAnimId() == ElaraEntity.ANIM_NONE) {
                 facePoint(elara, owner.getEyePos());
-                elara.playAnim(ElaraEntity.ANIM_IDLE_WAVE, 28);
+                elara.playAnim(ElaraEntity.ANIM_IDLE_WAVE, 32);
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_REUNION_WAVE, 36, 1.46f, -2.0f, 0.0f, true));
             }
         }
 
@@ -711,8 +757,10 @@ public final class CompanionImmersionManager {
         boolean thunderNow = sw.isThundering() && sw.isSkyVisible(elara.getBlockPos());
         if (thunderNow && !s.wasThundering && distSq <= 14.0 * 14.0 && now - s.lastThunderStartleTick > 1800L) {
             s.lastThunderStartleTick = now;
-            elara.playAnim(ElaraEntity.ANIM_THUNDER_STARTLE, 36);
+            elara.playAnim(ElaraEntity.ANIM_THUNDER_STARTLE, 38);
             elara.getNavigation().startMovingTo(owner, ConfigManager.get().behavior.moveSpeed * 1.15);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_THUNDER_CLING, 48, 1.44f, -2.2f, 0.0f, true));
             SpeechBus.speak(elara, pick(elara, THUNDER_LINES));
         }
         s.wasThundering = thunderNow;
@@ -740,12 +788,14 @@ public final class CompanionImmersionManager {
             s.ownerStareTicks = 0;
         }
 
-        // D. Golden-Hour Sunset Side-by-Side Moment
+        // D. Golden-Hour Sunset Side-by-Side Moment (with warm free-look 2077 cinema bars!)
         long tod = sw.getTimeOfDay() % 24000L;
         if (tod >= 12050L && tod <= 12850L && distSq <= 7.0 * 7.0 && elara.isOwnerStationary()
                 && sw.isSkyVisible(elara.getBlockPos()) && now - s.lastSunsetTick > 18000L) {
             s.lastSunsetTick = now;
-            elara.playAnim(ElaraEntity.ANIM_IDLE_FIDGET_SWAY, 70);
+            elara.playAnim(ElaraEntity.ANIM_IDLE_FIDGET_SWAY, 75);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_SUNSET_MOMENT, 90, 1.46f, -2.5f, 0.0f, true));
             SpeechBus.speak(elara, pick(elara, SUNSET_LINES));
         }
 

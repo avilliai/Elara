@@ -34,6 +34,9 @@ public class AutoLightGoal extends Goal {
         if (!(elara.getEntityWorld() instanceof ServerWorld)) return false;
         if (!ConfigManager.get().behavior.autoLight) return false;
         if (elara.isFormTwo()) return false; // 二形态专注输出，期间不放任何星辉晶块
+        // 水下/游泳时绝不放星辉晶块（否则会在海底乱刷方块且破坏水下探索氛围）
+        if (elara.isTouchingWater() || elara.isSubmergedInWater() || elara.isFreeSwimming()) return false;
+        if (!elara.getEntityWorld().getFluidState(elara.getBlockPos()).isEmpty()) return false;
 
         // 只在地下或黑暗环境中自动照明
         int lightLevel = elara.getEntityWorld().getLightLevel(elara.getBlockPos());
@@ -127,8 +130,9 @@ public class AutoLightGoal extends Goal {
         return canPlaceLight(world, pos);
     }
 
-    /** 只把光块放进空气/可替换格——绝不替换实心方块（脚下/周围的矿都不动）；也不重复放已有的光块。 */
+    /** 只把光块放进干燥的空气/可替换格——绝不替换实心方块或水/岩浆，也不重复放已有的光块。 */
     private boolean canPlaceLight(ServerWorld world, BlockPos pos) {
+        if (!world.getFluidState(pos).isEmpty()) return false;
         var state = world.getBlockState(pos);
         if (!state.isAir() && !state.isReplaceable()) return false;
         return !state.isOf(xyz.apollodorus.elara.block.ModBlocks.STARLIGHT_BLOCK);

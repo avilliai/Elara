@@ -19,7 +19,7 @@ public class ElaraEntityRenderer
 
     public ElaraEntityRenderer(EntityRendererFactory.Context ctx) {
         super(ctx, new ElaraEntityModel(ctx.getPart(ModEntityModelLayers.ELARA)), 0.5f);
-        this.addFeature(new GrimoireFeatureRenderer(this, ctx));
+        // Grimoire is now a true independent spring-physics summon entity (ArcaneGrimoireEntity), never glued to her shoulder!
     }
 
     @Override
@@ -41,6 +41,8 @@ public class ElaraEntityRenderer
         state.cuddleSleeping = entity.isCuddleSleeping();
         state.cuddleSide = entity.getCuddleSide();
         state.swimmingDive = entity.isSwimmingDive();
+        state.swimPitch = entity.getSwimPitch();
+        state.swimSpeed = entity.getSwimSpeed();
         state.skinF1 = entity.getSyncedSkinF1();
         state.skinF2 = entity.getSyncedSkinF2();
     }
@@ -53,10 +55,14 @@ public class ElaraEntityRenderer
             matrices.translate(0.0f, 0.22f, -0.62f);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(86.0f));
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.cuddleSide * 38.0f));
-        } else if (state.swimmingDive && !state.formTwo) {
-            // Graceful streamlined 3D underwater diving posture (head forward, belly down matching vanilla swim sign!)
-            matrices.translate(0.0f, -0.30f, 0.0f);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-64.0f));
+        } else if (state.swimmingDive && !state.formTwo && state.animId != ElaraEntity.ANIM_UNDERWATER_KISS) {
+            // Dynamic free 3D underwater diving posture: glides smoothly along real 3D dive/climb pitch,
+            // easing gently upright into buoyant mermaid hover when slowing down!
+            float spd = net.minecraft.util.math.MathHelper.clamp(state.swimSpeed, 0.0f, 1.0f);
+            float baseTilt = net.minecraft.util.math.MathHelper.lerp(spd, -18.0f, -68.0f);
+            float dynamicTilt = net.minecraft.util.math.MathHelper.clamp(baseTilt + state.swimPitch * spd * 0.72f, -110.0f, -10.0f);
+            matrices.translate(0.0f, net.minecraft.util.math.MathHelper.lerp(spd, -0.05f, -0.28f), 0.0f);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(dynamicTilt));
         }
     }
 

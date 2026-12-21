@@ -26,6 +26,22 @@ public record CinematicPayload(
     public static final int SCENE_BED_CUDDLE        = 3;
     public static final int SCENE_MORNING_WAKE      = 4;
     public static final int SCENE_HAND_OFFER_GLANCE = 5;
+    public static final int SCENE_DEATH_REVIVE      = 6;
+    public static final int SCENE_HAND_HOLD_WALK    = 7;
+    public static final int SCENE_HAND_ARRIVE       = 8;
+    public static final int SCENE_FORM2_AWAKEN      = 9;
+    public static final int SCENE_SUNSET_MOMENT     = 10;
+    public static final int SCENE_THUNDER_CLING     = 11;
+    public static final int SCENE_REUNION_WAVE      = 12;
+
+    /** True for ambient free-look cinema framing scenes (letterbox + subtle lens depth, ZERO camera hijack!). */
+    public static boolean isFreeLookScene(int sceneId) {
+        return sceneId == SCENE_HAND_HOLD_WALK
+            || sceneId == SCENE_FORM2_AWAKEN
+            || sceneId == SCENE_SUNSET_MOMENT
+            || sceneId == SCENE_THUNDER_CLING
+            || sceneId == SCENE_REUNION_WAVE;
+    }
 
     public static final CustomPayload.Id<CinematicPayload> ID =
         new CustomPayload.Id<>(Identifier.of(ElaraMod.MOD_ID, "cinematic"));

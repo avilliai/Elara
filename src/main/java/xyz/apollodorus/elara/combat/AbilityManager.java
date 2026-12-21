@@ -95,5 +95,6 @@ public final class AbilityManager {
         SANCTUARIES.clear();
         TASKS.clear();
         BLOCKS.restoreAll();
+        xyz.apollodorus.elara.entity.ArcaneGrimoireEntity.clearAllFleets();
     }
 }

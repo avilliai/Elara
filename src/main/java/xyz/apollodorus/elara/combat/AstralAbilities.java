@@ -20,6 +20,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import xyz.apollodorus.elara.block.ModBlocks;
 import xyz.apollodorus.elara.config.ConfigManager;
+import xyz.apollodorus.elara.entity.ArcaneGrimoireEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
 import java.util.List;
@@ -167,6 +168,7 @@ public final class AstralAbilities {
     /** 4A (苍穹星枪 · Celestial Railgun): Razor targeting laser -> angled White-Gold + Sapphire + Obsidian railgun lance (+1 星辉印记)! */
     public static void castCombo4(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_4A, 20);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 24);
         long now = sw.getTime();
 
         Vec3d initialTarget = target.getEntityPos().add(0, target.getHeight() * 0.45, 0);
@@ -251,6 +253,7 @@ public final class AstralAbilities {
     /** 5A (星环陨刃 · Orbital Astral Blades): 6 spinning Gold-Cyan-Obsidian blades expand &amp; snap violently inward! */
     public static void castCombo5(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_5A, 20);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 24);
         long t0 = sw.getTime();
         Vec3d locked = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
 
@@ -311,6 +314,7 @@ public final class AstralAbilities {
      */
     public static void castCombo6(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_6A, 24);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 30);
         long now = sw.getTime();
         Vec3d impact = target.getEntityPos();
 
@@ -339,6 +343,7 @@ public final class AstralAbilities {
      */
     public static void castAstralWaltz(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_WALTZ, 26);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 32);
         long t0 = sw.getTime();
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(),
             SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 1.2f, 1.4f);
@@ -400,6 +405,7 @@ public final class AstralAbilities {
     public static void castAstralZeroGExecution(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         if (target == null || !target.isAlive()) return;
         elara.playAnim(ElaraEntity.ANIM_F2_4A, 30);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 34);
         ElaraCombatEngine.playSfx(sw, target.getX(), target.getY(), target.getZ(),
             SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.05f, 1.5f);
 
@@ -470,6 +476,7 @@ public final class AstralAbilities {
      */
     public static void castAstralPullCrush(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_5A, 24);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 36);
         final Vec3d center = target.getEntityPos().add(0, 0.65, 0);
         final long t0 = sw.getTime();
         final int pullDur = 30;
@@ -512,6 +519,7 @@ public final class AstralAbilities {
      */
     public static void castMeteorBombardment(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_METEOR_RAIN, 28);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 34);
         long now = sw.getTime();
         Vec3d locked = target.getEntityPos();
 
@@ -552,6 +560,7 @@ public final class AstralAbilities {
      */
     public static void castAstralJudgment(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_SKILL, 26);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 40);
         int sigils = elara.consumeAllStarSigils();
         int beamCount = 5 + sigils * 2; // 5 / 7 / 9 / 11 orbital spears!
         float scaleMult = 1.60f * (1.0f + sigils * 0.40f);

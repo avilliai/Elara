@@ -10,6 +10,7 @@ import net.minecraft.client.render.entity.FlyingItemEntityRenderer;
 import net.minecraft.util.Identifier;
 import xyz.apollodorus.elara.ElaraMod;
 import xyz.apollodorus.elara.block.ModBlocks;
+import xyz.apollodorus.elara.client.render.ArcaneGrimoireEntityRenderer;
 import xyz.apollodorus.elara.client.render.ElaraEntityModel;
 import xyz.apollodorus.elara.client.render.ElaraEntityRenderer;
 import xyz.apollodorus.elara.client.render.ModEntityModelLayers;
@@ -51,6 +52,7 @@ public class ElaraClient implements ClientModInitializer {
         EntityRendererRegistry.register(ElaraEntities.COMPANION, ElaraEntityRenderer::new);
         EntityRendererRegistry.register(ElaraEntities.STAR_BOLT, FlyingItemEntityRenderer::new);
         EntityRendererRegistry.register(ElaraEntities.STAR_BEACON, FlyingItemEntityRenderer::new);
+        EntityRendererRegistry.register(ElaraEntities.ARCANE_GRIMOIRE, ArcaneGrimoireEntityRenderer::new);
 
         CompanionScreen.register();
 

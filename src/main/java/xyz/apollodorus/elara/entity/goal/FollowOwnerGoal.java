@@ -39,7 +39,7 @@ public class FollowOwnerGoal extends Goal {
         // instead of follow yanking her back — PerceiveChestGoal bails on its own if he strays too far.
         if (elara.isLeadingChest()) return false;
         if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
-        if (elara.isSwimmingDive()) return false;
+        if (elara.isFreeSwimming() || elara.isSwimmingDive()) return false;
         // 同理：她空闲时主动去收菜/采集时，别因玩家走动就把她拽回来——WorkGoal 自己会在玩家走太远时放手。
         if (elara.isIdleWorking()) return false;
         // 她在床上打盹时，跟随完全让位——不再「玩家一动就把她叫醒」。何时醒由 SleepAtHomeGoal 决定
@@ -63,7 +63,7 @@ public class FollowOwnerGoal extends Goal {
         if (elara.isGarrisoned()) return false;   // 驻守优先于跟随
         if (elara.isLeadingChest()) return false;
         if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
-        if (elara.isSwimmingDive()) return false;
+        if (elara.isFreeSwimming() || elara.isSwimmingDive()) return false;
         if (elara.isIdleWorking()) return false;
         if (elara.isSleeping()) return false;
         if (target.isRemoved() || target.isSpectator()) return false;

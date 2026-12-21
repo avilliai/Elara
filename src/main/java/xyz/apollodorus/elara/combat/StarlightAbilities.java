@@ -14,6 +14,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import xyz.apollodorus.elara.config.ConfigManager;
+import xyz.apollodorus.elara.entity.ArcaneGrimoireEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.projectile.StarBoltEntity;
 
@@ -41,35 +42,38 @@ public final class StarlightAbilities {
     public static final int STAR_GOLD = 0xFFE28A;
     public static final int CYAN_MIST = 0x9BE5FF;
 
-    /** Computes the live world-space position of Elara's Floating Grimoire beside her right shoulder in Form 1! */
+    /** Returns the live world-space position of Elara's independent Floating Grimoire entity! */
     public static Vec3d grimoireOrigin(ElaraEntity elara) {
+        return ArcaneGrimoireEntity.primaryPosOf(elara);
+    }
+
+    private static Vec3d forwardFlank(ElaraEntity elara, double fwdDist, double rightDist, double upDist) {
         Vec3d fwd = elara.getRotationVector().multiply(1.0, 0.0, 1.0);
         if (fwd.lengthSquared() < 1e-4) fwd = new Vec3d(0, 0, 1);
         fwd = fwd.normalize();
         Vec3d right = new Vec3d(-fwd.z, 0.0, fwd.x).normalize();
-        return elara.getEyePos()
-            .add(right.multiply(0.55))
-            .add(fwd.multiply(0.45))
-            .add(0.0, -0.16, 0.0);
+        return elara.getEyePos().add(fwd.multiply(fwdDist)).add(right.multiply(rightDist)).add(0.0, upDist, 0.0);
     }
 
-    /** 1A: Twin swift arcane bolts launching directly out of Elara's Floating Grimoire with glowing rune ring! */
+    /** 1A (星页连射): Swoops her floating Grimoire forward-right, bursts fluttering pages, and fires twin Starlight Bolts! */
     public static void castCombo1(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_1A, 12);
+        ArcaneGrimoireEntity.commandPrimary(elara, forwardFlank(elara, 1.35, 0.85, 0.05), target, 14, 0.78f);
         float dmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.72);
         spawnGrimoireSigilRing(sw, elara, 1.0);
-        fireBolt(sw, elara, target, dmg, false, false, 1.8f, 1.2f);
+        fireBolt(sw, elara, target, dmg, false, false, 1.85f, 1.1f);
         AbilityManager.delay(sw, sw.getTime() + 3, () -> {
             if (elara.isAlive() && target.isAlive()) {
-                fireBolt(sw, elara, target, dmg, false, false, 1.9f, 1.0f);
+                fireBolt(sw, elara, target, dmg, false, false, 1.95f, 0.9f);
             }
         });
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.9f, 1.45f);
     }
 
-    /** 2A: Twin curved crossing Ice-Blue &amp; Star-Gold magic ribbons surging straight out of her open Grimoire! */
+    /** 2A (弧页双斩): Sweeps the Grimoire gracefully across to her left-front flank unleashing twin crossing arcane ribbons! */
     public static void castCombo2(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_2A, 14);
+        ArcaneGrimoireEntity.commandPrimary(elara, forwardFlank(elara, 1.45, -0.95, 0.18), target, 16, 0.86f);
         Vec3d start = grimoireOrigin(elara);
         spawnGrimoireSigilRing(sw, elara, 1.15);
         Vec3d end = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
@@ -107,9 +111,10 @@ public final class StarlightAbilities {
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 0.75f, 1.65f);
     }
 
-    /** 3A (失重星锚 · Zero-G Star Anchor): Smoothly lifts a single target high into Zero-Gravity stasis, then strikes it! */
+    /** 3A (书狱失重 · Grimoire Zero-G Anchor): Rockets her Grimoire directly ABOVE the target with swirling pages, lifts high, then beams down! */
     public static void castCombo3(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_3A, 20);
+        ArcaneGrimoireEntity.commandPrimary(elara, target.getEntityPos().add(0.0, target.getHeight() + 2.8, 0.0), target, 24, 0.96f);
         target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 22, 3, false, false));
         target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 50, 0, false, false));
         target.setVelocity(target.getVelocity().x * 0.15, 0.52, target.getVelocity().z * 0.15);
@@ -154,10 +159,11 @@ public final class StarlightAbilities {
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.35f);
     }
 
-    /** 4A (聚星牵引 · Starlight Gravity Pull): Continuously pulls nearby hostiles together into one point, then shatters! */
+    /** 4A (聚页星漩 · Grimoire Gravity Pull): Sends the Grimoire into the center of the pull vortex swirling glowing pages as hostiles converge! */
     public static void castCombo4(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_4A, 18);
         final Vec3d anchor = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
+        ArcaneGrimoireEntity.commandPrimary(elara, anchor.add(0.0, 1.75, 0.0), target, 22, 0.95f);
         final long t0 = sw.getTime();
         final int dur = 18;
         final double pullRadius = 6.5;
@@ -190,9 +196,10 @@ public final class StarlightAbilities {
         });
     }
 
-    /** 5A (终结·坠星齐奏 · Starfall Cadence): Graceful skyward invocation calling 3 converging shooting stars (+1 星辉印记)! */
+    /** 5A (终结·星典坠歌 · Starfall Cadence): Elevates the Grimoire high overhead blazing with fluttering pages calling 3 shooting stars (+1 星辉印记)! */
     public static void castCombo5(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_5A, 18);
+        ArcaneGrimoireEntity.commandPrimary(elara, elara.getEntityPos().add(0.0, 2.55, 0.0), target, 22, 1.0f);
         long now = sw.getTime();
         Vec3d baseTarget = target.getEntityPos().add(0, target.getHeight() * 0.45, 0);
 
@@ -226,6 +233,7 @@ public final class StarlightAbilities {
      */
     public static void castStarveilRepulse(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_SKILL, 20);
+        ArcaneGrimoireEntity.commandPrimary(elara, forwardFlank(elara, 1.25, 0.0, 0.25), target, 22, 0.92f);
         Vec3d origin = elara.getEntityPos().add(0, 0.7, 0);
 
         elara.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 110, 0, false, false, true));
@@ -278,6 +286,7 @@ public final class StarlightAbilities {
     public static void castZeroGStarbind(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         if (target == null || !target.isAlive()) return;
         elara.playAnim(ElaraEntity.ANIM_F1_ZEROG, 26);
+        ArcaneGrimoireEntity.commandPrimary(elara, target.getEntityPos().add(0.0, 4.2, 0.0), target, 36, 1.0f);
         ElaraCombatEngine.playSfx(sw, target.getX(), target.getY(), target.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.75f);
 
         target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 38, 4, false, false));
@@ -334,6 +343,7 @@ public final class StarlightAbilities {
     public static void castStarlightVortexPull(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F1_VORTEX, 22);
         final Vec3d center = target.getEntityPos().add(0, 0.85, 0);
+        ArcaneGrimoireEntity.commandPrimary(elara, center.add(0.0, 2.05, 0.0), target, 46, 1.0f);
         final long t0 = sw.getTime();
         final int dur = 44; // 2.2 seconds continuous grouping!
         final double radius = 8.5;
@@ -413,7 +423,7 @@ public final class StarlightAbilities {
         sw.spawnEntity(bolt);
     }
 
-    static void drawStarBeam(ServerWorld sw, Vec3d from, Vec3d to, int color) {
+    public static void drawStarBeam(ServerWorld sw, Vec3d from, Vec3d to, int color) {
         double dist = from.distanceTo(to);
         int steps = Math.max(8, (int) (dist * 3.0));
         DustParticleEffect dust = new DustParticleEffect(color, 1.35f);
