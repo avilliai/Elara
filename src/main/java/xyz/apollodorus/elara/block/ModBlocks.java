@@ -16,15 +16,16 @@ import xyz.apollodorus.elara.ElaraMod;
 public final class ModBlocks {
     private ModBlocks() {}
 
-    public static final Block STARLIGHT_BLOCK = register("starlight_block");
+    public static final Block STARLIGHT_BLOCK = register("starlight_block", 13);
+    public static final Block ASTRAL_METEOR_BLOCK = register("astral_meteor_block", 15);
 
-    private static Block register(String name) {
+    private static Block register(String name, int light) {
         Identifier id = Identifier.of(ElaraMod.MOD_ID, name);
         RegistryKey<Block> blockKey = RegistryKey.of(RegistryKeys.BLOCK, id);
         Block block = new Block(AbstractBlock.Settings.create()
             .registryKey(blockKey)
             .strength(0.6f, 6.0f)
-            .luminance(st -> 13)
+            .luminance(st -> light)
             .sounds(BlockSoundGroup.AMETHYST_BLOCK)
             .nonOpaque());
         Registry.register(Registries.BLOCK, blockKey, block);

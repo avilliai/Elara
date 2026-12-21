@@ -78,15 +78,13 @@ public final class AstralSanctuary {
 
         ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.9f, 1.35f);
         ElaraCombatEngine.playSfx(world, centerVec.x, centerVec.y, centerVec.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.1f, 1.2f);
-        // Opening Starlight-Sakura Crown Burst + smooth in-place ascending petal ring!
+        // Opening Starlight Crown Burst + smooth in-place ascending star ring!
         for (int i = 0; i < 36; i++) {
             double a = i * (Math.PI * 2 / 36);
             double px = centerVec.x + Math.cos(a) * (radius * 0.55);
             double pz = centerVec.z + Math.sin(a) * (radius * 0.55);
-            int col = (i % 3 == 0) ? GOLD : ((i % 3 == 1) ? ElaraCombatEngine.NIGHT_SAKURA : ICE_BLUE);
-            world.spawnParticles(new DustParticleEffect(col, 1.5f), px, centerVec.y + 0.5, pz, 1, 0, 0.15, 0, 0.02);
+            world.spawnParticles(new DustParticleEffect(i % 2 == 0 ? GOLD : ICE_BLUE, 1.5f), px, centerVec.y + 0.5, pz, 1, 0, 0.15, 0, 0.02);
         }
-        world.spawnParticles(ParticleTypes.CHERRY_LEAVES, centerVec.x, centerVec.y + 1.6, centerVec.z, 34, radius * 0.45, 0.9, radius * 0.45, 0.08);
         world.spawnParticles(ParticleTypes.FIREWORK, centerVec.x, centerVec.y + 1.5, centerVec.z, 24, 1.5, 1.0, 1.5, 0.1);
 
         AbilityManager.schedule(world, startTick + 18L, () -> {
@@ -96,13 +94,11 @@ public final class AstralSanctuary {
             double r = 0.85 + Math.sin(age * 0.18) * 0.2;
             for (int k = 0; k < 8; k++) {
                 double a = spin + k * (Math.PI * 2 / 8);
-                int col = (k % 3 == 0) ? GOLD : ((k % 3 == 1) ? ElaraCombatEngine.SAKURA_PINK : ICE_BLUE);
-                world.spawnParticles(new DustParticleEffect(col, 1.15f),
+                world.spawnParticles(new DustParticleEffect((k & 1) == 0 ? GOLD : ICE_BLUE, 1.15f),
                     elara.getX() + Math.cos(a) * r, elara.getY() + 0.15, elara.getZ() + Math.sin(a) * r, 1, 0, 0.04, 0, 0.01);
             }
             if (age % 2 == 0) {
                 world.spawnParticles(ParticleTypes.END_ROD, elara.getX(), elara.getY() + 0.2, elara.getZ(), 2, 0.35, 0.1, 0.35, 0.04);
-                world.spawnParticles(ParticleTypes.CHERRY_LEAVES, elara.getX(), elara.getY() + 0.6, elara.getZ(), 3, 0.5, 0.3, 0.5, 0.04);
             }
         });
     }
@@ -189,11 +185,10 @@ public final class AstralSanctuary {
             if (struck >= 4) break;
             LivingEntity living = (LivingEntity) e;
             Vec3d p = living.getEntityPos();
-            StarlightAbilities.drawStarBeam(world, p.add(0, 8.0, 0), p.add(0, 0.3, 0), (struck & 1) == 0 ? GOLD : ElaraCombatEngine.NIGHT_SAKURA);
+            StarlightAbilities.drawStarBeam(world, p.add(0, 8.0, 0), p.add(0, 0.3, 0), GOLD);
             float pulseMult = (float) (b.domainPulseDamage / Math.max(1.0, b.rangedDamage));
             ElaraCombatEngine.dealAbilityDamage(world, elara, living, pulseMult, null);
             living.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 60, 0, false, false));
-            world.spawnParticles(ParticleTypes.CHERRY_LEAVES, p.x, p.y + 0.7, p.z, 6, 0.35, 0.35, 0.35, 0.06);
             world.spawnParticles(ParticleTypes.END_ROD, p.x, p.y + 0.6, p.z, 8, 0.3, 0.3, 0.3, 0.06);
             struck++;
         }
@@ -230,18 +225,14 @@ public final class AstralSanctuary {
                 double pz = centerVec.z + Math.sin(a) * tipR;
                 world.spawnParticles(k % 2 == 0 ? goldDust : sapDust, px, centerVec.y + 0.04, pz, 1, 0, 0, 0, 0);
             }
-            // Gentle drifting golden starlight + falling night-sakura petals overhead (preserves beloved 8-point Astrolabe base!)
+            // Gentle drifting golden starlight canopy overhead (pure Golden-Sapphire Astrolabe!)
             double ang = (elapsed * 0.37) % (Math.PI * 2);
             double rr = ((elapsed * 19) % 100) / 100.0 * (radius * 0.85);
-            double cx = centerVec.x + Math.cos(ang) * rr;
-            double cy = centerVec.y + 4.5 + Math.sin(elapsed * 0.1) * 1.2;
-            double cz = centerVec.z + Math.sin(ang) * rr;
-            world.spawnParticles(ParticleTypes.END_ROD, cx, cy, cz, 1, 0.1, 0.1, 0.1, 0.01);
-            world.spawnParticles(ParticleTypes.CHERRY_LEAVES,
-                centerVec.x + Math.cos(-ang * 1.3) * (rr * 0.9),
-                cy + 0.6,
-                centerVec.z + Math.sin(-ang * 1.3) * (rr * 0.9),
-                2, 0.45, 0.3, 0.45, 0.02);
+            world.spawnParticles(ParticleTypes.END_ROD,
+                centerVec.x + Math.cos(ang) * rr,
+                centerVec.y + 4.5 + Math.sin(elapsed * 0.1) * 1.2,
+                centerVec.z + Math.sin(ang) * rr,
+                1, 0.1, 0.1, 0.1, 0.01);
         }
     }
 }

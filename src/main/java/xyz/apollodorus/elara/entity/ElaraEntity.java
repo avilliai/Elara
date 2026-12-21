@@ -119,6 +119,10 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_F2_6A = 16;
     public static final int ANIM_F2_COUNTER = 17;
     public static final int ANIM_F1_COUNTER_SLAM = 18;
+    public static final int ANIM_F1_ZEROG = 19;
+    public static final int ANIM_F1_VORTEX = 20;
+    public static final int ANIM_F2_WALTZ = 21;
+    public static final int ANIM_F2_METEOR_RAIN = 22;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;
@@ -382,7 +386,6 @@ public class ElaraEntity extends PathAwareEntity {
         }
         if (sw.getTime() % 6 == 0) {
             sw.spawnParticles(ParticleTypes.END_ROD, cx, baseY + 0.1, cz, 1, 0.35, 0.35, 0.35, 0.01);
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, cx, baseY + 0.35, cz, 1, 0.45, 0.35, 0.45, 0.02);
         }
     }
 
@@ -681,10 +684,11 @@ public class ElaraEntity extends PathAwareEntity {
                 }
                 sp.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 100, 1, false, false, true));
                 sp.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 160, 0, false, false, true));
-                sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, sp.getX(), sp.getY() + 1.2, sp.getZ(), 18, 0.6, 0.5, 0.6, 0.06);
+                sw.spawnParticles(new DustParticleEffect(0x7EC8FF, 1.25f), sp.getX(), sp.getY() + 1.2, sp.getZ(), 16, 0.6, 0.5, 0.6, 0.04);
                 sw.spawnParticles(new DustParticleEffect(0xFFE28A, 1.3f), sp.getX(), sp.getY() + 1.0, sp.getZ(), 14, 0.5, 0.4, 0.5, 0.03);
+                sw.spawnParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.1, sp.getZ(), 8, 0.45, 0.4, 0.45, 0.03);
                 ElaraCombatEngine.playSfx(sw, sp.getX(), sp.getY(), sp.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.95f, 1.6f);
-                SpeechBus.speak(this, bestSlot >= 0 ? "小心呀！先吃点东西撑住，我给你套了星樱庇护~" : "撑住呀！给你套了个星樱回复，别硬冲啦~");
+                SpeechBus.speak(this, bestSlot >= 0 ? "小心呀！先吃点东西撑住，我给你套了星辉庇护~" : "撑住呀！给你套了个星辉回复，别硬冲啦~");
             }
         }
     }
@@ -1035,7 +1039,7 @@ public class ElaraEntity extends PathAwareEntity {
         if (applied && accStats.thornsRatio > 0.01 && source.getAttacker() instanceof LivingEntity attacker && attacker.isAlive() && attacker != this) {
             float reflect = (float) Math.max(1.0, dealt * accStats.thornsRatio);
             attacker.damage(world, world.getDamageSources().thorns(this), reflect);
-            world.spawnParticles(ParticleTypes.CHERRY_LEAVES, attacker.getX(), attacker.getY() + 1.0, attacker.getZ(), 6, 0.3, 0.3, 0.3, 0.06);
+            world.spawnParticles(new DustParticleEffect(0xFFE28A, 1.15f), attacker.getX(), attacker.getY() + 1.0, attacker.getZ(), 6, 0.3, 0.3, 0.3, 0.04);
         }
         if (shielded) {
             world.spawnParticles(new DustParticleEffect(0x82D4FF, 1.1f), getX(), getY() + getHeight() * 0.6, getZ(), 10, 0.4, 0.5, 0.4, 0.03);

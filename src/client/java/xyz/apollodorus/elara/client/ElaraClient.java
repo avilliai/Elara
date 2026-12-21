@@ -43,6 +43,7 @@ public class ElaraClient implements ClientModInitializer {
         reloadSkins();
 
         BlockRenderLayerMap.putBlock(ModBlocks.STARLIGHT_BLOCK, BlockRenderLayer.TRANSLUCENT);
+        BlockRenderLayerMap.putBlock(ModBlocks.ASTRAL_METEOR_BLOCK, BlockRenderLayer.TRANSLUCENT);
 
         EntityModelLayerRegistry.registerModelLayer(ModEntityModelLayers.ELARA, ElaraEntityModel::getTexturedModelData);
         EntityRendererRegistry.register(ElaraEntities.COMPANION, ElaraEntityRenderer::new);

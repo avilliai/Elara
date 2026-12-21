@@ -9,12 +9,13 @@ import net.minecraft.util.math.MathHelper;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
 /**
- * Elara's slim humanoid model (Alex 3px arms + full second-layer hat/jacket/sleeves/pants)
- * upgraded with <b>Epic Fight-inspired Boss-Spec skeletal choreography</b>:
+ * Elara's slim humanoid model (Alex 3px arms + full second-layer hat/jacket/sleeves/pants):
  * <ul>
- *   <li>3-phase keyframe curves: Anticipation (前摇蓄力) -> High-Velocity Snap (爆发挥击) -> Expressive Follow-Through (收势残心);</li>
- *   <li>Full-body kinetic coupling: torso twist/lean, dynamic leg lunges, airborne knee poise, and smooth 360°/720° pirouette spins;</li>
- *   <li>Exact 3D rigid-body ZYX hip/shoulder welding ({@link #syncJointsToBody}) so dramatic combat poses &amp; aerial spins NEVER detach joints!</li>
+ *   <li><b>Form 1 (优雅法师 · Dawnstar Mage)</b>: calm, poised anime spellcaster choreography — graceful staff sweeps,
+ *       delicate left-hand Zero-G levitation &amp; gravity-pull weaving, and decisive vertical staff-plant repulsion (ZERO goofy spinning!);</li>
+ *   <li><b>Form 2 (暴力输出 · Astral Sovereign)</b>: sharp, dominant aerial combat poses — violent twin-beat cross-cuts,
+ *       sky-slam meteor drops, orbital blade snaps, and the Form 2 exclusive wide-area Astral Waltz!</li>
+ *   <li>Exact 3D rigid-body ZYX hip/shoulder welding ({@link #syncJointsToBody}) so limbs NEVER detach during aerial leans or combos!</li>
  * </ul>
  */
 public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
@@ -43,13 +44,11 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             this.body.pitch = -0.015f + moveTilt + hover * 0.014f;
             this.body.roll  = sway * 0.022f;
 
-            // Graceful natural airborne legs: one gently trailing, one lightly poised
             this.rightLeg.pitch = 0.05f + moveTilt * 0.6f + hover * 0.03f;
             this.rightLeg.roll  = 0.035f;
             this.leftLeg.pitch  = 0.19f + moveTilt * 0.6f - hover * 0.035f;
             this.leftLeg.roll   = -0.04f;
 
-            // Light, poised outward arms (relaxed & airy, never cramped in front)
             this.rightArm.pitch = -0.10f + hover * 0.05f;
             this.rightArm.roll  =  0.22f + sway * 0.04f;
             this.rightArm.yaw   = -0.06f;
@@ -69,40 +68,40 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             if (t < 1.0f) {
                 float env = envelope(t, 0.14f, 0.22f);
                 switch (state.animId) {
-                    case ElaraEntity.ANIM_F1_1A -> animF1Sweep(t, env);
-                    case ElaraEntity.ANIM_F1_2A -> animF1TwinCrescent(t, env);
-                    case ElaraEntity.ANIM_F1_3A -> { animF1SakuraWaltz(t, env); fullSpinActive = true; }
-                    case ElaraEntity.ANIM_F1_4A -> animF1StarVolley(t, env);
-                    case ElaraEntity.ANIM_F1_5A -> animF1BlossomFinisher(t, env);
-                    case ElaraEntity.ANIM_F1_SKILL -> { animF1StarveilWaltz(t, env); fullSpinActive = true; }
-                    case ElaraEntity.ANIM_F1_COUNTER_SLAM -> animF1CounterSlam(t, env);
+                    // ---- Form 1: Elegant Celestial Mage (ZERO spinning!) ----
+                    case ElaraEntity.ANIM_F1_1A -> animF1MageFlick(t, env);
+                    case ElaraEntity.ANIM_F1_2A -> animF1MageCrescent(t, env);
+                    case ElaraEntity.ANIM_F1_3A -> animF1ZeroGLift(t, env);
+                    case ElaraEntity.ANIM_F1_4A -> animF1GravityPull(t, env);
+                    case ElaraEntity.ANIM_F1_5A -> animF1StarfallInvoke(t, env);
+                    case ElaraEntity.ANIM_F1_SKILL -> animF1StaffPlantRepulse(t, env);
+                    case ElaraEntity.ANIM_F1_ZEROG -> animF1ZeroGLift(t, env);
+                    case ElaraEntity.ANIM_F1_VORTEX -> animF1GravityPull(t, env);
+                    case ElaraEntity.ANIM_F1_COUNTER_SLAM -> animF1RepulsePulse(t, env);
+                    // ---- Form 2: Violent Astral Sovereign ----
                     case ElaraEntity.ANIM_ULT_AWAKEN -> animAstralAscension(t, env);
                     case ElaraEntity.ANIM_F2_1A -> animF2DaggerFan(t, env);
                     case ElaraEntity.ANIM_F2_2A -> animF2CrossSlash(t, env);
                     case ElaraEntity.ANIM_F2_3A -> animF2StarArray(t, env);
                     case ElaraEntity.ANIM_F2_4A -> animF2StarfallPillar(t, env);
                     case ElaraEntity.ANIM_F2_5A -> animF2OrbitalChakram(t, env);
-                    case ElaraEntity.ANIM_F2_6A -> animF2NightSakuraCataclysm(t, env);
-                    case ElaraEntity.ANIM_F2_SKILL -> { animF2AstralJudgment(t, env); fullSpinActive = true; }
+                    case ElaraEntity.ANIM_F2_6A -> animF2MeteorSlam(t, env);
+                    case ElaraEntity.ANIM_F2_METEOR_RAIN -> animF2MeteorRain(t, env);
+                    case ElaraEntity.ANIM_F2_WALTZ -> { animF2ExclusiveWaltz(t, env); fullSpinActive = true; }
+                    case ElaraEntity.ANIM_F2_SKILL -> animF2AstralJudgment(t, env);
                     case ElaraEntity.ANIM_DODGE_DASH -> animCelestialBlink(t, env);
-                    case ElaraEntity.ANIM_F2_COUNTER -> { animF2SakuraCounter(t, env); fullSpinActive = true; }
+                    case ElaraEntity.ANIM_F2_COUNTER -> animF2FlankCounter(t, env);
                     case ElaraEntity.ANIM_F2_TELEPORT_CAST -> animF2TeleportCast(t, env);
                     default -> {}
                 }
             }
         }
 
-        // Always weld hip & shoulder pivots to the rotated torso so leaning/lunging/spinning NEVER detaches limbs!
         if (!state.isInSneakingPose) {
             syncJointsToBody(state, fullSpinActive);
         }
     }
 
-    /**
-     * Exact 3D rigid-body kinematics matching {@link ModelPart#rotate} (ZYX intrinsic: pitch X -> yaw Y -> roll Z).
-     * When {@code fullSpinActive} is true (360°/720° pirouettes), arms and legs inherit full torso yaw cleanly so
-     * Elara twirls like an anime ribbon dancer with zero joint dislocation!
-     */
     private void syncJointsToBody(ElaraRenderState state, boolean fullSpinActive) {
         this.body.pitch = MathHelper.clamp(this.body.pitch, -16f * DEG, 22f * DEG);
 
@@ -121,8 +120,8 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             float follow = this.body.pitch * 0.45f;
             this.rightLeg.pitch += follow;
             this.leftLeg.pitch  += follow;
-            this.rightLeg.yaw = this.body.yaw * 0.65f;
-            this.leftLeg.yaw  = this.body.yaw * 0.65f;
+            this.rightLeg.yaw = this.body.yaw * 0.55f;
+            this.leftLeg.yaw  = this.body.yaw * 0.55f;
         }
     }
 
@@ -151,117 +150,129 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         limb.originZ = this.body.originZ + z3;
     }
 
-    // ==================== FORM 1 (晨星樱舞) EPIC-FIGHT CHOREOGRAPHY ====================
+    // ==================== FORM 1: ELEGANT CELESTIAL MAGE (优雅法师 · 零转圈) ====================
 
-    /** 1A (樱星横挥): Crisp coil anticipation -> whip diagonal staff slash + forward lunge! */
-    private void animF1Sweep(float t, float env) {
+    /** 1A (星屑轻点): Poised diagonal staff flick releasing twin swift Starlight Bolts. */
+    private void animF1MageFlick(float t, float env) {
         if (t < 0.26f) {
             float a = easeOutCubic(t / 0.26f);
-            blendRightArm(MathHelper.lerp(a, -24f, -126f) * DEG, MathHelper.lerp(a, -10f, -54f) * DEG, MathHelper.lerp(a, 14f, 44f) * DEG, env);
-            blendLeftArm(-24f * a * DEG, 16f * a * DEG, -26f * a * DEG, env);
-            this.body.yaw -= 26f * a * DEG * env;
-            blendLegs(-14f * a * DEG, 18f * a * DEG, env * 0.7f);
+            blendRightArm(MathHelper.lerp(a, -36f, -112f) * DEG, MathHelper.lerp(a, -8f, -34f) * DEG, MathHelper.lerp(a, 10f, 26f) * DEG, env);
+            blendLeftArm(-22f * a * DEG, 12f * a * DEG, -18f * a * DEG, env * 0.85f);
+            this.body.yaw -= 14f * a * DEG * env;
         } else {
-            float s = easeOutBack(MathHelper.clamp((t - 0.26f) / 0.56f, 0f, 1f));
-            blendRightArm(MathHelper.lerp(s, -126f, -32f) * DEG, MathHelper.lerp(s, -54f, 48f) * DEG, MathHelper.lerp(s, 44f, -20f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s, -24f, 22f) * DEG, -18f * s * DEG, -38f * DEG, env);
-            this.body.yaw += MathHelper.lerp(s, -26f, 34f) * DEG * env;
-            this.body.pitch += 8f * MathHelper.sin(s * (float) Math.PI) * DEG * env;
-            blendLegs(MathHelper.lerp(s, -14f, 26f) * DEG, MathHelper.lerp(s, 18f, -24f) * DEG, env * 0.75f);
+            float s = easeOutCubic(MathHelper.clamp((t - 0.26f) / 0.62f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s, -112f, -64f) * DEG, MathHelper.lerp(s, -34f, 30f) * DEG, MathHelper.lerp(s, 26f, -10f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s, -22f, -14f) * DEG, 10f * DEG, -24f * DEG, env * 0.85f);
+            this.body.yaw += MathHelper.lerp(s, -14f, 16f) * DEG * env;
         }
     }
 
-    /** 2A (双月樱弧): Reverse low-to-high rising slash with balanced opposite-leg step! */
-    private void animF1TwinCrescent(float t, float env) {
-        if (t < 0.24f) {
-            float a = easeOutCubic(t / 0.24f);
-            blendRightArm(MathHelper.lerp(a, -36f, -18f) * DEG, MathHelper.lerp(a, 42f, 56f) * DEG, -24f * a * DEG, env);
-            blendLeftArm(-56f * a * DEG, 26f * a * DEG, -32f * a * DEG, env);
-            this.body.yaw += 28f * a * DEG * env;
+    /** 2A (双星弧光): Graceful reverse low-to-high staff arc launching twin crossing ribbons. */
+    private void animF1MageCrescent(float t, float env) {
+        if (t < 0.25f) {
+            float a = easeOutCubic(t / 0.25f);
+            blendRightArm(MathHelper.lerp(a, -50f, -34f) * DEG, MathHelper.lerp(a, 24f, 40f) * DEG, -14f * a * DEG, env);
+            blendLeftArm(-42f * a * DEG, 18f * a * DEG, -22f * a * DEG, env * 0.85f);
+            this.body.yaw += 16f * a * DEG * env;
         } else {
-            float s = easeOutCubic(MathHelper.clamp((t - 0.24f) / 0.62f, 0f, 1f));
-            blendRightArm(MathHelper.lerp(s, -18f, -142f) * DEG, MathHelper.lerp(s, 56f, -46f) * DEG, MathHelper.lerp(s, -24f, 42f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s, -56f, -94f) * DEG, MathHelper.lerp(s, 26f, -22f) * DEG, -44f * DEG, env);
-            this.body.yaw += MathHelper.lerp(s, 28f, -32f) * DEG * env;
-            this.body.roll -= 7f * MathHelper.sin(s * (float) Math.PI) * DEG * env;
-            blendLegs(MathHelper.lerp(s, 22f, -24f) * DEG, MathHelper.lerp(s, -20f, 28f) * DEG, env * 0.75f);
+            float s = easeOutCubic(MathHelper.clamp((t - 0.25f) / 0.62f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s, -34f, -128f) * DEG, MathHelper.lerp(s, 40f, -32f) * DEG, MathHelper.lerp(s, -14f, 28f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s, -42f, -68f) * DEG, MathHelper.lerp(s, 18f, -12f) * DEG, -30f * DEG, env * 0.85f);
+            this.body.yaw += MathHelper.lerp(s, 16f, -18f) * DEG * env;
+            this.body.roll -= 4f * MathHelper.sin(s * (float) Math.PI) * DEG * env;
         }
     }
 
-    /** 3A (落樱华尔兹): Full 360° graceful ballet pirouette spin with outstretched blossom arms! */
-    private void animF1SakuraWaltz(float t, float env) {
-        float spin = easeInOutSine(MathHelper.clamp(t / 0.85f, 0f, 1f)) * (float) (Math.PI * 2.0);
-        this.body.yaw += spin;
-        this.body.pitch -= 5f * MathHelper.sin(t * (float) Math.PI) * DEG * env;
-        blendRightArm(-78f * DEG, -14f * DEG, 56f * DEG, env);
-        blendLeftArm(-72f * DEG, 14f * DEG, -56f * DEG, env);
-        // Cute dainty ballet leg poise during spin
-        blendLegs(10f * DEG, 34f * DEG, env * 0.8f);
-    }
-
-    /** 4A (流星追影): Deep crouched anticipation -> soaring upward staff summon! */
-    private void animF1StarVolley(float t, float env) {
-        if (t < 0.34f) {
-            float c = easeOutCubic(t / 0.34f);
-            blendRightArm(MathHelper.lerp(c, -60f, -168f) * DEG, 12f * c * DEG, 14f * c * DEG, env);
-            blendLeftArm(MathHelper.lerp(c, -20f, -110f) * DEG, -18f * c * DEG, -26f * c * DEG, env);
-            this.body.pitch -= 9f * c * DEG * env;
-            this.head.pitch -= 12f * c * DEG * env;
-            blendLegs(-22f * c * DEG, 26f * c * DEG, env * 0.7f);
+    /** 3A / Skill (失重星锚 · 星缚失重): Calm mage stance — staff poised right, left palm gracefully lifts target skyward! */
+    private void animF1ZeroGLift(float t, float env) {
+        if (t < 0.55f) {
+            float lift = easeOutCubic(t / 0.55f);
+            // Right hand holds Starbell Staff gracefully angled out-forward
+            blendRightArm(MathHelper.lerp(lift, -48f, -76f) * DEG, -16f * lift * DEG, 22f * lift * DEG, env);
+            // Left hand rises delicately palm-up to suspend target in Zero-Gravity!
+            blendLeftArm(MathHelper.lerp(lift, -30f, -148f) * DEG, 14f * lift * DEG, -18f * lift * DEG, env);
+            this.body.yaw += 14f * lift * DEG * env;
+            this.body.pitch -= 4f * lift * DEG * env;
+            this.head.pitch -= 8f * lift * DEG * env;
         } else {
-            float strike = easeOutCubic((t - 0.34f) / 0.66f);
-            blendRightArm(MathHelper.lerp(strike, -168f, -34f) * DEG, MathHelper.lerp(strike, 12f, -24f) * DEG, MathHelper.lerp(strike, 14f, 28f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(strike, -110f, 18f) * DEG, -12f * DEG, -42f * DEG, env);
-            this.body.pitch += MathHelper.lerp(strike, -9f, 14f) * DEG * env;
-            blendLegs(MathHelper.lerp(strike, -22f, 28f) * DEG, MathHelper.lerp(strike, 26f, -18f) * DEG, env * 0.75f);
+            // Crisp downward flick releasing the gravity lock into a starlight slam!
+            float snap = easeOutCubic((t - 0.55f) / 0.45f);
+            blendRightArm(MathHelper.lerp(snap, -76f, -54f) * DEG, MathHelper.lerp(snap, -16f, 12f) * DEG, 14f * DEG, env);
+            blendLeftArm(MathHelper.lerp(snap, -148f, -52f) * DEG, MathHelper.lerp(snap, 14f, -10f) * DEG, -26f * DEG, env);
+            this.body.yaw += MathHelper.lerp(snap, 14f, -12f) * DEG * env;
+            this.body.pitch += MathHelper.lerp(snap, -4f, 6f) * DEG * env;
         }
     }
 
-    /** 5A (终结·星樱花绽): High two-hand staff poise -> crisp vertical staff slam blooming 5 cherry petals! */
-    private void animF1BlossomFinisher(float t, float env) {
-        if (t < 0.35f) {
-            float rise = easeOutCubic(t / 0.35f);
-            blendRightArm(MathHelper.lerp(rise, -50f, -172f) * DEG, -12f * rise * DEG, 16f * rise * DEG, env);
-            blendLeftArm(MathHelper.lerp(rise, -40f, -158f) * DEG, 12f * rise * DEG, -16f * rise * DEG, env);
-            this.body.pitch -= 10f * rise * DEG * env;
+    /** 4A / Skill (聚星牵引 · 星潮聚引): Smooth mage spell-weaving — extends hand out then pulls smoothly inward to gather mobs! */
+    private void animF1GravityPull(float t, float env) {
+        if (t < 0.42f) {
+            float reach = easeOutCubic(t / 0.42f);
+            // Staff sweeps calmly outward while left hand reaches toward the target area
+            blendRightArm(MathHelper.lerp(reach, -52f, -94f) * DEG, MathHelper.lerp(reach, 12f, -34f) * DEG, 24f * reach * DEG, env);
+            blendLeftArm(MathHelper.lerp(reach, -24f, -92f) * DEG, -12f * reach * DEG, -22f * reach * DEG, env);
+            this.body.yaw -= 14f * reach * DEG * env;
+        } else {
+            // Smooth telekinetic pull inward toward chest
+            float pull = easeInOutSine((t - 0.42f) / 0.58f);
+            blendRightArm(MathHelper.lerp(pull, -94f, -72f) * DEG, MathHelper.lerp(pull, -34f, 24f) * DEG, MathHelper.lerp(pull, 24f, 8f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(pull, -92f, -66f) * DEG, MathHelper.lerp(pull, -12f, 34f) * DEG, MathHelper.lerp(pull, -22f, -8f) * DEG, env);
+            this.body.yaw += MathHelper.lerp(pull, -14f, 12f) * DEG * env;
+            this.body.pitch -= 4f * pull * DEG * env;
+        }
+    }
+
+    /** 5A (终结·坠星齐奏): High serene skyward staff invocation -> graceful conducting downward stroke calling 3 meteors! */
+    private void animF1StarfallInvoke(float t, float env) {
+        if (t < 0.38f) {
+            float rise = easeOutCubic(t / 0.38f);
+            blendRightArm(MathHelper.lerp(rise, -64f, -164f) * DEG, -10f * rise * DEG, 12f * rise * DEG, env);
+            blendLeftArm(MathHelper.lerp(rise, -20f, -88f) * DEG, 16f * rise * DEG, -24f * rise * DEG, env);
+            this.body.pitch -= 7f * rise * DEG * env;
             this.head.pitch -= 10f * rise * DEG * env;
-            blendLegs(14f * rise * DEG, 28f * rise * DEG, env * 0.75f);
-        } else if (t < 0.62f) {
-            float slam = easeOutBack((t - 0.35f) / 0.27f);
-            blendRightArm(MathHelper.lerp(slam, -172f, -42f) * DEG, MathHelper.lerp(slam, -12f, 16f) * DEG, 10f * DEG, env);
-            blendLeftArm(MathHelper.lerp(slam, -158f, -38f) * DEG, MathHelper.lerp(slam, 12f, -16f) * DEG, -24f * DEG, env);
-            this.body.pitch += MathHelper.lerp(slam, -10f, 16f) * DEG * env;
-            blendLegs(-26f * slam * DEG, 30f * slam * DEG, env * 0.85f);
         } else {
-            // Expressive follow-through: graceful open-arm blossom pose!
-            float hold = easeOutCubic((t - 0.62f) / 0.38f);
-            blendRightArm(MathHelper.lerp(hold, -42f, -68f) * DEG, MathHelper.lerp(hold, 16f, -24f) * DEG, MathHelper.lerp(hold, 10f, 48f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(hold, -38f, -52f) * DEG, MathHelper.lerp(hold, -16f, 20f) * DEG, MathHelper.lerp(hold, -24f, -48f) * DEG, env);
-            this.body.pitch += MathHelper.lerp(hold, 16f, 2f) * DEG * env;
-            blendLegs(MathHelper.lerp(hold, -26f, -8f) * DEG, MathHelper.lerp(hold, 30f, 14f) * DEG, env * 0.7f);
+            float drop = easeOutCubic((t - 0.38f) / 0.62f);
+            blendRightArm(MathHelper.lerp(drop, -164f, -52f) * DEG, MathHelper.lerp(drop, -10f, 18f) * DEG, MathHelper.lerp(drop, 12f, 18f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(drop, -88f, -24f) * DEG, 10f * DEG, -36f * DEG, env);
+            this.body.pitch += MathHelper.lerp(drop, -7f, 8f) * DEG * env;
+            blendLegs(-12f * drop * DEG, 14f * drop * DEG, env * 0.55f);
         }
     }
 
-    /** Skill (星纱樱舞): Radiant double ribbon-waltz (720° graceful spin) unfurling sakura rings! */
-    private void animF1StarveilWaltz(float t, float env) {
-        float spin = easeInOutSine(MathHelper.clamp(t / 0.90f, 0f, 1f)) * (float) (Math.PI * 4.0);
-        this.body.yaw += spin;
-        float wave = MathHelper.sin(t * (float) Math.PI * 2.0f);
-        blendRightArm((-88f + wave * 28f) * DEG, -18f * DEG, (58f + wave * 12f) * DEG, env);
-        blendLeftArm((-84f - wave * 24f) * DEG, 18f * DEG, (-58f - wave * 12f) * DEG, env);
-        blendLegs(14f * DEG, 32f * DEG, env * 0.75f);
+    /** Skill (星纱斥力 · Starveil Repulse): Pure elegant anime mage vertical staff-plant shockwave — ZERO spinning! */
+    private void animF1StaffPlantRepulse(float t, float env) {
+        if (t < 0.34f) {
+            // Gracefully raises staff vertically beside her right shoulder
+            float lift = easeOutCubic(t / 0.34f);
+            blendRightArm(MathHelper.lerp(lift, -54f, -156f) * DEG, -8f * lift * DEG, 10f * lift * DEG, env);
+            blendLeftArm(MathHelper.lerp(lift, -18f, -62f) * DEG, 22f * lift * DEG, -18f * lift * DEG, env);
+            this.body.pitch -= 6f * lift * DEG * env;
+            this.head.pitch -= 6f * lift * DEG * env;
+        } else if (t < 0.62f) {
+            // Decisive crisp vertical staff-plant into the earth expanding the Ice-Blue repulsion rings!
+            float plant = easeOutBack((t - 0.34f) / 0.28f);
+            blendRightArm(MathHelper.lerp(plant, -156f, -50f) * DEG, 6f * plant * DEG, 6f * DEG, env);
+            blendLeftArm(MathHelper.lerp(plant, -62f, -34f) * DEG, MathHelper.lerp(plant, 22f, -16f) * DEG, MathHelper.lerp(plant, -18f, -50f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(plant, -6f, 9f) * DEG * env;
+            blendLegs(-14f * plant * DEG, 16f * plant * DEG, env * 0.6f);
+        } else {
+            // Calm poised mage recovery holding staff upright
+            float hold = easeOutCubic((t - 0.62f) / 0.38f);
+            blendRightArm(MathHelper.lerp(hold, -50f, -66f) * DEG, 4f * DEG, 10f * DEG, env);
+            blendLeftArm(MathHelper.lerp(hold, -34f, -20f) * DEG, -8f * DEG, MathHelper.lerp(hold, -50f, -26f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(hold, 9f, 0f) * DEG * env;
+        }
     }
 
-    /** Reflexive Creeper-Interrupt Shockwave: crisp defensive double-palm outward pulse! */
-    private void animF1CounterSlam(float t, float env) {
+    /** Reflexive Creeper-Interrupt Repulse: crisp calm twin-hand arcane force push! */
+    private void animF1RepulsePulse(float t, float env) {
         float snap = easeOutCubic(MathHelper.clamp(t * 2.2f, 0f, 1f));
-        blendRightArm(MathHelper.lerp(snap, -45f, -96f) * DEG, MathHelper.lerp(snap, 20f, -34f) * DEG, MathHelper.lerp(snap, 10f, 44f) * DEG, env);
-        blendLeftArm(MathHelper.lerp(snap, -45f, -96f) * DEG, MathHelper.lerp(snap, -20f, 34f) * DEG, MathHelper.lerp(snap, -10f, -44f) * DEG, env);
-        this.body.pitch += 10f * snap * DEG * env;
-        blendLegs(-18f * snap * DEG, 22f * snap * DEG, env * 0.75f);
+        blendRightArm(MathHelper.lerp(snap, -45f, -94f) * DEG, MathHelper.lerp(snap, 16f, -24f) * DEG, MathHelper.lerp(snap, 10f, 34f) * DEG, env);
+        blendLeftArm(MathHelper.lerp(snap, -45f, -94f) * DEG, MathHelper.lerp(snap, -16f, 24f) * DEG, MathHelper.lerp(snap, -10f, -34f) * DEG, env);
+        this.body.pitch += 7f * snap * DEG * env;
     }
 
-    // ==================== FORM 2 (夜樱星穹) BOSS-SPEC CHOREOGRAPHY ====================
+    // ==================== FORM 2: VIOLENT ASTRAL SOVEREIGN (二形态暴力输出) ====================
 
     /** In-place serene Form 2 ascent: unfurls arms outward like weightless wings while rising straight up. */
     private void animAstralAscension(float t, float env) {
@@ -282,32 +293,32 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.body.yaw -= 14f * DEG * raise * env;
     }
 
-    /** 1A (星芒樱羽): Effortless single-hand conductor fan flick with airy counterbalance. */
+    /** 1A (星芒齐射): Sharp single-hand conductor flick firing 4 Astral Daggers. */
     private void animF2DaggerFan(float t, float env) {
-        float s = easeOutCubic(MathHelper.clamp(t * 1.45f, 0f, 1f));
-        blendRightArm(MathHelper.lerp(s, -64f, -84f) * DEG, MathHelper.lerp(s, 28f, -52f) * DEG, MathHelper.lerp(s, 6f, 38f) * DEG, env);
+        float s = easeOutCubic(MathHelper.clamp(t * 1.5f, 0f, 1f));
+        blendRightArm(MathHelper.lerp(s, -62f, -86f) * DEG, MathHelper.lerp(s, 30f, -54f) * DEG, MathHelper.lerp(s, 6f, 40f) * DEG, env);
         blendLeftArm(18f * DEG, 12f * DEG, -28f * DEG, env * 0.85f);
-        this.body.yaw += MathHelper.lerp(s, -16f, 22f) * DEG * env;
+        this.body.yaw += MathHelper.lerp(s, -18f, 24f) * DEG * env;
     }
 
-    /** 2A (夜樱十字斩): Epic Fight rapid 2-beat X-slash (right high-to-low + left counter sweep!). */
+    /** 2A (星轨交叉斩): Violent rapid 2-beat X-slash (high-right -> low-left + crisp left counter-slice!). */
     private void animF2CrossSlash(float t, float env) {
-        if (t < 0.45f) {
-            float s1 = easeOutCubic(t / 0.45f);
-            blendRightArm(MathHelper.lerp(s1, -142f, -24f) * DEG, MathHelper.lerp(s1, -32f, 44f) * DEG, MathHelper.lerp(s1, 34f, -14f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s1, -10f, -124f) * DEG, MathHelper.lerp(s1, -12f, 26f) * DEG, -48f * DEG, env);
-            this.body.yaw += MathHelper.lerp(s1, -26f, 26f) * DEG * env;
-            this.body.roll += 6f * MathHelper.sin(s1 * (float) Math.PI) * DEG * env;
+        if (t < 0.44f) {
+            float s1 = easeOutBack(MathHelper.clamp(t / 0.44f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s1, -144f, -22f) * DEG, MathHelper.lerp(s1, -34f, 48f) * DEG, MathHelper.lerp(s1, 36f, -14f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s1, -12f, -128f) * DEG, MathHelper.lerp(s1, -12f, 28f) * DEG, -48f * DEG, env);
+            this.body.yaw += MathHelper.lerp(s1, -28f, 28f) * DEG * env;
+            this.body.roll += 7f * MathHelper.sin(MathHelper.clamp(t / 0.44f, 0f, 1f) * (float) Math.PI) * DEG * env;
         } else {
-            float s2 = easeOutCubic((t - 0.45f) / 0.55f);
-            blendRightArm(MathHelper.lerp(s2, -24f, -52f) * DEG, MathHelper.lerp(s2, 44f, -24f) * DEG, 46f * s2 * DEG, env);
-            blendLeftArm(MathHelper.lerp(s2, -124f, -22f) * DEG, MathHelper.lerp(s2, 26f, -44f) * DEG, MathHelper.lerp(s2, -48f, 12f) * DEG, env);
-            this.body.yaw += MathHelper.lerp(s2, 26f, -24f) * DEG * env;
-            this.body.roll -= 6f * MathHelper.sin(s2 * (float) Math.PI) * DEG * env;
+            float s2 = easeOutBack(MathHelper.clamp((t - 0.44f) / 0.56f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s2, -22f, -52f) * DEG, MathHelper.lerp(s2, 48f, -24f) * DEG, 46f * s2 * DEG, env);
+            blendLeftArm(MathHelper.lerp(s2, -128f, -20f) * DEG, MathHelper.lerp(s2, 28f, -48f) * DEG, MathHelper.lerp(s2, -48f, 14f) * DEG, env);
+            this.body.yaw += MathHelper.lerp(s2, 28f, -26f) * DEG * env;
+            this.body.roll -= 7f * MathHelper.sin(MathHelper.clamp((t - 0.44f) / 0.56f, 0f, 1f) * (float) Math.PI) * DEG * env;
         }
     }
 
-    /** 3A (三连星矛): Poised boss-archer stance with crisp 3-beat recoil pulses! */
+    /** 3A (三连星矛): Poised commander aiming stance with crisp 3-beat recoil pulses! */
     private void animF2StarArray(float t, float env) {
         float aim = easeOutCubic(MathHelper.clamp(t * 2.4f, 0f, 1f));
         float pulse = MathHelper.sin(t * (float) Math.PI * 6.0f) * 5.0f;
@@ -326,90 +337,108 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             this.head.pitch -= 8f * c * DEG * env;
         } else {
             float fire = easeOutBack(MathHelper.clamp((t - 0.36f) / 0.56f, 0f, 1f));
-            blendRightArm(MathHelper.lerp(fire, -152f, -42f) * DEG, MathHelper.lerp(fire, -14f, 22f) * DEG, MathHelper.lerp(fire, 22f, -6f) * DEG, env);
+            blendRightArm(MathHelper.lerp(fire, -152f, -40f) * DEG, MathHelper.lerp(fire, -14f, 24f) * DEG, MathHelper.lerp(fire, 22f, -6f) * DEG, env);
             blendLeftArm(MathHelper.lerp(fire, 18f, -26f) * DEG, -10f * fire * DEG, -48f * fire * DEG, env);
-            this.body.yaw += MathHelper.lerp(fire, -18f, 22f) * DEG * env;
-            this.body.pitch += 5f * fire * DEG * env;
+            this.body.yaw += MathHelper.lerp(fire, -18f, 24f) * DEG * env;
+            this.body.pitch += 6f * fire * DEG * env;
         }
     }
 
-    /** 5A (樱陨星环刃): Wide horizontal chakram fling -> sharp inward snap! */
+    /** 5A (星环陨刃): Wide horizontal blade fling -> sharp violent inward snap! */
     private void animF2OrbitalChakram(float t, float env) {
         if (t < 0.48f) {
             float fling = easeOutCubic(t / 0.48f);
-            blendRightArm(MathHelper.lerp(fling, -78f, -86f) * DEG, MathHelper.lerp(fling, 30f, -58f) * DEG, MathHelper.lerp(fling, 8f, 62f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(fling, -78f, -86f) * DEG, MathHelper.lerp(fling, -30f, 58f) * DEG, MathHelper.lerp(fling, -8f, -62f) * DEG, env);
+            blendRightArm(MathHelper.lerp(fling, -78f, -86f) * DEG, MathHelper.lerp(fling, 30f, -60f) * DEG, MathHelper.lerp(fling, 8f, 64f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(fling, -78f, -86f) * DEG, MathHelper.lerp(fling, -30f, 60f) * DEG, MathHelper.lerp(fling, -8f, -64f) * DEG, env);
             this.body.pitch -= 6f * fling * DEG * env;
             blendLegs(14f * fling * DEG, 34f * fling * DEG, env * 0.75f);
         } else {
-            // Decisive inward snap pulling all 6 blades together!
             float snap = easeOutBack(MathHelper.clamp((t - 0.48f) / 0.42f, 0f, 1f));
-            blendRightArm(MathHelper.lerp(snap, -86f, -68f) * DEG, MathHelper.lerp(snap, -58f, 24f) * DEG, MathHelper.lerp(snap, 62f, 8f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(snap, -86f, -68f) * DEG, MathHelper.lerp(snap, 58f, -24f) * DEG, MathHelper.lerp(snap, -62f, -8f) * DEG, env);
-            this.body.pitch += MathHelper.lerp(snap, -6f, 8f) * DEG * env;
+            blendRightArm(MathHelper.lerp(snap, -86f, -66f) * DEG, MathHelper.lerp(snap, -60f, 28f) * DEG, MathHelper.lerp(snap, 64f, 6f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(snap, -86f, -66f) * DEG, MathHelper.lerp(snap, 60f, -28f) * DEG, MathHelper.lerp(snap, -64f, -6f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(snap, -6f, 9f) * DEG * env;
         }
     }
 
-    /** 6A (终结·千樱星瀑): Boss-phase asymmetric crescendo -> regal double-arm downward cataclysm! */
-    private void animF2NightSakuraCataclysm(float t, float env) {
-        if (t < 0.36f) {
-            float rise = easeOutCubic(t / 0.36f);
-            blendRightArm(MathHelper.lerp(rise, -30f, -158f) * DEG, -22f * rise * DEG, 42f * rise * DEG, env);
-            blendLeftArm(MathHelper.lerp(rise, -20f, -142f) * DEG, 22f * rise * DEG, -48f * rise * DEG, env);
-            this.body.pitch -= 10f * rise * DEG * env;
+    /** 6A (终结·陨晶坠爆): High twin-arm sky-grasp -> violent downward slam smashing Astral Meteor Blocks into the earth! */
+    private void animF2MeteorSlam(float t, float env) {
+        if (t < 0.34f) {
+            float rise = easeOutCubic(t / 0.34f);
+            blendRightArm(MathHelper.lerp(rise, -34f, -166f) * DEG, -18f * rise * DEG, 38f * rise * DEG, env);
+            blendLeftArm(MathHelper.lerp(rise, -28f, -158f) * DEG, 18f * rise * DEG, -42f * rise * DEG, env);
+            this.body.pitch -= 11f * rise * DEG * env;
             this.head.pitch -= 12f * rise * DEG * env;
-            this.body.yaw -= 18f * rise * DEG * env;
-            blendLegs(12f * rise * DEG, 38f * rise * DEG, env * 0.85f);
-        } else if (t < 0.65f) {
-            float drop = easeOutBack((t - 0.36f) / 0.29f);
-            blendRightArm(MathHelper.lerp(drop, -158f, -34f) * DEG, MathHelper.lerp(drop, -22f, 18f) * DEG, MathHelper.lerp(drop, 42f, 28f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(drop, -142f, -38f) * DEG, MathHelper.lerp(drop, 22f, -18f) * DEG, MathHelper.lerp(drop, -48f, -34f) * DEG, env);
-            this.body.pitch += MathHelper.lerp(drop, -10f, 12f) * DEG * env;
-            this.body.yaw += MathHelper.lerp(drop, -18f, 22f) * DEG * env;
-            blendLegs(MathHelper.lerp(drop, 12f, -10f) * DEG, MathHelper.lerp(drop, 38f, 18f) * DEG, env * 0.8f);
+            blendLegs(14f * rise * DEG, 38f * rise * DEG, env * 0.85f);
+        } else if (t < 0.62f) {
+            float smash = easeOutBack(MathHelper.clamp((t - 0.34f) / 0.28f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(smash, -166f, -26f) * DEG, MathHelper.lerp(smash, -18f, 20f) * DEG, MathHelper.lerp(smash, 38f, 24f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(smash, -158f, -26f) * DEG, MathHelper.lerp(smash, 18f, -20f) * DEG, MathHelper.lerp(smash, -42f, -24f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(smash, -11f, 14f) * DEG * env;
+            blendLegs(MathHelper.lerp(smash, 14f, -8f) * DEG, MathHelper.lerp(smash, 38f, 16f) * DEG, env * 0.8f);
         } else {
-            // Regal floating finish holding wide radiant arms
-            float fin = easeOutCubic((t - 0.65f) / 0.35f);
-            blendRightArm(MathHelper.lerp(fin, -34f, -54f) * DEG, -24f * fin * DEG, MathHelper.lerp(fin, 28f, 58f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(fin, -38f, -48f) * DEG, 24f * fin * DEG, MathHelper.lerp(fin, -34f, -58f) * DEG, env);
-            this.body.pitch += MathHelper.lerp(fin, 12f, -2f) * DEG * env;
+            float hold = easeOutCubic((t - 0.62f) / 0.38f);
+            blendRightArm(MathHelper.lerp(hold, -26f, -52f) * DEG, -22f * hold * DEG, MathHelper.lerp(hold, 24f, 56f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(hold, -26f, -48f) * DEG, 22f * hold * DEG, MathHelper.lerp(hold, -24f, -56f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(hold, 14f, -2f) * DEG * env;
         }
     }
 
-    /** Skill (奥义·星河夜樱审判): Grand 360° levitating conductor pirouette commanding the orbital sakura barrage! */
-    private void animF2AstralJudgment(float t, float env) {
-        float spin = easeInOutSine(MathHelper.clamp(t / 0.72f, 0f, 1f)) * (float) (Math.PI * 2.0);
+    /** Form 2 Skill (天陨星落 · Meteor Bombardment): Alternating fierce sky-pulls dragging 5 meteor cubes straight down! */
+    private void animF2MeteorRain(float t, float env) {
+        float beat = MathHelper.sin(t * (float) Math.PI * 5.0f);
+        blendRightArm((-96f + beat * 54f) * DEG, (-16f + beat * 14f) * DEG, (34f - beat * 12f) * DEG, env);
+        blendLeftArm((-96f - beat * 54f) * DEG, (16f + beat * 14f) * DEG, (-34f - beat * 12f) * DEG, env);
+        this.body.yaw += beat * 18f * DEG * env;
+        this.body.pitch -= 4f * DEG * env;
+        blendLegs(10f * DEG, 32f * DEG, env * 0.75f);
+    }
+
+    /** Form 2 EXCLUSIVE Wide-Area Skill (星穹华尔兹): High-speed airborne 360° Sovereign Waltz tearing a huge 8.5-block starlight storm! */
+    private void animF2ExclusiveWaltz(float t, float env) {
+        float spin = easeInOutSine(MathHelper.clamp(t / 0.84f, 0f, 1f)) * (float) (Math.PI * 2.0);
         this.body.yaw += spin;
-        if (t < 0.45f) {
-            float r = easeOutCubic(t / 0.45f);
-            blendRightArm(MathHelper.lerp(r, -40f, -146f) * DEG, -24f * r * DEG, 52f * r * DEG, env);
+        float sweep = MathHelper.sin(t * (float) Math.PI * 2.0f);
+        blendRightArm((-78f + sweep * 24f) * DEG, -26f * DEG, (64f + sweep * 10f) * DEG, env);
+        blendLeftArm((-74f - sweep * 22f) * DEG, 26f * DEG, (-64f - sweep * 10f) * DEG, env);
+        this.body.pitch -= 6f * MathHelper.sin(t * (float) Math.PI) * DEG * env;
+        blendLegs(10f * DEG, 36f * DEG, env * 0.85f);
+    }
+
+    /** Form 2 Ultimate (奥义·星河审判): Commanding sky-raise -> wide asymmetric sovereign sweep directing the orbital spear storm! */
+    private void animF2AstralJudgment(float t, float env) {
+        if (t < 0.40f) {
+            float r = easeOutCubic(t / 0.40f);
+            blendRightArm(MathHelper.lerp(r, -40f, -154f) * DEG, -24f * r * DEG, 48f * r * DEG, env);
             blendLeftArm(MathHelper.lerp(r, -16f, -44f) * DEG, 18f * r * DEG, -58f * r * DEG, env);
-            this.body.pitch -= 7f * r * DEG * env;
+            this.body.yaw -= 24f * r * DEG * env;
+            this.body.pitch -= 8f * r * DEG * env;
+            this.head.pitch -= 10f * r * DEG * env;
             blendLegs(10f * r * DEG, 34f * r * DEG, env * 0.8f);
         } else {
-            float s = easeOutCubic((t - 0.45f) / 0.55f);
-            blendRightArm(MathHelper.lerp(s, -146f, -54f) * DEG, -36f * s * DEG, MathHelper.lerp(s, 52f, 66f) * DEG, env);
-            blendLeftArm(MathHelper.lerp(s, -44f, -126f) * DEG, 32f * s * DEG, -54f * DEG, env);
-            this.body.pitch += MathHelper.lerp(s, -7f, 6f) * DEG * env;
+            float s = easeOutBack(MathHelper.clamp((t - 0.40f) / 0.56f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(s, -154f, -44f) * DEG, -38f * s * DEG, MathHelper.lerp(s, 48f, 68f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(s, -44f, -128f) * DEG, 32f * s * DEG, -54f * DEG, env);
+            this.body.yaw += MathHelper.lerp(s, -24f, 28f) * DEG * env;
+            this.body.pitch += MathHelper.lerp(s, -8f, 8f) * DEG * env;
         }
     }
 
     /** Form 1 Dodge: nimble low-profile sidestep lean. */
     private void animCelestialBlink(float t, float env) {
         float peak = MathHelper.sin(t * (float) Math.PI);
-        this.body.pitch += 18f * DEG * peak * env;
-        blendRightArm(34f * DEG, -12f * DEG, 32f * DEG, env * peak);
-        blendLeftArm(34f * DEG,   12f * DEG, -32f * DEG, env * peak);
+        this.body.pitch += 16f * DEG * peak * env;
+        blendRightArm(32f * DEG, -12f * DEG, 28f * DEG, env * peak);
+        blendLeftArm(32f * DEG,   12f * DEG, -28f * DEG, env * peak);
     }
 
-    /** Form 2 Flank Counter (樱影瞬闪反击): 360° spinning anime swordmaster riposte slash! */
-    private void animF2SakuraCounter(float t, float env) {
-        float spin = easeOutCubic(MathHelper.clamp(t / 0.78f, 0f, 1f)) * (float) (Math.PI * 2.0);
-        this.body.yaw += spin;
-        blendRightArm(MathHelper.lerp(t, -120f, -42f) * DEG, -38f * DEG, 54f * DEG, env);
-        blendLeftArm(-24f * DEG, 22f * DEG, -52f * DEG, env);
-        this.body.pitch += 8f * MathHelper.sin(t * (float) Math.PI) * DEG * env;
-        blendLegs(8f * DEG, 36f * DEG, env * 0.8f);
+    /** Form 2 Flank Counter (星影瞬闪反击): Fast lethal diagonal counter-slash (crisp, zero goofy spin!). */
+    private void animF2FlankCounter(float t, float env) {
+        float s = easeOutBack(MathHelper.clamp(t / 0.72f, 0f, 1f));
+        blendRightArm(MathHelper.lerp(s, -142f, -24f) * DEG, MathHelper.lerp(s, -36f, 52f) * DEG, MathHelper.lerp(s, 36f, -16f) * DEG, env);
+        blendLeftArm(-24f * DEG, 22f * DEG, -54f * DEG, env);
+        this.body.yaw += MathHelper.lerp(s, -28f, 32f) * DEG * env;
+        this.body.pitch += 9f * MathHelper.sin(MathHelper.clamp(t, 0f, 1f) * (float) Math.PI) * DEG * env;
+        blendLegs(8f * DEG, 34f * DEG, env * 0.8f);
     }
 
     private void blendRightArm(float pitch, float yaw, float roll, float alpha) {
@@ -440,7 +469,6 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         return 1f - inv * inv * inv;
     }
 
-    /** Crisp Epic Fight snap curve with subtle kinetic overshoot (~6%) for punchy hit feel! */
     private static float easeOutBack(float x) {
         float c = MathHelper.clamp(x, 0f, 1f) - 1f;
         float s = 1.25f;

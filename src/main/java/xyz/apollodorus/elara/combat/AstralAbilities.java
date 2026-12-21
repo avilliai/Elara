@@ -1,7 +1,10 @@
 package xyz.apollodorus.elara.combat;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.Brightness;
+import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.HostileEntity;
@@ -10,8 +13,12 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.AffineTransformation;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import xyz.apollodorus.elara.block.ModBlocks;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
@@ -21,15 +28,23 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Elara Form 2 (夜樱星穹 · Night-Sakura Astral Sovereign) — Boss-Spec 6-Hit Constellation &amp; Sakura Combat Kit:
+ * Elara Form 2 (星穹觉醒 · Violent Astral Sovereign) — High-Contrast Sapphire, Star-Gold, Pure-White &amp; Cosmic-Obsidian Boss Arsenal:
+ * <p><b>Normal 6-Hit Violent Combo:</b></p>
  * <ul>
- *   <li><b>1A 星芒樱羽</b> — sweeping hand fan firing 3 homing golden-sapphire Astral Daggers with sakura &amp; cosmic-black wakes.</li>
- *   <li><b>2A 夜樱十字斩</b> — rapid cross-arm saber double-slash carving a radiant X-shaped Sakura-Gold-Cyan Star Rift.</li>
- *   <li><b>3A 三连星矛</b> — materializes 3 crisp floating flanking Star-Sakura Lances fired in rapid 3-tick staggered piercing volleys.</li>
- *   <li><b>4A 苍穹星枪</b> — locks onto 3A's target with a razor targeting laser before blasting an angled White-Gold + Sapphire + Night-Sakura + Obsidian railgun lance (+1 星辉印记).</li>
- *   <li><b>5A 樱陨星环刃</b> — Boss Orbital Chakram: expands 6 spinning Sakura-Starlight blades around the enemy before snapping all 6 violently inward in a petal vortex!</li>
- *   <li><b>6A 终结·千樱星瀑</b> — Boss-Spec Cataclysm Finisher: converging 3-lance diagonal barrage synchronized with a blooming 5-Petal Night-Sakura Mandala (+2 星辉印记)!</li>
- *   <li><b>Skill 奥义·星河夜樱审判</b> — consumes all held 星辉印记 (0..3) for a brief aerial suspension + 5/7/9/11 spiraling orbital spears + colossal 5-Petal Night-Sakura Supernova!</li>
+ *   <li><b>1A 星芒齐射</b> — 4 homing golden-sapphire Astral Daggers with dark-star wakes.</li>
+ *   <li><b>2A 星轨交叉斩</b> — violent 2-beat X-slash carving a Golden-Cyan-Obsidian Rift + sweep burst.</li>
+ *   <li><b>3A 三连星矛</b> — 3 staggered flanking Star Lances marking &amp; slowing the target.</li>
+ *   <li><b>4A 苍穹星枪</b> — razor targeting laser into an angled White-Gold + Sapphire + Obsidian Celestial Railgun (+1 星辉印记).</li>
+ *   <li><b>5A 星环陨刃</b> — 6 orbital Astral Blades expand around the enemy pack and snap violently inward!</li>
+ *   <li><b>6A 终结·陨晶坠爆</b> — summons real 3D Form-2 {@link ModBlocks#ASTRAL_METEOR_BLOCK} cubes plummeting from the sky &amp; violently detonating on impact (+2 星辉印记)!</li>
+ * </ul>
+ * <p><b>5-Skill Violent Sovereign Arsenal:</b></p>
+ * <ul>
+ *   <li><b>Skill A 星穹华尔兹 (Form 2 Exclusive Wide-Area Waltz)</b> — 8.5-block sweeping radial storm of blade waves tearing through crowds!</li>
+ *   <li><b>Skill B 失重星刑 (Zero-G Execution)</b> — suspends a priority target mid-air, impales it with 3 spears, then slams it into the earth with a blast!</li>
+ *   <li><b>Skill C 星渊聚爆 (Gravity Pull + Meteor Crush)</b> — continuously pulls all hostiles within 9.5 blocks into one spot, then drops 3 explosive Astral Meteor Blocks right onto the pile!</li>
+ *   <li><b>Skill D 天陨星落 (Astral Meteor Bombardment)</b> — rains 5 staggered spinning Form-2 Astral Meteor Blocks from the sky, exploding one after another!</li>
+ *   <li><b>Skill E 奥义·星河审判 (Astral Judgment)</b> — consumes held 星辉印记 (0..3) for 5/7/9/11 orbital spears + a colossal 2.1× Giant Astral Meteor Block Supernova!</li>
  * </ul>
  */
 public final class AstralAbilities {
@@ -39,33 +54,33 @@ public final class AstralAbilities {
     public static final int CYAN_GLOW    = 0x8CE2FF;
     public static final int STAR_GOLD    = 0xFFE082;
     public static final int PURE_WHT     = 0xFFFFFF;
-    public static final int NIGHT_SAKURA = 0xFF9AC6;
-    public static final int PETAL_ROSE   = 0xFF6BA6;
-    /** Deep cosmic obsidian black accents giving Form 2 starlight crisp high-contrast void depth. */
+    /** Deep cosmic obsidian black accents giving Form 2 starlight razor-sharp void contrast. */
     public static final int COSMIC_BLACK = 0x0C0E17;
 
     private record LockAnchor(Vec3d pos, long expiresAtTick) {}
     private static final Map<UUID, LockAnchor> ACTIVE_LOCKS = new ConcurrentHashMap<>();
 
-    /** 1A (星芒樱羽): Fan of 3 homing golden-sapphire Astral Daggers with cherry-petal &amp; cosmic-black wakes. */
+    // ==================== 6-HIT VIOLENT COMBO ====================
+
+    /** 1A (星芒齐射): Fan of 4 rapid homing golden-sapphire Astral Daggers with dark-star wakes. */
     public static void castCombo1(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_1A, 12);
-        float perDmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.60);
+        float perDmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.62);
         Vec3d hand = elara.getEyePos().add(elara.getRotationVector().multiply(0.6));
-        sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.15f), hand.x, hand.y, hand.z, 5, 0.22, 0.18, 0.22, 0.02);
-        sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, hand.x, hand.y, hand.z, 8, 0.28, 0.22, 0.28, 0.05);
-        for (int i = 0; i < 3; i++) {
+        sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.2f), hand.x, hand.y, hand.z, 6, 0.22, 0.18, 0.22, 0.02);
+        sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.15f), hand.x, hand.y, hand.z, 6, 0.24, 0.2, 0.24, 0.03);
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             AbilityManager.delay(sw, sw.getTime() + idx * 2L, () -> {
                 if (elara.isAlive() && target.isAlive()) {
-                    StarlightAbilities.fireBolt(sw, elara, target, perDmg, false, true, 1.95f, 3.0f);
+                    StarlightAbilities.fireBolt(sw, elara, target, perDmg, false, true, 2.0f, 3.0f);
                 }
             });
         }
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.65f);
     }
 
-    /** 2A (夜樱十字斩): Twin-beat asymmetric cross-slash carving an X-shaped Golden-Sakura-Cyan Star Rift! */
+    /** 2A (星轨交叉斩): Violent 2-beat X-slash carving a Golden-Cyan-Obsidian Rift + cleave! */
     public static void castCombo2(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_2A, 16);
         Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
@@ -74,33 +89,28 @@ public final class AstralAbilities {
         if (right.lengthSquared() < 1e-4) right = new Vec3d(1, 0, 0);
         final Vec3d rVec = right.normalize();
 
-        double len = 2.4;
+        double len = 2.6;
         Vec3d a1 = c.add(rVec.multiply(-len)).add(0, len * 0.65, 0);
         Vec3d b1 = c.add(rVec.multiply(len)).add(0, -len * 0.65, 0);
         Vec3d a2 = c.add(rVec.multiply(-len)).add(0, -len * 0.65, 0);
         Vec3d b2 = c.add(rVec.multiply(len)).add(0, len * 0.65, 0);
 
         StarlightAbilities.drawStarBeam(sw, a1, b1, STAR_GOLD);
-        StarlightAbilities.drawStarBeam(sw, a2, b2, NIGHT_SAKURA);
-        sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, c.x, c.y, c.z, 3, 0.35, 0.25, 0.35, 0);
-        sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, c.x, c.y, c.z, 18, 0.65, 0.5, 0.65, 0.10);
-        sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.55f), c.x, c.y, c.z, 14, 0.55, 0.45, 0.55, 0.02);
+        StarlightAbilities.drawStarBeam(sw, a2, b2, CYAN_GLOW);
+        sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, c.x, c.y, c.z, 3, 0.4, 0.3, 0.4, 0);
+        sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.65f), c.x, c.y, c.z, 16, 0.6, 0.45, 0.6, 0.02);
 
-        ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.1f, 1.4f);
-        ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.0f, 1.7f);
+        ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.15f, 1.35f);
+        ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.0f, 1.65f);
 
         if (target.isAlive()) {
-            ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.65f, null);
+            ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.78f, null);
         }
-        StarlightAbilities.damageNearbyHostiles(sw, elara, c, 3.4, 1.65f * 0.72f, target);
+        StarlightAbilities.damageNearbyHostiles(sw, elara, c, 3.6, 1.32f, target);
         sw.spawnParticles(ParticleTypes.END_ROD, c.x, c.y, c.z, 14, 0.6, 0.6, 0.6, 0.08);
     }
 
-    /**
-     * 3A (三连星矛 · Tri-Lance Volley):
-     * Materializes 3 crisp floating Star-Sakura lances flanking Elara (left, high-center, right) and fires them
-     * in rapid 3-tick (0.15s) staggered piercing shots, marking &amp; slowing the target for 4A's Celestial Railgun!
-     */
+    /** 3A (三连星矛 · Tri-Lance Volley): 3 staggered flanking starlight lances marking &amp; slowing the target for 4A! */
     public static void castCombo3(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_3A, 18);
         long t0 = sw.getTime();
@@ -125,7 +135,6 @@ public final class AstralAbilities {
             Vec3d lp = launchPts[i];
             sw.spawnParticles(ParticleTypes.END_ROD, lp.x, lp.y, lp.z, 4, 0.08, 0.08, 0.08, 0.01);
             sw.spawnParticles(blackEdge, lp.x, lp.y, lp.z, 3, 0.10, 0.10, 0.10, 0);
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, lp.x, lp.y, lp.z, 3, 0.14, 0.14, 0.14, 0.02);
         }
 
         for (int i = 0; i < 3; i++) {
@@ -138,29 +147,24 @@ public final class AstralAbilities {
                     : lockedPos;
                 ACTIVE_LOCKS.put(elara.getUuid(), new LockAnchor(hitPt, sw.getTime() + 55L));
 
-                int beamColor = (idx == 1) ? STAR_GOLD : ((idx == 0) ? CYAN_GLOW : NIGHT_SAKURA);
+                int beamColor = (idx == 1) ? STAR_GOLD : ((idx == 0) ? CYAN_GLOW : SAPPHIRE);
                 StarlightAbilities.drawStarBeam(sw, startPt, hitPt, beamColor);
-                sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.35f), hitPt.x, hitPt.y, hitPt.z, 6, 0.30, 0.30, 0.30, 0.02);
-                sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, hitPt.x, hitPt.y, hitPt.z, 6, 0.28, 0.28, 0.28, 0.05);
-                sw.spawnParticles(ParticleTypes.END_ROD, hitPt.x, hitPt.y, hitPt.z, 5, 0.22, 0.22, 0.22, 0.05);
+                sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.35f), hitPt.x, hitPt.y, hitPt.z, 7, 0.30, 0.30, 0.30, 0.02);
+                sw.spawnParticles(ParticleTypes.END_ROD, hitPt.x, hitPt.y, hitPt.z, 6, 0.22, 0.22, 0.22, 0.05);
                 ElaraCombatEngine.playSfx(sw, startPt.x, startPt.y, startPt.z,
-                    SoundEvents.ENTITY_FIREWORK_ROCKET_LAUNCH, SoundCategory.PLAYERS, 0.72f, 1.55f + idx * 0.15f);
+                    SoundEvents.ENTITY_FIREWORK_ROCKET_LAUNCH, SoundCategory.PLAYERS, 0.78f, 1.55f + idx * 0.15f);
 
                 if (target.isAlive()) {
-                    ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 0.72f, null);
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 0.78f, null);
                     target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 55, 1, false, false));
                     target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 55, 0, false, false));
                 }
-                StarlightAbilities.damageNearbyHostiles(sw, elara, hitPt, 2.3, 0.45f, target);
+                StarlightAbilities.damageNearbyHostiles(sw, elara, hitPt, 2.4, 0.48f, target);
             });
         }
     }
 
-    /**
-     * 4A (苍穹星枪 · Celestial Railgun):
-     * Logically locks onto 3A's marked target, draws a razor-thin 0.35s targeting laser line, and blasts an angled
-     * White-Gold + Sapphire + Night-Sakura + Obsidian high-energy Celestial Railgun lance (+1 星辉印记)!
-     */
+    /** 4A (苍穹星枪 · Celestial Railgun): Razor targeting laser -> angled White-Gold + Sapphire + Obsidian railgun lance (+1 星辉印记)! */
     public static void castCombo4(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_4A, 20);
         long now = sw.getTime();
@@ -184,7 +188,6 @@ public final class AstralAbilities {
         DustParticleEffect aimBlack  = new DustParticleEffect(COSMIC_BLACK, 1.15f);
         DustParticleEffect goldDust  = new DustParticleEffect(STAR_GOLD, 1.65f);
         DustParticleEffect sapDust   = new DustParticleEffect(SAPPHIRE, 1.55f);
-        DustParticleEffect sakDust   = new DustParticleEffect(NIGHT_SAKURA, 1.55f);
         DustParticleEffect whtDust   = new DustParticleEffect(PURE_WHT, 1.85f);
 
         final int lockTicks = 7;
@@ -199,7 +202,7 @@ public final class AstralAbilities {
             double r = Math.max(0.55, 2.3 * (1.0 - u * 0.72));
             for (int i = 0; i < 12; i++) {
                 double a = u * Math.PI * 1.5 + i * (Math.PI * 2 / 12);
-                sw.spawnParticles((i % 2 == 0) ? goldDust : sakDust,
+                sw.spawnParticles((i % 2 == 0) ? goldDust : aimBlue,
                     c.x + Math.cos(a) * r, c.y + 0.15, c.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
             }
         });
@@ -217,7 +220,7 @@ public final class AstralAbilities {
                 Vec3d leftRail  = p.add(sidePerp.multiply(-0.32));
                 Vec3d rightRail = p.add(sidePerp.multiply(0.32));
                 sw.spawnParticles(goldDust, leftRail.x, leftRail.y, leftRail.z, 1, 0.05, 0.05, 0.05, 0);
-                sw.spawnParticles((i % 2 == 0) ? sapDust : sakDust, rightRail.x, rightRail.y, rightRail.z, 1, 0.05, 0.05, 0.05, 0);
+                sw.spawnParticles(sapDust, rightRail.x, rightRail.y, rightRail.z, 1, 0.05, 0.05, 0.05, 0);
                 if (i % 3 == 0) {
                     sw.spawnParticles(aimBlack, p.x, p.y, p.z, 2, 0.22, 0.22, 0.22, 0.01);
                     sw.spawnParticles(ParticleTypes.END_ROD, p.x, p.y, p.z, 1, 0.16, 0.16, 0.16, 0.02);
@@ -226,217 +229,477 @@ public final class AstralAbilities {
 
             for (int i = 0; i < 30; i++) {
                 double a = i * (Math.PI * 2 / 30);
-                double px = hit.x + Math.cos(a) * 3.6;
-                double pz = hit.z + Math.sin(a) * 3.6;
-                DustParticleEffect ringCol = (i % 4 == 0) ? aimBlack : ((i % 4 == 1) ? goldDust : ((i % 4 == 2) ? sakDust : new DustParticleEffect(CYAN_GLOW, 1.55f)));
+                double px = hit.x + Math.cos(a) * 3.8;
+                double pz = hit.z + Math.sin(a) * 3.8;
+                DustParticleEffect ringCol = (i % 3 == 0) ? aimBlack : ((i % 3 == 1) ? goldDust : new DustParticleEffect(CYAN_GLOW, 1.55f));
                 sw.spawnParticles(ringCol, px, hit.y + 0.15, pz, 1, 0, 0.06, 0, 0.02);
-                if (i % 3 == 0) {
-                    sw.spawnParticles(ParticleTypes.END_ROD, hit.x + Math.cos(a) * 2.0, hit.y + 0.35, hit.z + Math.sin(a) * 2.0, 1, 0, 0.14, 0, 0.04);
-                }
             }
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, hit.x, hit.y + 0.8, hit.z, 22, 1.2, 0.7, 1.2, 0.11);
+            sw.spawnParticles(ParticleTypes.EXPLOSION, hit.x, hit.y + 0.6, hit.z, 2, 0.5, 0.3, 0.5, 0);
             sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y + 0.7, hit.z, 26, 1.1, 0.7, 1.1, 0.11);
 
             ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
-                SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.15f, 1.05f);
+                SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.2f, 1.0f);
             ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
                 SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.0f, 1.45f);
 
-            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.25f, null);
-            StarlightAbilities.damageNearbyHostiles(sw, elara, hit.add(0, 0.6, 0), 4.0, 1.75f, target);
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.35f, null);
+            StarlightAbilities.damageNearbyHostiles(sw, elara, hit.add(0, 0.6, 0), 4.2, 1.85f, target);
         });
         elara.addStarSigil(1);
     }
 
-    /**
-     * 5A (樱陨星环刃 · Boss Orbital Blossom Chakram):
-     * Spreads 6 radiant spinning Sakura-Starlight Chakram blades orbiting outward around the target in a
-     * high-speed petal cyclone, then snaps all 6 violently inward in a synchronized cross-cut implosion!
-     */
+    /** 5A (星环陨刃 · Orbital Astral Blades): 6 spinning Gold-Cyan-Obsidian blades expand &amp; snap violently inward! */
     public static void castCombo5(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_5A, 20);
         long t0 = sw.getTime();
         Vec3d locked = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
 
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(),
-            SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.05f, 1.65f);
+            SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.1f, 1.55f);
 
-        DustParticleEffect pinkDust = new DustParticleEffect(NIGHT_SAKURA, 1.35f);
-        DustParticleEffect goldDust = new DustParticleEffect(STAR_GOLD, 1.25f);
-        DustParticleEffect obsDust  = new DustParticleEffect(COSMIC_BLACK, 1.2f);
+        DustParticleEffect cyanDust = new DustParticleEffect(CYAN_GLOW, 1.35f);
+        DustParticleEffect goldDust = new DustParticleEffect(STAR_GOLD, 1.3f);
+        DustParticleEffect obsDust  = new DustParticleEffect(COSMIC_BLACK, 1.25f);
 
-        final int orbitDur = 11;
-        // Phase 1: 6 spinning chakram blades expand & orbit rapidly around the target!
+        final int orbitDur = 10;
         AbilityManager.schedule(sw, t0 + orbitDur - 1L, () -> {
             long age = sw.getTime() - t0;
             double u = age / (double) orbitDur;
             Vec3d c = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.55, 0) : locked;
-            double r = 1.0 + Math.sin(u * Math.PI * 0.82) * 2.55;
-            double spin = age * 0.42;
+            double r = 1.1 + Math.sin(u * Math.PI * 0.85) * 2.75;
+            double spin = age * 0.45;
 
             for (int k = 0; k < 6; k++) {
                 double a = spin + k * (Math.PI * 2.0 / 6.0);
                 double px = c.x + Math.cos(a) * r;
                 double pz = c.z + Math.sin(a) * r;
                 double py = c.y + Math.sin(a * 2.0 + age * 0.3) * 0.35;
-                // Blade tip + trailing wake
-                sw.spawnParticles((k & 1) == 0 ? pinkDust : goldDust, px, py, pz, 2, 0.05, 0.05, 0.05, 0);
+                sw.spawnParticles((k & 1) == 0 ? cyanDust : goldDust, px, py, pz, 2, 0.05, 0.05, 0.05, 0);
                 double tailA = a - 0.24;
                 sw.spawnParticles(obsDust, c.x + Math.cos(tailA) * r, py, c.z + Math.sin(tailA) * r, 1, 0, 0, 0, 0);
-                if (age % 2 == 0) {
-                    sw.spawnParticles(ParticleTypes.END_ROD, px, py, pz, 1, 0, 0, 0, 0);
-                }
+                if (age % 2 == 0) sw.spawnParticles(ParticleTypes.END_ROD, px, py, pz, 1, 0, 0, 0, 0);
             }
-            if (age % 2 == 0) {
-                sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, c.x, c.y + 0.3, c.z, 5, r * 0.55, 0.35, r * 0.55, 0.05);
-            }
-            // Light grazing tick halfway through orbit
             if (age == 5) {
-                StarlightAbilities.damageNearbyHostiles(sw, elara, c, 3.6, 0.55f, null);
+                StarlightAbilities.damageNearbyHostiles(sw, elara, c, 3.8, 0.62f, null);
                 ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.85f, 1.85f);
             }
         });
 
-        // Phase 2 (snap!): All 6 chakrams slice straight inward through the center in a starry petal explosion!
         AbilityManager.delay(sw, t0 + orbitDur, () -> {
             Vec3d c = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.55, 0) : locked;
             for (int k = 0; k < 6; k++) {
                 double a = k * (Math.PI * 2.0 / 6.0) + 0.3;
-                Vec3d edge = c.add(Math.cos(a) * 3.4, (k % 2 == 0 ? 0.45 : -0.35), Math.sin(a) * 3.4);
-                StarlightAbilities.drawStarBeam(sw, edge, c, (k & 1) == 0 ? NIGHT_SAKURA : CYAN_GLOW);
+                Vec3d edge = c.add(Math.cos(a) * 3.6, (k % 2 == 0 ? 0.5 : -0.35), Math.sin(a) * 3.6);
+                StarlightAbilities.drawStarBeam(sw, edge, c, (k & 1) == 0 ? STAR_GOLD : CYAN_GLOW);
             }
-            sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, c.x, c.y, c.z, 4, 0.5, 0.35, 0.5, 0);
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, c.x, c.y, c.z, 28, 1.0, 0.7, 1.0, 0.14);
-            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.6f), c.x, c.y, c.z, 14, 0.7, 0.4, 0.7, 0.03);
-            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.2f, 1.2f);
-            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.1f, 1.55f);
+            sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, c.x, c.y, c.z, 5, 0.55, 0.35, 0.55, 0);
+            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.7f), c.x, c.y, c.z, 16, 0.7, 0.4, 0.7, 0.03);
+            sw.spawnParticles(ParticleTypes.EXPLOSION, c.x, c.y, c.z, 1, 0.3, 0.2, 0.3, 0);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.25f, 1.15f);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK, SoundCategory.PLAYERS, 1.1f, 1.5f);
 
-            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.85f, null);
-            StarlightAbilities.damageNearbyHostiles(sw, elara, c, 4.2, 1.45f, target);
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.98f, null);
+            StarlightAbilities.damageNearbyHostiles(sw, elara, c, 4.4, 1.55f, target);
         });
     }
 
     /**
-     * 6A (终结·千樱星瀑 · Night-Sakura Cataclysm Finisher):
-     * Signature Boss-Spec Form 2 finisher! Sweeps both hands skyward then plunges them down, calling
-     * 3 converging high-energy diagonal Star-Sakura Spears (Cyan / Night-Sakura / White-Gold-Obsidian)
-     * into a blooming 5-Petal Night-Sakura Mandala shockwave (+2 星辉印记)!
+     * 6A (终结·陨晶坠爆 · Astral Meteor Block Crash):
+     * Violent Form 2 Finisher! Materializes 1 giant (1.55x) + 2 flanking (0.95x) real 3D Form-2
+     * {@link ModBlocks#ASTRAL_METEOR_BLOCK} obsidian-gold crystals high above the target, slams them
+     * crashing down from the sky, and violently detonates them on impact (+2 星辉印记)!
      */
     public static void castCombo6(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_6A, 24);
         long now = sw.getTime();
-        Vec3d locked = target.getEntityPos();
+        Vec3d impact = target.getEntityPos();
 
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(),
-            SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 1.05f, 1.5f);
+            SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.15f, 1.25f);
 
-        // Telegraph: rising cherry-blossom vortex around Elara + tightening target ring
-        AbilityManager.delay(sw, now + 2L, () -> {
-            Vec3d c = target.isAlive() ? target.getEntityPos() : locked;
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, elara.getX(), elara.getY() + 1.2, elara.getZ(), 18, 0.85, 0.6, 0.85, 0.09);
-            ElaraCombatEngine.spawnSakuraBlossom5Petal(sw, c, 2.2, NIGHT_SAKURA, STAR_GOLD, true);
+        // Two flanking spinning meteor blocks first, then a giant centerpiece meteor block right on the target!
+        dropAstralMeteorBlock(sw, elara, impact.add(-2.8, 10.5, -1.8), impact.add(-1.5, 0.2, -1.0), null, 0.95f, 1.15f, 1.15f, 3.6);
+        AbilityManager.delay(sw, now + 3L, () -> {
+            Vec3d p = target.isAlive() ? target.getEntityPos() : impact;
+            dropAstralMeteorBlock(sw, elara, p.add(2.8, 10.5, 1.8), p.add(1.5, 0.2, 1.0), null, 0.95f, 1.15f, 1.15f, 3.6);
         });
-
-        // 3 staggered converging diagonal Boss spears (ticks +6, +8, +10)
-        int[] spearColors = { CYAN_GLOW, NIGHT_SAKURA, STAR_GOLD };
-        double[][] offsets = { { -3.6, 8.2, -2.0 }, { 3.6, 8.2, 2.0 }, { 0.0, 9.5, -2.4 } };
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            AbilityManager.delay(sw, now + 6L + idx * 2L, () -> {
-                Vec3d hit = target.isAlive() ? target.getEntityPos().add(0, 0.4, 0) : locked.add(0, 0.4, 0);
-                Vec3d sky = hit.add(offsets[idx][0], offsets[idx][1], offsets[idx][2]);
-                StarlightAbilities.drawStarBeam(sw, sky, hit, spearColors[idx]);
-                // Twin obsidian/white accent streaks
-                int steps = 22;
-                DustParticleEffect obs = new DustParticleEffect(COSMIC_BLACK, 1.45f);
-                DustParticleEffect wht = new DustParticleEffect(PURE_WHT, 1.65f);
-                for (int s = 0; s <= steps; s++) {
-                    Vec3d p = sky.lerp(hit, s / (double) steps);
-                    if (idx == 2) sw.spawnParticles(wht, p.x, p.y, p.z, 1, 0.08, 0.08, 0.08, 0);
-                    if (s % 4 == 0) sw.spawnParticles(obs, p.x, p.y, p.z, 1, 0.16, 0.16, 0.16, 0.01);
-                }
-                ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
-                    SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.95f, 1.15f + idx * 0.2f);
-                if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 0.95f, null);
-                StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 3.4, 0.72f, target);
-            });
-        }
-
-        // Grand 5-Petal Night-Sakura Mandala Detonation at tick +11!
-        AbilityManager.delay(sw, now + 11L, () -> {
-            Vec3d hit = target.isAlive() ? target.getEntityPos() : locked;
-            ElaraCombatEngine.spawnSakuraBlossom5Petal(sw, hit, 4.5, PETAL_ROSE, STAR_GOLD, true);
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, hit.x, hit.y + 1.0, hit.z, 42, 1.9, 1.0, 1.9, 0.14);
-            sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y + 0.9, hit.z, 32, 1.4, 0.9, 1.4, 0.13);
-            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.85f), hit.x, hit.y + 0.3, hit.z, 18, 1.3, 0.4, 1.3, 0.04);
-            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
-                SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.25f, 0.98f);
-            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
-                SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.1f, 1.35f);
-
-            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.85f, null);
-            StarlightAbilities.damageNearbyHostiles(sw, elara, hit.add(0, 0.6, 0), 4.8, 1.55f, target);
+        AbilityManager.delay(sw, now + 5L, () -> {
+            Vec3d p = target.isAlive() ? target.getEntityPos() : impact;
+            dropAstralMeteorBlock(sw, elara, p.add(0.0, 12.2, 0.0), p.add(0.0, 0.25, 0.0), target, 1.60f, 2.55f, 1.95f, 5.2);
         });
         elara.addStarSigil(2);
     }
 
+    // ==================== FORM 2 5-SKILL VIOLENT SOVEREIGN ARSENAL ====================
+
     /**
-     * Form 2 Skill (奥义·星河夜樱审判 · Boss-Spec Night-Sakura Astral Judgment):
-     * Consumes all held 星辉印记 (0..3) → briefly suspends crowding hostiles in sakura-starlight gravity,
-     * unleashes {@code 5 + sigils*2} (5/7/9/11) spiraling orbital spears, and concludes with a colossal
-     * 5-Petal Night-Sakura Supernova!
+     * Form 2 EXCLUSIVE Skill A (星穹华尔兹 · Astral Sovereign Waltz):
+     * Wide-area airborne carnage (8.5-block radius!): Elara conducts 3 escalating violent sweeping blade
+     * waves radiating across the battlefield with Star-Gold, Sapphire, and Cosmic-Black arcs!
+     */
+    public static void castAstralWaltz(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        elara.playAnim(ElaraEntity.ANIM_F2_WALTZ, 26);
+        long t0 = sw.getTime();
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(),
+            SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 1.2f, 1.4f);
+
+        double[] radii = { 4.2, 6.4, 8.5 };
+        float[] mults  = { 1.45f, 1.85f, 2.35f };
+        for (int w = 0; w < 3; w++) {
+            final int wIdx = w;
+            final double rad = radii[w];
+            final float mult = mults[w];
+            AbilityManager.delay(sw, t0 + 3L + w * 6L, () -> {
+                if (!elara.isAlive()) return;
+                Vec3d c = elara.getEntityPos().add(0, 0.65, 0);
+                int pts = 36 + wIdx * 10;
+                DustParticleEffect gold = new DustParticleEffect(STAR_GOLD, 1.55f);
+                DustParticleEffect cyan = new DustParticleEffect(CYAN_GLOW, 1.45f);
+                DustParticleEffect obs  = new DustParticleEffect(COSMIC_BLACK, 1.65f);
+                for (int i = 0; i < pts; i++) {
+                    double a = i * (Math.PI * 2.0 / pts) + wIdx * 0.4;
+                    double px = c.x + Math.cos(a) * rad;
+                    double pz = c.z + Math.sin(a) * rad;
+                    double py = c.y + Math.sin(a * 4.0) * 0.35;
+                    DustParticleEffect col = (i % 3 == 0) ? gold : ((i % 3 == 1) ? cyan : obs);
+                    sw.spawnParticles(col, px, py, pz, 2, 0.08, 0.08, 0.08, 0.01);
+                    if (i % 6 == 0) {
+                        sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, px, py + 0.1, pz, 1, 0.1, 0.1, 0.1, 0);
+                        sw.spawnParticles(ParticleTypes.END_ROD, px, py + 0.2, pz, 1, 0, 0.06, 0, 0.03);
+                    }
+                }
+                ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.25f, 1.25f - wIdx * 0.12f);
+                if (wIdx == 2) {
+                    ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.25f, 1.0f);
+                }
+
+                List<Entity> mobs = sw.getOtherEntities(elara, Box.of(c, rad * 2 + 1.0, 5.5, rad * 2 + 1.0),
+                    e -> e instanceof HostileEntity && e.isAlive());
+                for (Entity e : mobs) {
+                    LivingEntity le = (LivingEntity) e;
+                    if (le.squaredDistanceTo(c) <= (rad + 1.2) * (rad + 1.2)) {
+                        ElaraCombatEngine.dealAbilityDamage(sw, elara, le, mult, null);
+                        Vec3d away = le.getEntityPos().subtract(c).multiply(1.0, 0.0, 1.0);
+                        if (away.lengthSquared() > 1e-4) {
+                            Vec3d push = away.normalize().multiply(0.55 + wIdx * 0.25).add(0, 0.28, 0);
+                            le.setVelocity(push);
+                            le.velocityDirty = true;
+                        }
+                    }
+                }
+            });
+        }
+        elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 2 Skill B (失重星刑 · Astral Zero-G Execution):
+     * Shared Zero-G concept (Form 2 violent version!): yanks a priority target high into Zero-Gravity,
+     * pierces it mid-air with 3 staggered Star-Gold &amp; Obsidian spears, then violently slams it down into a blast!
+     */
+    public static void castAstralZeroGExecution(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (target == null || !target.isAlive()) return;
+        elara.playAnim(ElaraEntity.ANIM_F2_4A, 26);
+        ElaraCombatEngine.playSfx(sw, target.getX(), target.getY(), target.getZ(),
+            SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.05f, 1.5f);
+
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 28, 2, false, false));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 65, 0, false, false));
+        target.setVelocity(0.0, 0.56, 0.0);
+        target.velocityDirty = true;
+
+        final long t0 = sw.getTime();
+        final int suspendTicks = 24;
+        AbilityManager.schedule(sw, t0 + suspendTicks - 1L, () -> {
+            if (!target.isAlive()) return;
+            long age = sw.getTime() - t0;
+            Vec3d v = target.getVelocity();
+            target.setVelocity(v.x * 0.25, Math.min(0.14, Math.max(0.03, v.y)), v.z * 0.25);
+            target.velocityDirty = true;
+            Vec3d c = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
+            double spin = age * 0.35;
+            for (int i = 0; i < 12; i++) {
+                double a = spin + i * (Math.PI * 2 / 12);
+                sw.spawnParticles(new DustParticleEffect((i % 2 == 0) ? STAR_GOLD : COSMIC_BLACK, 1.35f),
+                    c.x + Math.cos(a) * 1.35, c.y, c.z + Math.sin(a) * 1.35, 1, 0, 0, 0, 0);
+            }
+        });
+
+        // 3 rapid mid-air execution spears while suspended (ticks +8, +13, +18)
+        double[][] angles = { { -3.5, 1.5, -2.0 }, { 3.5, 1.5, -2.0 }, { 0.0, 2.0, 3.8 } };
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            AbilityManager.delay(sw, t0 + 8L + idx * 5L, () -> {
+                if (!target.isAlive()) return;
+                Vec3d hit = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
+                Vec3d orig = hit.add(angles[idx][0], angles[idx][1], angles[idx][2]);
+                StarlightAbilities.drawStarBeam(sw, orig, hit, idx == 2 ? STAR_GOLD : CYAN_GLOW);
+                sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.45f), hit.x, hit.y, hit.z, 8, 0.35, 0.35, 0.35, 0.02);
+                ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.05f, null);
+                ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LAUNCH, SoundCategory.PLAYERS, 0.9f, 1.5f + idx * 0.15f);
+            });
+        }
+
+        // Violent downward slam + detonation at tick +24!
+        AbilityManager.delay(sw, t0 + suspendTicks, () -> {
+            if (!target.isAlive()) return;
+            Vec3d hit = target.getEntityPos();
+            target.setVelocity(0.0, -1.25, 0.0);
+            target.velocityDirty = true;
+            StarlightAbilities.drawStarBeam(sw, hit.add(0, 7.5, 0), hit, PURE_WHT);
+            sw.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, hit.x, hit.y + 0.5, hit.z, 1, 0, 0, 0, 0);
+            sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.8f), hit.x, hit.y + 0.4, hit.z, 26, 1.2, 0.4, 1.2, 0.06);
+            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.75f), hit.x, hit.y + 0.4, hit.z, 18, 1.0, 0.3, 1.0, 0.04);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), SoundCategory.PLAYERS, 0.95f, 1.2f);
+            ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.45f, null);
+            StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 4.2, 1.45f, target);
+        });
+        elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 2 Skill C (星渊聚爆 · Astral Gravity Pull + Meteor Crush):
+     * Shared Pull concept (Form 2 violent version!): continuously drags ALL hostiles within 9.5 blocks into
+     * one dense kill-zone for 1.6s, then drops 3 real {@link ModBlocks#ASTRAL_METEOR_BLOCK} cubes onto the pile!
+     */
+    public static void castAstralPullCrush(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        elara.playAnim(ElaraEntity.ANIM_F2_5A, 24);
+        final Vec3d center = target.getEntityPos().add(0, 0.65, 0);
+        final long t0 = sw.getTime();
+        final int pullDur = 30;
+
+        ElaraCombatEngine.playSfx(sw, center.x, center.y, center.z, SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 1.05f, 1.35f);
+
+        AbilityManager.schedule(sw, t0 + pullDur - 1L, () -> {
+            long age = sw.getTime() - t0;
+            double spin = age * 0.40;
+            for (int arm = 0; arm < 4; arm++) {
+                double baseA = spin + arm * (Math.PI * 0.5);
+                for (int s = 1; s <= 4; s++) {
+                    double frac = s / 4.0;
+                    double r = 0.45 + frac * 4.2;
+                    double a = baseA + frac * 1.5;
+                    int col = (s == 1) ? COSMIC_BLACK : ((s % 2 == 0) ? STAR_GOLD : SAPPHIRE);
+                    sw.spawnParticles(new DustParticleEffect(col, 1.3f),
+                        center.x + Math.cos(a) * r, center.y + 0.15, center.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
+                }
+            }
+            if (age % 2 == 0) {
+                StarlightAbilities.pullHostilesToward(sw, elara, center, 9.5, 0.36);
+            }
+        });
+
+        // Drop 3 explosive Astral Meteor Blocks right onto the clustered enemies!
+        AbilityManager.delay(sw, t0 + 18L, () ->
+            dropAstralMeteorBlock(sw, elara, center.add(-3.0, 11.5, -2.0), center.add(-1.0, 0.1, -0.8), null, 1.1f, 1.45f, 1.45f, 4.2));
+        AbilityManager.delay(sw, t0 + 21L, () ->
+            dropAstralMeteorBlock(sw, elara, center.add(3.0, 11.5, 2.0), center.add(1.0, 0.1, 0.8), null, 1.1f, 1.45f, 1.45f, 4.2));
+        AbilityManager.delay(sw, t0 + 24L, () ->
+            dropAstralMeteorBlock(sw, elara, center.add(0.0, 13.0, 0.0), center, target, 1.75f, 2.65f, 2.15f, 5.6));
+        elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 2 Skill D (天陨星落 · Astral Meteor Bombardment):
+     * Signature violent block-drop barrage! Summons 5 real spinning Form-2 {@link ModBlocks#ASTRAL_METEOR_BLOCK}
+     * cubes raining from the sky onto hostiles across the battlefield and detonating violently one after another!
+     */
+    public static void castMeteorBombardment(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        elara.playAnim(ElaraEntity.ANIM_F2_METEOR_RAIN, 28);
+        long now = sw.getTime();
+        Vec3d locked = target.getEntityPos();
+
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(),
+            SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.25f, 1.15f);
+
+        List<Entity> nearby = sw.getOtherEntities(elara, Box.of(locked, 16.0, 8.0, 16.0),
+            e -> e instanceof HostileEntity && e.isAlive());
+
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            AbilityManager.delay(sw, now + idx * 4L, () -> {
+                if (!elara.isAlive()) return;
+                LivingEntity chosen = null;
+                if (idx == 4 && target.isAlive()) {
+                    chosen = target;
+                } else if (!nearby.isEmpty()) {
+                    Entity cand = nearby.get(idx % nearby.size());
+                    if (cand instanceof LivingEntity le && le.isAlive()) chosen = le;
+                }
+                double ang = idx * (Math.PI * 2.0 / 5.0);
+                Vec3d impact = (chosen != null)
+                    ? chosen.getEntityPos()
+                    : locked.add(Math.cos(ang) * (idx == 4 ? 0.0 : 2.8), 0.1, Math.sin(ang) * (idx == 4 ? 0.0 : 2.8));
+                Vec3d sky = impact.add(Math.cos(ang) * 2.6, 10.5 + (idx == 4 ? 2.5 : 0.0), Math.sin(ang) * 2.6);
+                float scale = (idx == 4) ? 1.85f : (1.05f + (idx % 2) * 0.25f);
+                float dmg = (idx == 4) ? 2.55f : 1.55f;
+                dropAstralMeteorBlock(sw, elara, sky, impact, chosen, scale, dmg, dmg * 0.85f, idx == 4 ? 5.4 : 4.0);
+            });
+        }
+        elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 2 Skill E (奥义·星河审判 · Astral Judgment):
+     * Consumes all held 星辉印记 (0..3) for 5/7/9/11 orbital White-Gold/Sapphire/Obsidian spears + a
+     * colossal 2.1× Giant {@link ModBlocks#ASTRAL_METEOR_BLOCK} Sky-Crash Supernova!
      */
     public static void castAstralJudgment(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
         elara.playAnim(ElaraEntity.ANIM_F2_SKILL, 26);
         int sigils = elara.consumeAllStarSigils();
         int beamCount = 5 + sigils * 2; // 5 / 7 / 9 / 11 orbital spears!
-        float scaleMult = 1.55f * (1.0f + sigils * 0.40f);
+        float scaleMult = 1.60f * (1.0f + sigils * 0.40f);
         Vec3d locked = target.getEntityPos();
         long now = sw.getTime();
 
-        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.25f, 1.35f);
-        sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, elara.getX(), elara.getY() + 1.4, elara.getZ(), 24, 1.2, 0.8, 1.2, 0.10);
-
-        // Brief zero-G sakura suspension on nearby hostiles around target
-        List<Entity> caught = sw.getOtherEntities(elara, Box.of(locked, 9.0, 6.0, 9.0),
-            e -> e instanceof HostileEntity && e.isAlive());
-        for (Entity e : caught) {
-            if (e instanceof LivingEntity le) {
-                le.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 9, 1, false, false));
-                le.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 60, 0, false, false));
-            }
-        }
+        ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.25f, 1.3f);
 
         for (int i = 0; i < beamCount; i++) {
             final int idx = i;
-            AbilityManager.delay(sw, now + 4L + idx * 2L, () -> {
+            AbilityManager.delay(sw, now + 3L + idx * 2L, () -> {
                 if (!elara.isAlive()) return;
                 Vec3d center = target.isAlive() ? target.getEntityPos() : locked;
                 double ang = idx * (Math.PI * 2.0 / beamCount) + idx * 0.35;
-                double rad = (idx == beamCount - 1) ? 0.0 : (1.3 + (idx % 2) * 1.45);
+                double rad = (idx == beamCount - 1) ? 0.0 : (1.4 + (idx % 2) * 1.6);
                 Vec3d hit = center.add(Math.cos(ang) * rad, 0.3, Math.sin(ang) * rad);
-                Vec3d sky = hit.add(Math.cos(ang) * 1.9, 9.4, Math.sin(ang) * 1.9);
-                int col = (idx % 3 == 0) ? STAR_GOLD : ((idx % 3 == 1) ? NIGHT_SAKURA : CYAN_GLOW);
+                Vec3d sky = hit.add(Math.cos(ang) * 1.9, 9.6, Math.sin(ang) * 1.9);
+                int col = (idx % 3 == 0) ? STAR_GOLD : ((idx % 3 == 1) ? CYAN_GLOW : SAPPHIRE);
                 StarlightAbilities.drawStarBeam(sw, sky, hit, col);
-                sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.45f), hit.x, hit.y + 0.1, hit.z, 7, 0.45, 0.25, 0.45, 0.02);
-                sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, hit.x, hit.y + 0.5, hit.z, 8, 0.45, 0.35, 0.45, 0.08);
+                sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.5f), hit.x, hit.y + 0.1, hit.z, 8, 0.45, 0.25, 0.45, 0.02);
                 sw.spawnParticles(ParticleTypes.END_ROD, hit.x, hit.y, hit.z, 8, 0.3, 0.3, 0.3, 0.08);
-                ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.8f, 1.15f + (idx % 4) * 0.15f);
-                StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 3.0, scaleMult * 0.42f, null);
+                ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.85f, 1.15f + (idx % 4) * 0.15f);
+                StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 3.2, scaleMult * 0.45f, null);
             });
         }
 
-        // Final colossal 5-Petal Night-Sakura Supernova!
-        AbilityManager.delay(sw, now + 8L + beamCount * 2L, () -> {
+        // Colossal 2.1× Giant Form-2 Astral Meteor Block crashing down as the Supernova finale!
+        AbilityManager.delay(sw, now + 4L + beamCount * 2L, () -> {
             Vec3d c = target.isAlive() ? target.getEntityPos() : locked;
-            ElaraCombatEngine.spawnSakuraBlossom5Petal(sw, c, 5.2, NIGHT_SAKURA, STAR_GOLD, true);
-            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, c.x, c.y + 1.1, c.z, 54, 2.3, 1.2, 2.3, 0.16);
-            sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y + 0.7, c.z, 40, 1.6, 1.0, 1.6, 0.16);
-            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.85f), c.x, c.y + 0.5, c.z, 20, 1.3, 0.5, 1.3, 0.04);
-            sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.9f), c.x, c.y + 0.5, c.z, 28, 1.8, 0.6, 1.8, 0.05);
-            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.35f, 1.05f);
-            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, scaleMult * 0.95f, null);
-            StarlightAbilities.damageNearbyHostiles(sw, elara, c.add(0, 0.6, 0), 5.4, scaleMult * 0.65f, target);
+            dropAstralMeteorBlock(sw, elara, c.add(0.0, 13.5, 0.0), c, target, 2.10f, scaleMult * 1.35f, scaleMult * 1.0f, 6.2);
         });
+    }
+
+    // ==================== REAL 3D FALLING ASTRAL METEOR BLOCK ENGINE ====================
+
+    /**
+     * Spawns a real 3D translucent Deep-Obsidian + Star-Gold {@link ModBlocks#ASTRAL_METEOR_BLOCK} cube
+     * via vanilla {@link DisplayEntity.BlockDisplayEntity} high in the sky, spins it violently as it
+     * plummets onto enemies with blazing starlight-obsidian contrails, swells critically, and detonates
+     * in a thunderous AoE explosion (with ZERO block/terrain destruction!).
+     */
+    public static void dropAstralMeteorBlock(ServerWorld sw, ElaraEntity elara, Vec3d skyOrigin, Vec3d fallbackImpact,
+                                             LivingEntity trackTarget, float cubeScale,
+                                             float directMult, float aoeMult, double aoeRadius) {
+        DisplayEntity.BlockDisplayEntity blockDisp = new DisplayEntity.BlockDisplayEntity(EntityType.BLOCK_DISPLAY, sw);
+        blockDisp.setBlockState(ModBlocks.ASTRAL_METEOR_BLOCK.getDefaultState());
+        blockDisp.setBrightness(Brightness.FULL);
+        blockDisp.setTeleportDuration(2);
+        blockDisp.setInterpolationDuration(2);
+        blockDisp.setViewRange(2.5f);
+        blockDisp.setPosition(skyOrigin.x, skyOrigin.y, skyOrigin.z);
+        blockDisp.setTransformation(centeredCubeTransform(0.22f, 0f, 0f, 0f));
+        sw.spawnEntity(blockDisp);
+
+        ElaraCombatEngine.playSfx(sw, skyOrigin.x, skyOrigin.y, skyOrigin.z,
+            SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.65f);
+
+        final long t0 = sw.getTime();
+        final int chargeTicks = 4;
+        final int fallTicks = 8;
+        final int totalFlight = chargeTicks + fallTicks;
+        final float spinDir = (elara.getRandom().nextBoolean() ? 1.0f : -1.0f);
+
+        DustParticleEffect goldDust = new DustParticleEffect(STAR_GOLD, 1.55f);
+        DustParticleEffect sapDust  = new DustParticleEffect(SAPPHIRE, 1.45f);
+        DustParticleEffect obsDust  = new DustParticleEffect(COSMIC_BLACK, 1.65f);
+
+        // Animate materialize + violent tumbling plummet every tick
+        AbilityManager.schedule(sw, t0 + totalFlight - 1L, () -> {
+            if (blockDisp.isRemoved()) return;
+            long age = sw.getTime() - t0;
+            Vec3d ground = (trackTarget != null && trackTarget.isAlive()) ? trackTarget.getEntityPos().add(0, 0.4, 0) : fallbackImpact;
+
+            if (age < chargeTicks) {
+                float u = (age + 1) / (float) chargeTicks;
+                float s = 0.25f + (cubeScale - 0.25f) * u;
+                blockDisp.setTransformation(centeredCubeTransform(s, age * 0.45f * spinDir, age * 0.6f, age * 0.3f));
+                // Glowing ground warning ring directly below meteor
+                for (int i = 0; i < 12; i++) {
+                    double a = age * 0.35 + i * (Math.PI * 2.0 / 12.0);
+                    double r = aoeRadius * (0.45 + 0.55 * (1.0 - u));
+                    sw.spawnParticles((i % 2 == 0) ? goldDust : obsDust,
+                        ground.x + Math.cos(a) * r, ground.y + 0.12, ground.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
+                }
+            } else {
+                float f = Math.min(1.0f, (age - chargeTicks + 1) / (float) fallTicks);
+                double easeFall = f * f; // accelerating gravity crash!
+                Vec3d pos = skyOrigin.lerp(ground, easeFall);
+                blockDisp.setPosition(pos.x, pos.y, pos.z);
+                float rot = age * 0.65f * spinDir;
+                float s = (f > 0.85f) ? cubeScale * 1.28f : cubeScale;
+                blockDisp.setTransformation(centeredCubeTransform(s, rot, rot * 1.35f, rot * 0.7f));
+
+                // Blazing golden-sapphire-obsidian falling meteor wake!
+                sw.spawnParticles(goldDust, pos.x, pos.y + 0.3, pos.z, 4, 0.35 * cubeScale, 0.35, 0.35 * cubeScale, 0.02);
+                sw.spawnParticles(sapDust,  pos.x, pos.y + 0.5, pos.z, 3, 0.30 * cubeScale, 0.35, 0.30 * cubeScale, 0.02);
+                sw.spawnParticles(obsDust,  pos.x, pos.y + 0.4, pos.z, 4, 0.40 * cubeScale, 0.35, 0.40 * cubeScale, 0.02);
+                sw.spawnParticles(ParticleTypes.END_ROD, pos.x, pos.y + 0.2, pos.z, 2, 0.25, 0.25, 0.25, 0.04);
+            }
+        });
+
+        // Violent Impact Detonation!
+        AbilityManager.delay(sw, t0 + totalFlight, () -> {
+            Vec3d hit = (trackTarget != null && trackTarget.isAlive()) ? trackTarget.getEntityPos().add(0, 0.4, 0) : fallbackImpact;
+            if (!blockDisp.isRemoved()) blockDisp.discard();
+
+            // Explosive shockwave visuals (zero terrain damage!)
+            sw.spawnParticles(cubeScale >= 1.5f ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION,
+                hit.x, hit.y + 0.4, hit.z, cubeScale >= 1.5f ? 1 : 3, 0.5, 0.3, 0.5, 0.0);
+            sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y + 0.7, hit.z, (int) (22 * cubeScale),
+                aoeRadius * 0.32, 0.8, aoeRadius * 0.32, 0.14);
+
+            int ringPts = (int) (24 + aoeRadius * 5);
+            for (int i = 0; i < ringPts; i++) {
+                double a = i * (Math.PI * 2.0 / ringPts);
+                double px = hit.x + Math.cos(a) * aoeRadius;
+                double pz = hit.z + Math.sin(a) * aoeRadius;
+                DustParticleEffect col = (i % 3 == 0) ? obsDust : ((i % 3 == 1) ? goldDust : new DustParticleEffect(CYAN_GLOW, 1.55f));
+                sw.spawnParticles(col, px, hit.y + 0.2, pz, 2, 0.08, 0.12, 0.08, 0.03);
+            }
+            sw.spawnParticles(obsDust, hit.x, hit.y + 0.6, hit.z, 20, aoeRadius * 0.35, 0.6, aoeRadius * 0.35, 0.04);
+
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
+                SoundEvents.ENTITY_GENERIC_EXPLODE.value(), SoundCategory.PLAYERS, Math.min(1.4f, 0.75f * cubeScale), 1.1f);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z,
+                SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.15f, 0.95f);
+
+            if (trackTarget != null && trackTarget.isAlive() && trackTarget.squaredDistanceTo(hit) <= (aoeRadius + 1.5) * (aoeRadius + 1.5)) {
+                ElaraCombatEngine.dealAbilityDamage(sw, elara, trackTarget, directMult, null);
+                trackTarget.setVelocity(trackTarget.getVelocity().x * 0.3, 0.45, trackTarget.getVelocity().z * 0.3);
+                trackTarget.velocityDirty = true;
+            }
+            List<Entity> mobs = sw.getOtherEntities(elara, Box.of(hit, aoeRadius * 2, aoeRadius * 1.5, aoeRadius * 2),
+                e -> e instanceof HostileEntity && e.isAlive());
+            double r2 = aoeRadius * aoeRadius;
+            for (Entity e : mobs) {
+                if (e == trackTarget) continue;
+                if (e.squaredDistanceTo(hit) <= r2) {
+                    LivingEntity le = (LivingEntity) e;
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, le, aoeMult, null);
+                    Vec3d away = le.getEntityPos().subtract(hit).multiply(1.0, 0.0, 1.0);
+                    Vec3d kb = (away.lengthSquared() > 1e-4 ? away.normalize().multiply(0.55) : Vec3d.ZERO).add(0, 0.38, 0);
+                    le.setVelocity(kb);
+                    le.velocityDirty = true;
+                }
+            }
+        });
+    }
+
+    /** Creates a rotation-centered {@link AffineTransformation} so a BlockDisplay cube spins cleanly around its center. */
+    private static AffineTransformation centeredCubeTransform(float scale, float rx, float ry, float rz) {
+        Quaternionf rot = new Quaternionf().rotateXYZ(rx, ry, rz);
+        Vector3f half = new Vector3f(-0.5f * scale, -0.5f * scale, -0.5f * scale);
+        rot.transform(half);
+        return new AffineTransformation(half, rot, new Vector3f(scale, scale, scale), null);
     }
 }

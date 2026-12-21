@@ -22,12 +22,12 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
     private static final int PANEL      = 0xF0141420;
     private static final int SLOT_BG    = 0xFF252638;
     private static final int SLOT_HL    = 0xFF464A6A;
-    private static final int ACC_BG     = 0xFF2C1D35;
-    private static final int ACC_HL     = 0xFFBF749B;
-    private static final int ACC_STAR   = 0x66FFB7D5;
+    private static final int ACC_BG     = 0xFF1E263D;
+    private static final int ACC_HL     = 0xFFD4AF62;
+    private static final int ACC_STAR   = 0x66FFE28A;
     private static final int TEXT       = 0xFFEDF2FA;
     private static final int TEXT_DIM   = 0xFFAAB4CA;
-    private static final int SAKURA     = 0xFFFFB7D5;
+    private static final int ACC_LABEL  = 0xFFFFE28A;
     private static final int HEART      = 0xFFE86A9A;
     private static final int BAR_BG     = 0xFF34364E;
     private static final int HP_GOOD    = 0xFF7FE07F;
@@ -120,7 +120,7 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
         ctx.drawText(this.textRenderer, Text.literal(info), barX, py + 19, TEXT_DIM, false);
 
         // Label right above the 6 dedicated Accessory slots (x=198)
-        ctx.drawText(this.textRenderer, Text.literal("饰品"), px + 195, py + 19, SAKURA, false);
+        ctx.drawText(this.textRenderer, Text.literal("饰品"), px + 195, py + 19, ACC_LABEL, false);
     }
 
     @Override
