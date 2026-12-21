@@ -4,6 +4,9 @@ import net.minecraft.block.BedBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.enums.BedPart;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
@@ -17,9 +20,11 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import xyz.apollodorus.elara.ElaraMod;
 import xyz.apollodorus.elara.ai.MemoryStore;
 import xyz.apollodorus.elara.ai.SpeechBus;
 import xyz.apollodorus.elara.combat.ElaraCombatEngine;
@@ -77,6 +82,25 @@ public final class CompanionImmersionManager {
 
     /** Built-in cooldown between mutual-gaze reactions (24s — lively &amp; varied, never loops on continuous staring!). */
     private static final long GAZE_INTERACTION_COOLDOWN_TICKS = 480L;
+    /** Temporary smooth 1-block auto-step modifier while Elara leads the player hand-in-hand (hands-free walking!). */
+    private static final Identifier HAND_HOLD_STEP_ID = Identifier.of(ElaraMod.MOD_ID, "hand_hold_step");
+
+    public static void applyHandHoldStepBoost(ServerPlayerEntity owner) {
+        if (owner == null) return;
+        EntityAttributeInstance step = owner.getAttributeInstance(EntityAttributes.STEP_HEIGHT);
+        if (step != null && !step.hasModifier(HAND_HOLD_STEP_ID)) {
+            step.addTemporaryModifier(new EntityAttributeModifier(
+                HAND_HOLD_STEP_ID, 0.55, EntityAttributeModifier.Operation.ADD_VALUE));
+        }
+    }
+
+    public static void removeHandHoldStepBoost(ServerPlayerEntity owner) {
+        if (owner == null) return;
+        EntityAttributeInstance step = owner.getAttributeInstance(EntityAttributes.STEP_HEIGHT);
+        if (step != null) {
+            step.removeModifier(HAND_HOLD_STEP_ID);
+        }
+    }
 
     private static final Map<UUID, State> STATES = new ConcurrentHashMap<>();
 
@@ -215,33 +239,35 @@ public final class CompanionImmersionManager {
         if (s.scene == Scene.OFFER_HAND_CHEST && s.targetPos != null) {
             s.scene = Scene.HOLD_HAND_CHEST;
             s.sceneStartTick = now;
-            s.sceneDuration = 360; // up to 18s to walk together to the chest
+            s.sceneDuration = 400; // up to 20s to walk effortlessly hands-free to the chest
             elara.setLeadingChest(true);
-            elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 360);
+            elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 400);
             elara.setActivity("牵着你的手去看宝箱");
-            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 正带你走向宝箱（潜行可松开）", 360));
-            // Free-look 2077 warm cinema letterbox for the entire hand-in-hand walk to the chest!
+            applyHandHoldStepBoost(owner);
+            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 可松开键盘跟她走（潜行松手）", 400));
+            // Free-look 2077 warm cinema letterbox + hands-free client autopilot for the entire walk!
             ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_HAND_HOLD_WALK, 360, 1.44f, -2.4f, 0.0f, true));
+                elara.getId(), CinematicPayload.SCENE_HAND_HOLD_WALK, 400, 1.44f, -2.4f, 0.0f, true));
             ElaraCombatEngine.playSfx((ServerWorld) elara.getEntityWorld(), elara.getX(), elara.getY() + 1.0, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.65f);
-            SpeechBus.speak(elara, "嘿嘿，抓稳咯，就在前面不远！");
+            SpeechBus.speak(elara, "嘿嘿，抓稳咯，放手交给我就好，就在前面不远！");
             return true;
         }
 
         if (s.scene == Scene.OFFER_HAND_BED && s.targetPos != null) {
             s.scene = Scene.HOLD_HAND_BED;
             s.sceneStartTick = now;
-            s.sceneDuration = 360;
-            elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 360);
+            s.sceneDuration = 400;
+            elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 400);
             elara.setActivity("牵着你的手一起去睡");
-            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 正一起回屋睡觉（潜行可松开）", 360));
-            // Free-look 2077 cozy cinema letterbox while walking hand-in-hand home to bed!
+            applyHandHoldStepBoost(owner);
+            ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "牵手中 · 可松开键盘跟她回屋（潜行松手）", 400));
+            // Free-look 2077 cozy cinema letterbox + hands-free client autopilot while walking home to bed!
             ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_HAND_HOLD_WALK, 360, 1.44f, -2.4f, 0.0f, true));
+                elara.getId(), CinematicPayload.SCENE_HAND_HOLD_WALK, 400, 1.44f, -2.4f, 0.0f, true));
             ElaraCombatEngine.playSfx((ServerWorld) elara.getEntityWorld(), elara.getX(), elara.getY() + 1.0, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.55f);
-            SpeechBus.speak(elara, "走吧走吧，好困呀~");
+            SpeechBus.speak(elara, "走吧走吧，跟着我就行，好困呀~");
             return true;
         }
 
@@ -747,26 +773,29 @@ public final class CompanionImmersionManager {
             return;
         }
 
-        // Wait gently if player falls slightly behind; otherwise lead smoothly at romantic walking pace
+        // Wait gently only if player temporarily falls behind a tight corner; client autopilot + STEP_HEIGHT=1.15 handles smooth hands-free walking!
         double pairDist = elara.distanceTo(owner);
-        if (pairDist > 9.0) {
+        if (pairDist > 10.0) {
             endScene(elara, owner, s);
             return;
         }
-        if (pairDist > 2.8) {
-            // Gently pull player along hand-in-hand so walking together feels cohesive & effortless!
-            Vec3d toElara = elara.getEntityPos().subtract(owner.getEntityPos()).multiply(1.0, 0.0, 1.0);
-            if (toElara.lengthSquared() > 1e-4) {
-                Vec3d pull = toElara.normalize().multiply(0.16);
-                Vec3d ov = owner.getVelocity();
-                owner.setVelocity(ov.x * 0.55 + pull.x, ov.y, ov.z * 0.55 + pull.z);
-                owner.velocityDirty = true;
-                owner.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket(owner));
-            }
+        if (pairDist > 3.6) {
+            // Pause briefly & glance back affectionately while client autopilot brings player around the corner
             elara.getNavigation().stop();
             elara.getLookControl().lookAt(owner, 30f, 30f);
-        } else if (age % 8 == 0) {
-            elara.getNavigation().startMovingTo(dest.x, dest.y, dest.z, ConfigManager.get().behavior.moveSpeed * 0.92);
+            if (pairDist > 4.6) {
+                Vec3d toElara = elara.getEntityPos().subtract(owner.getEntityPos()).multiply(1.0, 0.0, 1.0);
+                if (toElara.lengthSquared() > 1e-4) {
+                    Vec3d pull = toElara.normalize().multiply(0.20);
+                    double vy = owner.getVelocity().y;
+                    if (elara.getY() > owner.getY() + 0.5 && owner.isOnGround()) vy = 0.42;
+                    owner.setVelocity(pull.x, vy, pull.z);
+                    owner.velocityDirty = true;
+                    owner.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket(owner));
+                }
+            }
+        } else if (age % 6 == 0) {
+            elara.getNavigation().startMovingTo(dest.x, dest.y, dest.z, ConfigManager.get().behavior.moveSpeed * 0.94);
         }
 
         if (elara.getAnimId() != ElaraEntity.ANIM_HOLD_HAND_WALK) {
@@ -1120,6 +1149,7 @@ public final class CompanionImmersionManager {
         elara.setCuddleSleeping(false);
         if (!elara.isFormTwo() && !elara.isFreeSwimming()) elara.setNoGravity(false);
         if (owner != null) {
+            removeHandHoldStepBoost(owner);
             ElaraPlatform.sendToPlayer(owner, CinematicPayload.clear());
             ElaraPlatform.sendToPlayer(owner, InteractPromptPayload.clear());
         }

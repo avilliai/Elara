@@ -478,31 +478,42 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
     // ==================== UNDERWATER DIVING & GALGAME COMPANION ANIMATIONS ====================
 
-    /** Smooth free 3D underwater swimming: glides seamlessly between active mermaid-breaststroke and gentle buoyant hover! */
+    /**
+     * Smooth free 3D underwater swimming: glides seamlessly between active mermaid-breaststroke and gentle buoyant hover!
+     * Uses CONSTANT time frequencies (scaling ONLY amplitude with {@code swimSpeed}) so speed fluctuations NEVER cause
+     * phase-modulation leg twitching!
+     */
     private void applyUnderwaterSwimPose(float age, float swimSpeed) {
         float spd = MathHelper.clamp(swimSpeed, 0.0f, 1.0f);
-        float kickFreq = MathHelper.lerp(spd, 0.16f, 0.34f);
-        float kickAmp  = MathHelper.lerp(spd, 14f, 28f);
-        float kick = MathHelper.sin(age * kickFreq);
-        float stroke = MathHelper.sin(age * (kickFreq * 0.55f));
-        float hoverDrift = MathHelper.sin(age * 0.10f);
+        // Constant languid frequencies -> zero phase-jump twitching at any entity age!
+        float kick = MathHelper.sin(age * 0.20f);
+        float stroke = MathHelper.sin(age * 0.13f);
+        float hoverDrift = MathHelper.sin(age * 0.09f);
 
-        this.head.pitch = MathHelper.lerp(spd, -6f, -36f) * DEG;
+        float kickAmp = MathHelper.lerp(spd, 8f, 22f);
+        float armAmp  = MathHelper.lerp(spd, 5f, 16f);
+
+        this.head.pitch = MathHelper.lerp(spd, -6f, -34f) * DEG;
         this.body.pitch = MathHelper.lerp(spd, 2f, 5f) * DEG;
-        this.body.roll  = stroke * MathHelper.lerp(spd, 2.5f, 5.5f) * DEG;
+        this.body.roll  = stroke * MathHelper.lerp(spd, 2.0f, 4.5f) * DEG;
 
-        this.rightLeg.pitch = kick * kickAmp * DEG + MathHelper.lerp(spd, 10f, 16f) * DEG;
-        this.leftLeg.pitch  = -kick * kickAmp * DEG + MathHelper.lerp(spd, 16f, 16f) * DEG;
+        // Cleanly override vanilla walking leg angles so water movement never bleeds jitter into legs!
+        this.rightLeg.pitch = (MathHelper.lerp(spd, 10f, 15f) + kick * kickAmp) * DEG;
+        this.leftLeg.pitch  = (MathHelper.lerp(spd, 14f, 15f) - kick * kickAmp) * DEG;
+        this.rightLeg.yaw   = 0.0f;
+        this.leftLeg.yaw    = 0.0f;
         this.rightLeg.roll  = 4f * DEG;
         this.leftLeg.roll   = -4f * DEG;
 
         // Swept breaststroke arms while cruising -> soft floating buoyant sway when hovering!
-        float armPitchBase = MathHelper.lerp(spd, -18f, -34f);
-        float armRollBase  = MathHelper.lerp(spd, 20f, 28f);
-        this.rightArm.pitch = (armPitchBase + stroke * MathHelper.lerp(spd, 8f, 22f)) * DEG;
-        this.rightArm.roll  = (armRollBase + Math.max(0f, stroke) * MathHelper.lerp(spd, 8f, 20f) + hoverDrift * 4f) * DEG;
-        this.leftArm.pitch  = (armPitchBase - stroke * MathHelper.lerp(spd, 8f, 22f)) * DEG;
-        this.leftArm.roll   = (-armRollBase - Math.max(0f, -stroke) * MathHelper.lerp(spd, 8f, 20f) - hoverDrift * 4f) * DEG;
+        float armPitchBase = MathHelper.lerp(spd, -18f, -32f);
+        float armRollBase  = MathHelper.lerp(spd, 20f, 26f);
+        this.rightArm.pitch = (armPitchBase + stroke * armAmp) * DEG;
+        this.rightArm.yaw   = 0.0f;
+        this.rightArm.roll  = (armRollBase + Math.max(0f, stroke) * armAmp + hoverDrift * 3.5f) * DEG;
+        this.leftArm.pitch  = (armPitchBase - stroke * armAmp) * DEG;
+        this.leftArm.yaw    = 0.0f;
+        this.leftArm.roll   = (-armRollBase - Math.max(0f, -stroke) * armAmp - hoverDrift * 3.5f) * DEG;
     }
 
     /** Curled peaceful side-lying sleeping pose beside the player's pillow (head &amp; chest gently turned toward you!). */

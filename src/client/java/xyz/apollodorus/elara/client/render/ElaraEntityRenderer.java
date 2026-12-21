@@ -41,8 +41,8 @@ public class ElaraEntityRenderer
         state.cuddleSleeping = entity.isCuddleSleeping();
         state.cuddleSide = entity.getCuddleSide();
         state.swimmingDive = entity.isSwimmingDive();
-        state.swimPitch = entity.getSwimPitch();
-        state.swimSpeed = entity.getSwimSpeed();
+        state.swimPitch = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimPitch, entity.clientSwimPitch);
+        state.swimSpeed = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimSpeed, entity.clientSwimSpeed);
         state.skinF1 = entity.getSyncedSkinF1();
         state.skinF2 = entity.getSyncedSkinF2();
     }

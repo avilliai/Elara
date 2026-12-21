@@ -5,6 +5,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.Camera;
 import net.minecraft.entity.Entity;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import xyz.apollodorus.elara.net.CinematicPayload;
@@ -210,6 +211,63 @@ public final class ClientCinematicController {
         prevFov = targetFovDelta * w;
         hasPrevPose = true;
         return new CameraAdjustment(true, outYaw, outPitch, outRoll);
+    }
+
+    /**
+     * Hands-Free Hand-Holding Autopilot (runs every client tick while walking hand-in-hand with Elara!):
+     * Lets the player take BOTH hands completely off the keyboard while Elara leads smoothly up hills,
+     * across 1-block gaps, through doors, and over water — with 100% free mouse look and zero rubberbanding!
+     */
+    public static void tickHandHoldAutopilot(MinecraftClient mc) {
+        if (sceneId != CinematicPayload.SCENE_HAND_HOLD_WALK || currentWeight() <= 0.01f) return;
+        if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) return;
+        if (mc.player.isSneaking() || mc.player.hasVehicle() || mc.player.isSleeping()) return;
+        // Respect player explicitly walking backward to pause/pull back
+        if (mc.options.backKey.isPressed()) return;
+
+        Entity elara = mc.world.getEntityById(entityId);
+        if (elara == null || !elara.isAlive()) return;
+
+        Vec3d pPos = mc.player.getEntityPos();
+        Vec3d ePos = elara.getEntityPos();
+        double dx = ePos.x - pPos.x;
+        double dz = ePos.z - pPos.z;
+        double horiz = Math.hypot(dx, dz);
+        if (horiz > 10.0) return;
+
+        if (horiz > 1.12) {
+            double dirX = dx / horiz;
+            double dirZ = dz / horiz;
+            // Smooth cozy hand-holding walking velocity (scales gently with separation so she never leaves you behind!)
+            double targetSpeed = MathHelper.clamp(0.11 + (horiz - 1.12) * 0.085, 0.11, 0.255);
+            Vec3d cur = mc.player.getVelocity();
+            double vx = MathHelper.lerp(0.45, cur.x, dirX * targetSpeed);
+            double vz = MathHelper.lerp(0.45, cur.z, dirZ * targetSpeed);
+            double vy = cur.y;
+
+            // Smooth water buoyancy if crossing a shallow stream/puddle together
+            if (mc.player.isTouchingWater()) {
+                vy = Math.max(vy, 0.11);
+            }
+
+            mc.player.setVelocity(vx, vy, vz);
+
+            // Auto-Jump seamlessly over obstacles, steep steps, or 1-block gaps!
+            // (Paired with server temporary STEP_HEIGHT = 1.15 so normal 1-block terrain glides up butter-smooth!)
+            if (mc.player.isOnGround()) {
+                BlockPos aheadFoot = BlockPos.ofFloored(pPos.x + dirX * 0.78, pPos.y + 0.15, pPos.z + dirZ * 0.78);
+                BlockPos aheadBelow = aheadFoot.down();
+                BlockPos aheadHead = aheadFoot.up();
+                boolean solidStepAhead = !mc.world.getBlockState(aheadFoot).getCollisionShape(mc.world, aheadFoot).isEmpty()
+                    && mc.world.getBlockState(aheadHead).getCollisionShape(mc.world, aheadHead).isEmpty();
+                boolean smallGapAhead = mc.world.getBlockState(aheadBelow).getCollisionShape(mc.world, aheadBelow).isEmpty()
+                    && mc.world.getFluidState(aheadBelow).isEmpty()
+                    && (ePos.y >= pPos.y - 0.5);
+                if (mc.player.horizontalCollision || smallGapAhead || (solidStepAhead && ePos.y > pPos.y + 0.65)) {
+                    mc.player.jump();
+                }
+            }
+        }
     }
 
     /** Subtle smooth FOV shift (degrees) applied in {@link GameRendererMixin}. */

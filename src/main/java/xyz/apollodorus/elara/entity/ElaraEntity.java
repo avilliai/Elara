@@ -221,6 +221,11 @@ public class ElaraEntity extends PathAwareEntity {
     private boolean idleWorking;
     private boolean freeSwimming;
     private long rushUntilTime;
+    // Smooth client-side sub-tick interpolation for 3D underwater swimming pose (zero jitter!)
+    public float clientSwimPitch = 0.0f;
+    public float prevClientSwimPitch = 0.0f;
+    public float clientSwimSpeed = 0.0f;
+    public float prevClientSwimSpeed = 0.0f;
 
     private BlockPos guideTarget;
     private boolean guideArrived;
@@ -344,7 +349,14 @@ public class ElaraEntity extends PathAwareEntity {
     public void tick() {
         super.tick();
         this.tickHandSwing();
-        if (!(this.getEntityWorld() instanceof ServerWorld sw)) return;
+        if (!(this.getEntityWorld() instanceof ServerWorld sw)) {
+            // Silky client-side sub-tick easing for underwater dive pitch & speed!
+            this.prevClientSwimPitch = this.clientSwimPitch;
+            this.prevClientSwimSpeed = this.clientSwimSpeed;
+            this.clientSwimPitch += (getSwimPitch() - this.clientSwimPitch) * 0.25f;
+            this.clientSwimSpeed += (getSwimSpeed() - this.clientSwimSpeed) * 0.22f;
+            return;
+        }
         ACTIVE.add(this);
 
         ElaraConfig.Behavior b = ConfigManager.get().behavior;
@@ -1433,6 +1445,9 @@ public class ElaraEntity extends PathAwareEntity {
         ACTIVE.remove(this);
         ArcaneGrimoireEntity.dismissFleet(getUuid());
         xyz.apollodorus.elara.modpack.AccessoryBridge.cleanup(getUuid());
+        if (getOwner() instanceof ServerPlayerEntity sp) {
+            CompanionImmersionManager.removeHandHoldStepBoost(sp);
+        }
         CompanionImmersionManager.cleanup(getUuid());
         if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);
         super.remove(reason);

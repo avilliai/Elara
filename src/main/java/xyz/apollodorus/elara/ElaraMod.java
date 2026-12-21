@@ -102,6 +102,9 @@ public class ElaraMod implements ModInitializer {
             EridanusBridge.start(server);
         });
 
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+            xyz.apollodorus.elara.entity.CompanionImmersionManager.removeHandHoldStepBoost(handler.getPlayer()));
+
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
             if (entity instanceof ServerPlayerEntity player) {
                 if (xyz.apollodorus.elara.combat.MomModeSupport.tryRescueFromMonsterDeath(player, source)) {
