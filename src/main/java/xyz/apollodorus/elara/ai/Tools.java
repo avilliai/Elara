@@ -108,7 +108,7 @@ public final class Tools {
         placeProps.add("z", prop("integer", "可选目标Z"));
         arr.add(fn("place_block", "在身边或指定坐标放置方块、火把或工作台。", object(placeProps)));
 
-        arr.add(fn("emergency_shelter", "危急时就地迅速搭一个3x3临时避难小棚。", emptyParams()));
+        arr.add(fn("emergency_shelter", "危急时自动把原木变木板并就地迅速搭一个带门和照明的临时庇护所。", emptyParams()));
 
         JsonObject chestProps = new JsonObject();
         chestProps.add("action", prop("string", "deposit(存入杂物) 或 withdraw(取出指定物品)"));
@@ -119,7 +119,7 @@ public final class Tools {
         arr.add(fn("evaluate_inventory", "检查并自动换上背包里最好的护甲/装备，并返回背包摘要。", emptyParams()));
 
         JsonObject buildProps = new JsonObject();
-        buildProps.add("blueprint", prop("string", "蓝图名：cabin(小木屋)/tower(瞭望哨塔)/warehouse(工棚凉亭)/pen(牧场围栏)/bridge(搭桥)/platform(平台)/stairs_up(上阶梯)/stairs_down(下矿阶梯)/wall(围墙) 或已学会的自定义蓝图名"));
+        buildProps.add("blueprint", prop("string", "蓝图名：modern_villa(现代豪华双层别墅)/cozy_cottage(精致斜顶田园木屋)/japanese_house(和风庭院宅邸)/greenhouse(玻璃阳光温室)/cabin(小木屋)/tower(瞭望哨塔)/warehouse(工棚凉亭)/pen(牧场围栏)/bridge(搭桥)/platform(平台)/stairs_up(上阶梯)/stairs_down(下矿阶梯)/wall(围墙) 或已学会的自定义蓝图名"));
         buildProps.add("size", prop("integer", "可选尺寸/长度/高度（如房屋边长7、塔高9、桥长12）"));
         buildProps.add("material", prop("string", "可选主建材名称（如 石砖/云杉木板/圆石/深板岩砖，留空自动用背包木板与石头）"));
         arr.add(fn("build_structure", "按内置参数化蓝图或玩家教过的自定义蓝图动手建造结构（自动平整空间并从背包拿方块逐格搭建）。", object(buildProps)));
@@ -167,7 +167,7 @@ public final class Tools {
         JsonObject qProps = new JsonObject();
         qProps.add("action", prop("string", "队列操作：list(查看当前队列) | add(追加到队尾) | add_front(插队到队首立即优先) | add_batch(一次性按顺序排入多个步骤) | move_up(把index项上移) | move_down(把index项下移) | remove(取消index项) | clear(清空整个队列)"));
         qProps.add("kind", prop("string", "任务类型（add/add_front 必填）：mine(挖矿) | chop(砍树) | harvest(收庄稼) | obtain(收集某物品) | build(建造蓝图) | explore(探索:roam/scout/raid) | fish(钓鱼) | farm(打理农田) | smelt(熔炉烧炼) | guard(原地驻守) | follow(跟随同行)"));
-        qProps.add("param", prop("string", "可选参数：obtain填物品名(如 钻石/铁锭)，build填蓝图名(cabin/tower/bridge/wall/platform/warehouse/pen/stairs_down)，explore填模式(roam/scout/raid)"));
+        qProps.add("param", prop("string", "可选参数：obtain填物品名(如 钻石/铁锭)，build填蓝图名(modern_villa/cozy_cottage/japanese_house/greenhouse/cabin/tower/bridge/wall/platform/warehouse/pen/stairs_down)，explore填模式(roam/scout/raid)"));
         qProps.add("count", prop("integer", "数量/尺寸/探索距离/钓鱼秒数"));
         qProps.add("index", prop("integer", "任务序号（从0开始，remove/move_up/move_down 使用）"));
         JsonObject batchItemProps = new JsonObject();

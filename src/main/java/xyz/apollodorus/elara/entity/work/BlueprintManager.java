@@ -58,8 +58,9 @@ public final class BlueprintManager {
 
     public static List<String> listAvailableNames() {
         Set<String> names = new LinkedHashSet<>(List.of(
-            "cabin(小木屋/可调尺寸)", "tower(瞭望哨塔)", "warehouse(工棚仓库)", "pen(牧场围栏)",
-            "bridge(向前搭桥)", "platform(平整平台)", "stairs_up(向上阶梯)", "stairs_down(向下矿道)", "wall(防御矮墙)"
+            "modern_villa(现代豪华双层别墅)", "cozy_cottage(精致斜顶田园木屋)", "japanese_house(和风庭院宅邸)",
+            "greenhouse(玻璃阳光温室)", "cabin(小木屋/可调尺寸)", "tower(瞭望哨塔)", "warehouse(工棚仓库)",
+            "pen(牧场围栏)", "bridge(向前搭桥)", "platform(平整平台)", "stairs_up(向上阶梯)", "stairs_down(向下矿道)", "wall(防御矮墙)"
         ));
         Path dir = blueprintsDir();
         if (Files.isDirectory(dir)) {
@@ -95,7 +96,24 @@ public final class BlueprintManager {
             }
         }
 
-        // 2. Built-in parametric survival blueprints
+        // 2. High-Tier Architectural Blueprints (Modern Villa, Cozy Cottage, Japanese House, Greenhouse!)
+        if (key.contains("villa") || key.contains("modern") || key.contains("mansion")
+                || key.contains("别墅") || key.contains("豪宅") || key.contains("现代") || key.contains("洋房")) {
+            return applyMaterial(builtInModernVilla(), wallMat);
+        }
+        if (key.contains("cottage") || key.contains("gable") || key.contains("田园")
+                || key.contains("斜顶") || key.contains("精致木屋") || key.contains("双人小屋")) {
+            return applyMaterial(builtInCozyCottage(), wallMat);
+        }
+        if (key.contains("japanese") || key.contains("zen") || key.contains("pagoda")
+                || key.contains("和风") || key.contains("日式") || key.contains("庭院") || key.contains("温泉")) {
+            return applyMaterial(builtInJapaneseHouse(), wallMat);
+        }
+        if (key.contains("greenhouse") || key.contains("glasshouse") || key.contains("温室") || key.contains("花房") || key.contains("玻璃房")) {
+            return applyMaterial(builtInGreenhouse(), wallMat);
+        }
+
+        // 3. Built-in parametric survival blueprints
         if (key.contains("tower") || key.contains("塔") || key.contains("哨塔") || key.contains("瞭望")) {
             return applyMaterial(builtInWatchtower(Math.clamp(sizeParam > 0 ? sizeParam : 8, 5, 15)), wallMat);
         }
@@ -142,7 +160,8 @@ public final class BlueprintManager {
         if (bp == null || matBlockId == null) return bp;
         List<Step> out = new ArrayList<>(bp.steps().size());
         for (Step st : bp.steps()) {
-            if ("minecraft:oak_planks".equals(st.blockId()) || "minecraft:cobblestone".equals(st.blockId())) {
+            if ("minecraft:oak_planks".equals(st.blockId()) || "minecraft:cobblestone".equals(st.blockId())
+                    || "minecraft:white_concrete".equals(st.blockId())) {
                 out.add(new Step(st.df(), st.dy(), st.dr(), matBlockId));
             } else {
                 out.add(st);
@@ -397,5 +416,444 @@ public final class BlueprintManager {
             }
         }
         return new Blueprint("wall", width + "x3 防御矮墙", s);
+    }
+
+    // ==================== HIGH-TIER ARCHITECTURAL BLUEPRINTS ====================
+
+    /**
+     * 现代豪华双层别墅 (15x13 Modern Two-Story Villa):
+     * <ul>
+     *   <li>Sleek White Concrete / Smooth Quartz cantilevered architecture framed with Dark Slate trim &amp; warm Spruce decking!</li>
+     *   <li>Ground Floor: Recessed turquoise courtyard swimming pool, poolside wooden deck, panoramic floor-to-ceiling
+     *       glass walls, grand front entrance double doors, interior staircase to 2F, crafting/furnace/chest nook, &amp; ornamental leaf hedges!</li>
+     *   <li>Second Floor: Overhanging cantilevered sky balcony with glass railings overlooking the pool, master panoramic suite,
+     *       floating modern flat-slab eaves, &amp; warm recessed ceiling lanterns!</li>
+     * </ul>
+     */
+    private static Blueprint builtInModernVilla() {
+        List<Step> s = new ArrayList<>();
+        // Footprint: df = 2..14 (13 deep), dr = -7..7 (15 wide), height dy = -1..9
+        final int f0 = 2, f1 = 14, r0 = -7, r1 = 7;
+
+        // 0. Clear interior & courtyard volume cleanly (dy = 0..9)
+        for (int dy = 0; dy <= 9; dy++) {
+            for (int df = f0; df <= f1; df++) {
+                for (int dr = r0; dr <= r1; dr++) {
+                    s.add(new Step(df, dy, dr, "air"));
+                }
+            }
+        }
+
+        // 1. Foundation, Courtyard Wood Deck & Recessed Turquoise Infinity Pool (dy = -1)
+        // Pool occupies front-right courtyard: df = 3..7, dr = 2..6
+        for (int df = f0; df <= f1; df++) {
+            for (int dr = r0; dr <= r1; dr++) {
+                boolean inPool = (df >= 3 && df <= 7 && dr >= 2 && dr <= 6);
+                boolean poolBorder = (df >= 2 && df <= 8 && dr >= 1 && dr <= 7) && !inPool;
+                boolean insideMain1F = (df >= 8 && df <= 13 && dr >= -6 && dr <= 6)
+                    || (df >= 3 && df <= 8 && dr >= -6 && dr <= 0);
+                if (inPool) {
+                    s.add(new Step(df, -2, dr, "minecraft:smooth_quartz"));
+                    s.add(new Step(df, -1, dr, "minecraft:water"));
+                } else if (poolBorder) {
+                    s.add(new Step(df, -1, dr, "minecraft:spruce_planks"));
+                } else if (insideMain1F) {
+                    s.add(new Step(df, -1, dr, "minecraft:spruce_planks"));
+                } else {
+                    s.add(new Step(df, -1, dr, "minecraft:gray_concrete"));
+                }
+            }
+        }
+        // Pool underwater corner glow + ornamental courtyard hedges
+        s.add(new Step(3, -2, 2, "minecraft:sea_lantern"));
+        s.add(new Step(7, -2, 6, "minecraft:sea_lantern"));
+        for (int df = 2; df <= 8; df++) {
+            s.add(new Step(df, 0, 7, "minecraft:oak_leaves[persistent=true]"));
+        }
+        s.add(new Step(2, 0, 2, "minecraft:oak_leaves[persistent=true]"));
+        s.add(new Step(2, 0, 6, "minecraft:oak_leaves[persistent=true]"));
+
+        // 2. Ground Floor L-Shaped Living Room & Glass Entryway (dy = 0..3)
+        // Main rear wing: df = 8..13, dr = -6..6; Front-left lounge wing: df = 3..8, dr = -6..0
+        for (int dy = 0; dy <= 3; dy++) {
+            // Rear wall (df = 13, dr = -6..6)
+            for (int dr = -6; dr <= 6; dr++) {
+                boolean col = (dr == -6 || dr == 0 || dr == 6);
+                boolean win = !col && (dy == 1 || dy == 2) && Math.abs(dr) >= 2 && Math.abs(dr) <= 4;
+                s.add(new Step(13, dy, dr, col ? "minecraft:gray_concrete" : (win ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete")));
+            }
+            // Left outer wall (dr = -6, df = 3..13)
+            for (int df = 3; df <= 12; df++) {
+                boolean col = (df == 3 || df == 8);
+                boolean win = !col && (dy == 1 || dy == 2) && ((df >= 4 && df <= 7) || (df >= 9 && df <= 12));
+                s.add(new Step(df, dy, -6, col ? "minecraft:gray_concrete" : (win ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete")));
+            }
+            // Right wall of rear wing (dr = 6, df = 8..12)
+            for (int df = 8; df <= 12; df++) {
+                boolean col = (df == 8);
+                boolean win = !col && (dy == 1 || dy == 2) && df >= 9 && df <= 11;
+                s.add(new Step(df, dy, 6, col ? "minecraft:gray_concrete" : (win ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete")));
+            }
+            // Front wall of left lounge wing (df = 3, dr = -5..0) with grand double wooden door at dr = -3..-2!
+            for (int dr = -5; dr <= 0; dr++) {
+                boolean col = (dr == 0);
+                if ((dr == -3 || dr == -2) && dy <= 1) {
+                    if (dy == 0) s.add(new Step(3, 0, dr, "minecraft:oak_door[facing=front]"));
+                    continue;
+                }
+                boolean win = !col && (dy == 1 || dy == 2) && (dr == -5 || dr == -4 || dr == -1);
+                s.add(new Step(3, dy, dr, col ? "minecraft:gray_concrete" : (win ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete")));
+            }
+            // Courtyard panoramic glass wall facing the swimming pool (dr = 0, df = 4..8) & (df = 8, dr = 1..5)!
+            for (int df = 4; df <= 8; df++) {
+                boolean win = (dy <= 2) && df >= 4 && df <= 7;
+                s.add(new Step(df, dy, 0, win ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete"));
+            }
+            for (int dr = 1; dr <= 5; dr++) {
+                boolean doorToPool = (dr == 3 && dy <= 1);
+                if (doorToPool) {
+                    if (dy == 0) s.add(new Step(8, 0, 3, "minecraft:oak_door[facing=front]"));
+                    continue;
+                }
+                boolean win = (dy <= 2);
+                s.add(new Step(8, dy, dr, win ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete"));
+            }
+        }
+
+        // 3. Modern 2nd-Floor Slab Ceiling & Cantilevered Terrace Overhang (dy = 4)
+        for (int df = 2; df <= 14; df++) {
+            for (int dr = -7; dr <= 7; dr++) {
+                // Sleek floating white overhang covering the rear + left wing + cantilevered terrace out over the pool!
+                boolean roofSlab = (df >= 7 && df <= 14 && dr >= -7 && dr <= 7)
+                    || (df >= 2 && df <= 7 && dr >= -7 && dr <= 2);
+                if (!roofSlab) continue;
+                // Leave clean stairwell cutout at df = 9..12, dr = -5
+                if (df >= 9 && df <= 12 && dr == -5) continue;
+                boolean trimEdge = (df == 2 || df == 14 || dr == -7 || dr == 7 || (df == 7 && dr > 2) || (dr == 2 && df < 7));
+                s.add(new Step(df, 4, dr, trimEdge ? "minecraft:gray_concrete" : "minecraft:white_concrete"));
+            }
+        }
+
+        // Interior 1F -> 2F Staircase along left-rear wall (dr = -5, df = 9..12 ascending smoothly!)
+        for (int stepIdx = 0; stepIdx < 4; stepIdx++) {
+            s.add(new Step(9 + stepIdx, stepIdx, -5, "minecraft:spruce_stairs[facing=front]"));
+        }
+        // Cozy 1F Living Room utility nook + lighting
+        s.add(new Step(12, 0, 5, "minecraft:crafting_table"));
+        s.add(new Step(12, 0, 4, "minecraft:furnace"));
+        s.add(new Step(12, 0, 3, "minecraft:chest"));
+        s.add(new Step(5, 3, -3, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(10, 3, 2, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(10, 3, -2, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(2, 0, -4, "minecraft:lantern"));
+        s.add(new Step(2, 0, -1, "minecraft:lantern"));
+
+        // 4. Second Floor Master Bedroom Suite (df = 8..13, dr = -6..3) + Cantilevered Sky Terrace overlooking Pool!
+        for (int dy = 5; dy <= 8; dy++) {
+            for (int df = 8; df <= 13; df++) {
+                for (int dr = -6; dr <= 3; dr++) {
+                    boolean edge = (df == 8 || df == 13 || dr == -6 || dr == 3);
+                    if (!edge) continue;
+                    // Wide terrace doorway onto pool-view balcony (dr = 3, df = 10..11, dy = 5..6)
+                    if (dr == 3 && (df == 10 || df == 11) && dy <= 6) {
+                        if (dy == 5) s.add(new Step(df, 5, 3, "minecraft:oak_door[facing=right]"));
+                        continue;
+                    }
+                    // Front balcony doorway (df = 8, dr = -2, dy = 5..6)
+                    if (df == 8 && dr == -2 && dy <= 6) {
+                        if (dy == 5) s.add(new Step(8, 5, -2, "minecraft:oak_door[facing=front]"));
+                        continue;
+                    }
+                    boolean pillar = (df == 8 || df == 13) && (dr == -6 || dr == 3);
+                    boolean panoGlass = !pillar && (dy == 6 || dy == 7);
+                    s.add(new Step(df, dy, dr, pillar ? "minecraft:gray_concrete"
+                        : (panoGlass ? "minecraft:light_blue_stained_glass" : "minecraft:white_concrete")));
+                }
+            }
+        }
+
+        // Sleek Glass Railings wrapping the 2nd-floor Cantilevered Sky Balcony (dy = 5)!
+        for (int df = 3; df <= 7; df++) {
+            s.add(new Step(df, 5, -6, "minecraft:light_blue_stained_glass_pane"));
+            s.add(new Step(df, 5, 1, "minecraft:light_blue_stained_glass_pane"));
+        }
+        for (int dr = -6; dr <= 1; dr++) {
+            s.add(new Step(3, 5, dr, "minecraft:light_blue_stained_glass_pane"));
+        }
+        for (int dr = 4; dr <= 6; dr++) {
+            s.add(new Step(8, 5, dr, "minecraft:light_blue_stained_glass_pane"));
+            s.add(new Step(13, 5, dr, "minecraft:light_blue_stained_glass_pane"));
+        }
+        for (int df = 8; df <= 13; df++) {
+            s.add(new Step(df, 5, 6, "minecraft:light_blue_stained_glass_pane"));
+        }
+
+        // 5. Floating Modern 2nd-Floor Overhanging Flat Roof + Accent Slabs + Recessed Glow (dy = 9)
+        for (int df = 7; df <= 14; df++) {
+            for (int dr = -7; dr <= 4; dr++) {
+                boolean outerRim = (df == 7 || df == 14 || dr == -7 || dr == 4);
+                s.add(new Step(df, 9, dr, outerRim ? "minecraft:smooth_quartz_slab[type=top]" : "minecraft:white_concrete"));
+            }
+        }
+        // 2nd floor mood lighting & terrace corner lanterns (placed cleanly inside balcony floor beside railings!)
+        s.add(new Step(10, 8, -2, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(10, 8, 1, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(4, 5, -5, "minecraft:lantern"));
+        s.add(new Step(4, 5, 0, "minecraft:lantern"));
+        s.add(new Step(12, 5, 5, "minecraft:lantern"));
+
+        return new Blueprint("modern_villa", "15x13 现代豪华双层别墅（带泳池与悬挑露台）", s);
+    }
+
+    /**
+     * 精致斜顶田园木屋 (9x9 Cozy Pitched-Roof Cottage with Porch, Stone Chimney &amp; Panoramic Windows!).
+     */
+    private static Blueprint builtInCozyCottage() {
+        List<Step> s = new ArrayList<>();
+        // Main house: df = 4..10, dr = -4..4; Front Porch: df = 2..3, dr = -3..3
+        for (int dy = 0; dy <= 8; dy++) {
+            for (int df = 2; df <= 11; df++) {
+                for (int dr = -5; dr <= 5; dr++) {
+                    s.add(new Step(df, dy, dr, "air"));
+                }
+            }
+        }
+        // Stone-brick perimeter foundation & warm spruce floor
+        for (int df = 2; df <= 10; df++) {
+            for (int dr = -4; dr <= 4; dr++) {
+                boolean edge = (df == 2 || df == 4 || df == 10 || Math.abs(dr) == 4);
+                s.add(new Step(df, -1, dr, edge ? "minecraft:stone_bricks" : "minecraft:spruce_planks"));
+            }
+        }
+        // Porch fence posts & lanterns
+        s.add(new Step(2, 0, -4, "minecraft:oak_log"));
+        s.add(new Step(2, 1, -4, "minecraft:oak_fence"));
+        s.add(new Step(2, 2, -4, "minecraft:oak_fence"));
+        s.add(new Step(2, 0, 4, "minecraft:oak_log"));
+        s.add(new Step(2, 1, 4, "minecraft:oak_fence"));
+        s.add(new Step(2, 2, 4, "minecraft:oak_fence"));
+        s.add(new Step(2, 3, -4, "minecraft:spruce_slab[type=bottom]"));
+        s.add(new Step(2, 3, 4, "minecraft:spruce_slab[type=bottom]"));
+        for (int dr = -4; dr <= 4; dr++) {
+            s.add(new Step(3, 3, dr, "minecraft:spruce_slab[type=top]"));
+            if (Math.abs(dr) >= 2 && Math.abs(dr) <= 3) {
+                s.add(new Step(2, 0, dr, "minecraft:oak_fence"));
+            }
+        }
+        s.add(new Step(3, 2, -2, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(3, 2, 2, "minecraft:lantern[hanging=true]"));
+
+        // Main Cottage Walls (df = 4..10, dr = -4..4, dy = 0..3)
+        for (int dy = 0; dy <= 3; dy++) {
+            for (int df = 4; df <= 10; df++) {
+                for (int dr = -4; dr <= 4; dr++) {
+                    boolean edge = (df == 4 || df == 10 || Math.abs(dr) == 4);
+                    if (!edge) continue;
+                    if (df == 4 && dr == 0 && dy <= 1) {
+                        if (dy == 0) s.add(new Step(4, 0, 0, "minecraft:oak_door[facing=front]"));
+                        continue;
+                    }
+                    boolean corner = (df == 4 || df == 10) && Math.abs(dr) == 4;
+                    boolean win = !corner && (dy == 1 || dy == 2) && (
+                        ((df == 4 || df == 10) && (Math.abs(dr) == 2))
+                        || (Math.abs(dr) == 4 && (df == 6 || df == 7 || df == 8))
+                    );
+                    if (corner) {
+                        s.add(new Step(df, dy, dr, "minecraft:oak_log"));
+                    } else if (dy == 0) {
+                        s.add(new Step(df, dy, dr, "minecraft:stone_bricks"));
+                    } else if (win) {
+                        s.add(new Step(df, dy, dr, "minecraft:glass_pane"));
+                    } else {
+                        s.add(new Step(df, dy, dr, "minecraft:oak_planks"));
+                    }
+                }
+            }
+        }
+
+        // Authentic Pitched Gable Roof with Overhanging Eaves (dr = -5..5, df = 3..11)!
+        for (int step = 0; step <= 4; step++) {
+            int y = 3 + step;
+            int rLeft = -5 + step;
+            int rRight = 5 - step;
+            for (int df = 3; df <= 11; df++) {
+                if (rLeft == rRight) {
+                    s.add(new Step(df, y, 0, "minecraft:spruce_slab[type=bottom]"));
+                } else {
+                    s.add(new Step(df, y, rLeft, "minecraft:spruce_stairs[facing=right]"));
+                    s.add(new Step(df, y, rRight, "minecraft:spruce_stairs[facing=left]"));
+                }
+                // Fill gable end triangles cleanly at df = 4 & df = 10
+                if ((df == 4 || df == 10) && step >= 1 && rLeft + 1 <= rRight - 1) {
+                    for (int dr = rLeft + 1; dr <= rRight - 1; dr++) {
+                        boolean atticWin = (step == 2 && dr == 0);
+                        s.add(new Step(df, y, dr, atticWin ? "minecraft:glass_pane" : "minecraft:oak_planks"));
+                    }
+                }
+            }
+        }
+
+        // Cozy Stone-Brick Chimney rising cleanly past the roofline + Interior crafting/furnace/chest/lanterns!
+        for (int dy = 0; dy <= 8; dy++) {
+            s.add(new Step(9, dy, 3, "minecraft:stone_bricks"));
+        }
+        s.add(new Step(9, 0, -3, "minecraft:crafting_table"));
+        s.add(new Step(9, 0, -2, "minecraft:furnace"));
+        s.add(new Step(9, 0, 2, "minecraft:chest"));
+        s.add(new Step(7, 6, 0, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(5, 0, -3, "minecraft:lantern"));
+        s.add(new Step(5, 0, 3, "minecraft:lantern"));
+        s.add(new Step(3, 0, -3, "minecraft:oak_leaves[persistent=true]"));
+        s.add(new Step(3, 0, 3, "minecraft:oak_leaves[persistent=true]"));
+        return new Blueprint("cozy_cottage", "9x9 精致斜顶田园木屋（带门廊与烟囱）", s);
+    }
+
+    /**
+     * 和风庭院宅邸 (11x11 Japanese Engawa Residence with Sweeping Dark Eaves, Veranda &amp; Lantern Courtyard!).
+     */
+    private static Blueprint builtInJapaneseHouse() {
+        List<Step> s = new ArrayList<>();
+        for (int dy = 0; dy <= 8; dy++) {
+            for (int df = 2; df <= 12; df++) {
+                for (int dr = -5; dr <= 5; dr++) {
+                    s.add(new Step(df, dy, dr, "air"));
+                }
+            }
+        }
+        // Elevated wooden engawa veranda (df = 2..12, dr = -5..5)
+        for (int df = 2; df <= 12; df++) {
+            for (int dr = -5; dr <= 5; dr++) {
+                boolean outer = (df == 2 || df == 12 || Math.abs(dr) == 5);
+                s.add(new Step(df, -1, dr, outer ? "minecraft:stone_bricks" : "minecraft:spruce_planks"));
+            }
+        }
+        // Veranda corner pillars
+        for (int df : new int[]{2, 12}) {
+            for (int dr : new int[]{-5, 5}) {
+                for (int dy = 0; dy <= 3; dy++) s.add(new Step(df, dy, dr, "minecraft:dark_oak_log"));
+            }
+        }
+        // Shoji-style White Plaster Walls with Dark Timber Beams (df = 4..10, dr = -3..3, dy = 0..3)
+        for (int dy = 0; dy <= 3; dy++) {
+            for (int df = 4; df <= 10; df++) {
+                for (int dr = -3; dr <= 3; dr++) {
+                    boolean edge = (df == 4 || df == 10 || Math.abs(dr) == 3);
+                    if (!edge) continue;
+                    if (df == 4 && dr == 0 && dy <= 1) {
+                        if (dy == 0) s.add(new Step(4, 0, 0, "minecraft:oak_door[facing=front]"));
+                        continue;
+                    }
+                    boolean post = ((df == 4 || df == 10) && (Math.abs(dr) == 3 || Math.abs(dr) == 1))
+                        || (Math.abs(dr) == 3 && (df == 7));
+                    boolean win = !post && (dy == 1 || dy == 2);
+                    s.add(new Step(df, dy, dr, post ? "minecraft:dark_oak_planks"
+                        : (win ? "minecraft:glass_pane" : "minecraft:white_concrete")));
+                }
+            }
+        }
+        // Tiered Sweeping Pagoda-Style Roof (dy = 4..7) with Upturned Corner Slabs!
+        for (int layer = 0; layer <= 3; layer++) {
+            int y = 4 + layer;
+            int minF = 2 + layer;
+            int maxF = 12 - layer;
+            int maxR = 5 - layer;
+            for (int df = minF; df <= maxF; df++) {
+                for (int dr = -maxR; dr <= maxR; dr++) {
+                    boolean edge = (df == minF || df == maxF || Math.abs(dr) == maxR);
+                    if (!edge && layer < 3) continue;
+                    if (layer == 3) {
+                        s.add(new Step(df, y, dr, "minecraft:spruce_slab[type=bottom]"));
+                    } else if (df == minF) {
+                        s.add(new Step(df, y, dr, "minecraft:spruce_stairs[facing=front]"));
+                    } else if (df == maxF) {
+                        s.add(new Step(df, y, dr, "minecraft:spruce_stairs[facing=back]"));
+                    } else if (dr == -maxR) {
+                        s.add(new Step(df, y, dr, "minecraft:spruce_stairs[facing=right]"));
+                    } else {
+                        s.add(new Step(df, y, dr, "minecraft:spruce_stairs[facing=left]"));
+                    }
+                }
+            }
+        }
+        // Upturned roof corner accents + eaves hanging lanterns + interior lanterns & craft corner
+        s.add(new Step(2, 4, -5, "minecraft:spruce_slab[type=top]"));
+        s.add(new Step(2, 4, 5, "minecraft:spruce_slab[type=top]"));
+        s.add(new Step(12, 4, -5, "minecraft:spruce_slab[type=top]"));
+        s.add(new Step(12, 4, 5, "minecraft:spruce_slab[type=top]"));
+        for (int df : new int[]{2, 12}) {
+            s.add(new Step(df, 3, -4, "minecraft:lantern[hanging=true]"));
+            s.add(new Step(df, 3, 4, "minecraft:lantern[hanging=true]"));
+        }
+        s.add(new Step(7, 6, 0, "minecraft:lantern[hanging=true]"));
+        s.add(new Step(6, 0, -2, "minecraft:lantern"));
+        s.add(new Step(6, 0, 2, "minecraft:lantern"));
+        s.add(new Step(9, 0, -2, "minecraft:crafting_table"));
+        s.add(new Step(9, 0, 2, "minecraft:chest"));
+        return new Blueprint("japanese_house", "11x11 和风庭院宅邸（带缘侧回廊与飞檐）", s);
+    }
+
+    /**
+     * 玻璃阳光温室花房 (9x9 Glass Dome Greenhouse with Central Water Canal &amp; Planting Beds!).
+     */
+    private static Blueprint builtInGreenhouse() {
+        List<Step> s = new ArrayList<>();
+        for (int dy = 0; dy <= 6; dy++) {
+            for (int df = 2; df <= 10; df++) {
+                for (int dr = -4; dr <= 4; dr++) {
+                    s.add(new Step(df, dy, dr, "air"));
+                }
+            }
+        }
+        // Stone border + central irrigation water channel + side soil beds!
+        for (int df = 2; df <= 10; df++) {
+            for (int dr = -4; dr <= 4; dr++) {
+                boolean edge = (df == 2 || df == 10 || Math.abs(dr) == 4);
+                if (edge) {
+                    s.add(new Step(df, -1, dr, "minecraft:stone_bricks"));
+                } else if (dr == 0 && df >= 3 && df <= 9) {
+                    s.add(new Step(df, -1, dr, "minecraft:water"));
+                } else {
+                    s.add(new Step(df, -1, dr, "minecraft:dirt"));
+                }
+            }
+        }
+        // Framed timber & panoramic glass walls (dy = 0..3)
+        for (int dy = 0; dy <= 3; dy++) {
+            for (int df = 2; df <= 10; df++) {
+                for (int dr = -4; dr <= 4; dr++) {
+                    boolean edge = (df == 2 || df == 10 || Math.abs(dr) == 4);
+                    if (!edge) continue;
+                    if (df == 2 && dr == 0 && dy <= 1) {
+                        if (dy == 0) s.add(new Step(2, 0, 0, "minecraft:oak_door[facing=front]"));
+                        continue;
+                    }
+                    boolean pillar = (df == 2 || df == 6 || df == 10) && (Math.abs(dr) == 4 || Math.abs(dr) == 2);
+                    if (dy == 0 && !pillar) {
+                        s.add(new Step(df, dy, dr, "minecraft:stone_bricks"));
+                    } else if (pillar) {
+                        s.add(new Step(df, dy, dr, "minecraft:oak_log"));
+                    } else {
+                        s.add(new Step(df, dy, dr, "minecraft:glass"));
+                    }
+                }
+            }
+        }
+        // Luminous Hollow Stepped Glass Arch Roof (dy = 4..5)
+        for (int df = 2; df <= 10; df++) {
+            for (int dr : new int[]{-3, 3}) {
+                boolean beam = (df == 2 || df == 6 || df == 10);
+                s.add(new Step(df, 4, dr, beam ? "minecraft:oak_planks" : "minecraft:glass"));
+            }
+            if (df == 2 || df == 10) {
+                for (int dr = -2; dr <= 2; dr++) {
+                    s.add(new Step(df, 4, dr, "minecraft:glass"));
+                }
+            }
+            for (int dr = -2; dr <= 2; dr++) {
+                s.add(new Step(df, 5, dr, "minecraft:glass"));
+            }
+        }
+        s.add(new Step(6, 4, 0, "minecraft:lantern[hanging=true]"));
+        return new Blueprint("greenhouse", "9x9 玻璃阳光温室花房", s);
     }
 }

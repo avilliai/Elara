@@ -115,6 +115,8 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.FLOAT);
     private static final TrackedData<Integer> CUDDLE_SIDE =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Boolean> LAP_SITTING =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
 
     public static final int ANIM_NONE       = 0;
     public static final int ANIM_F1_1A      = 1;
@@ -165,6 +167,16 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_GAZE_SHY_PEEK    = 44;
     public static final int ANIM_GAZE_TWIRL_POSE  = 45;
     public static final int ANIM_GAZE_DUST_BRUSH  = 46;
+    // Interactive Lap Cuddle, Behind Tease & Daily 2077 Immersion Animations
+    public static final int ANIM_LAP_NESTLE            = 47;
+    public static final int ANIM_LAP_HEADPAT           = 48;
+    public static final int ANIM_LAP_TICKLE            = 49;
+    public static final int ANIM_BEHIND_POKE_STARTLE   = 50;
+    public static final int ANIM_BEHIND_HUG_SHY        = 51;
+    public static final int ANIM_GAZE_WHISPER          = 52;
+    public static final int ANIM_RAIN_SHAKE            = 53;
+    public static final int ANIM_STARGAZE_POINT        = 54;
+    public static final int ANIM_FEED_CARE             = 55;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;
@@ -294,6 +306,7 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(SWIM_PITCH, 0.0f);
         builder.add(SWIM_SPEED, 0.0f);
         builder.add(CUDDLE_SIDE, 1);
+        builder.add(LAP_SITTING, false);
     }
 
     @Override
@@ -741,6 +754,8 @@ public class ElaraEntity extends PathAwareEntity {
     public boolean isFreeSwimming() { return freeSwimming; }
     public int getCuddleSide() { return this.getDataTracker().get(CUDDLE_SIDE); }
     public void setCuddleSide(int side) { this.getDataTracker().set(CUDDLE_SIDE, side >= 0 ? 1 : -1); }
+    public boolean isLapSitting() { return this.getDataTracker().get(LAP_SITTING); }
+    public void setLapSitting(boolean v) { this.getDataTracker().set(LAP_SITTING, v); }
 
     /**
      * Genuine Free 3D Underwater Swimming &amp; Diving Controller:

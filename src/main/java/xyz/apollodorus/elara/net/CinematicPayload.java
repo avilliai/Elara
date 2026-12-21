@@ -37,6 +37,12 @@ public record CinematicPayload(
     public static final int SCENE_GAZE_HUG          = 14;
     public static final int SCENE_GAZE_HEADPAT      = 15;
     public static final int SCENE_GAZE_INTIMATE     = 16;
+    public static final int SCENE_LAP_CUDDLE        = 17;
+    public static final int SCENE_LAP_TICKLE        = 18;
+    public static final int SCENE_TEASE_REACTION    = 19;
+    public static final int SCENE_RAIN_SHELTER      = 20;
+    public static final int SCENE_STARGAZE          = 21;
+    public static final int SCENE_FEED_CARE         = 22;
 
     /** True for ambient free-look cinema framing scenes (letterbox + subtle lens depth, ZERO camera hijack!). */
     public static boolean isFreeLookScene(int sceneId) {
@@ -44,7 +50,9 @@ public record CinematicPayload(
             || sceneId == SCENE_FORM2_AWAKEN
             || sceneId == SCENE_SUNSET_MOMENT
             || sceneId == SCENE_THUNDER_CLING
-            || sceneId == SCENE_REUNION_WAVE;
+            || sceneId == SCENE_REUNION_WAVE
+            || sceneId == SCENE_RAIN_SHELTER
+            || sceneId == SCENE_STARGAZE;
     }
 
     public static final CustomPayload.Id<CinematicPayload> ID =

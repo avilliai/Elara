@@ -165,7 +165,7 @@ public class ArcaneGrimoireEntity extends Entity {
         }
 
         boolean formTwo = elara.isFormTwo();
-        int desiredCount = formTwo ? (AbilityManager.hasDomain(elara) ? 4 : 3) : 1;
+        int desiredCount = formTwo ? 3 : 1;
 
         // Trim excess books gracefully when returning from Form 2 -> Form 1
         while (fleet.size() > desiredCount) {
@@ -674,7 +674,14 @@ public class ArcaneGrimoireEntity extends Entity {
             || anim == ElaraEntity.ANIM_GAZE_HUG
             || anim == ElaraEntity.ANIM_GAZE_HEADPAT_ASK
             || anim == ElaraEntity.ANIM_HEADPAT_HAPPY
-            || anim == ElaraEntity.ANIM_GAZE_DUST_BRUSH;
+            || anim == ElaraEntity.ANIM_GAZE_DUST_BRUSH
+            || anim == ElaraEntity.ANIM_GAZE_WHISPER
+            || anim == ElaraEntity.ANIM_LAP_NESTLE
+            || anim == ElaraEntity.ANIM_LAP_HEADPAT
+            || anim == ElaraEntity.ANIM_LAP_TICKLE
+            || anim == ElaraEntity.ANIM_BEHIND_POKE_STARTLE
+            || anim == ElaraEntity.ANIM_BEHIND_HUG_SHY
+            || anim == ElaraEntity.ANIM_FEED_CARE;
     }
 
     private ElaraEntity resolveOwner(ServerWorld sw) {

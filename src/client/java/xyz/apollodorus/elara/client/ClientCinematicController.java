@@ -27,8 +27,8 @@ import xyz.apollodorus.elara.net.InteractPromptPayload;
 public final class ClientCinematicController {
     private ClientCinematicController() {}
 
-    public record CameraAdjustment(boolean active, float yaw, float pitch, float rollDeg) {
-        public static final CameraAdjustment NONE = new CameraAdjustment(false, 0f, 0f, 0f);
+    public record CameraAdjustment(boolean active, float yaw, float pitch, float rollDeg, float yOffset) {
+        public static final CameraAdjustment NONE = new CameraAdjustment(false, 0f, 0f, 0f, 0f);
     }
 
     // Active camera scene state (nanosecond monotonic clock for silky high-Hz motion)
@@ -158,28 +158,47 @@ public final class ClientCinematicController {
         }
 
         Vec3d camPos = camera.getCameraPos();
+        // Smooth seated eye-height lock (~1.15m above feet) during Lap Cuddle / Tickle!
+        // Computes exact delta against current camera height so releasing or holding Shift causes ZERO vertical snap!
+        boolean isLapScene = (sceneId == CinematicPayload.SCENE_LAP_CUDDLE || sceneId == CinematicPayload.SCENE_LAP_TICKLE);
+        float yOffset = 0.0f;
+        if (isLapScene) {
+            double currentEyeAboveFeet = camPos.y - mc.player.getLerpedPos(tickDelta).y;
+            double desiredDelta = MathHelper.clamp(1.15 - currentEyeAboveFeet, -0.58, 0.15);
+            yOffset = (float) (desiredDelta * w);
+        }
+        Vec3d effectiveCamPos = camPos.add(0.0, yOffset, 0.0);
         Vec3d targetPos = target.getLerpedPos(tickDelta).add(0.0, targetYOffset, 0.0);
-        Vec3d diff = targetPos.subtract(camPos);
+        Vec3d diff = targetPos.subtract(effectiveCamPos);
         if (diff.lengthSquared() < 1e-4) return CameraAdjustment.NONE;
 
         double horiz = Math.sqrt(diff.x * diff.x + diff.z * diff.z);
         float desiredYaw = (float) (Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
         float desiredPitch = (float) -Math.toDegrees(Math.atan2(diff.y, Math.max(1e-4, horiz)));
 
-        // Organic Cyberpunk 2077 handheld breathing micro-sway
+        // Organic Cyberpunk 2077 handheld breathing micro-sway (+ playful giggling bounce during Lap Tickle!)
         double el = elapsedSec();
         float swayScale = (sceneId == CinematicPayload.SCENE_DEATH_REVIVE) ? 1.35f : 1.0f;
         float swayYaw = (float) (Math.cos(el * 1.45) * 0.42 * swayScale);
         float swayPitch = (float) (Math.sin(el * 2.05) * 0.50 * swayScale);
         float swayRoll = (float) (Math.sin(el * 1.55) * 0.60 * swayScale);
+        if (sceneId == CinematicPayload.SCENE_LAP_TICKLE) {
+            swayYaw += (float) (Math.sin(el * 11.5) * 1.15);
+            swayPitch += (float) (Math.cos(el * 13.0) * 0.95);
+            swayRoll += (float) (Math.sin(el * 9.5) * 2.10);
+        }
 
         float blendStrength = switch (sceneId) {
             case CinematicPayload.SCENE_HAND_OFFER_GLANCE -> 0.78f * w;
             case CinematicPayload.SCENE_HAND_ARRIVE,
-                 CinematicPayload.SCENE_GAZE_INTIMATE -> 0.86f * w;
+                 CinematicPayload.SCENE_GAZE_INTIMATE,
+                 CinematicPayload.SCENE_FEED_CARE -> 0.86f * w;
             case CinematicPayload.SCENE_MORNING_WAKE,
-                 CinematicPayload.SCENE_GAZE_HEADPAT -> 0.89f * w;
-            case CinematicPayload.SCENE_BED_CUDDLE -> 0.92f * w;
+                 CinematicPayload.SCENE_GAZE_HEADPAT,
+                 CinematicPayload.SCENE_TEASE_REACTION -> 0.90f * w;
+            case CinematicPayload.SCENE_BED_CUDDLE,
+                 CinematicPayload.SCENE_LAP_CUDDLE,
+                 CinematicPayload.SCENE_LAP_TICKLE -> 0.93f * w;
             case CinematicPayload.SCENE_DEATH_REVIVE,
                  CinematicPayload.SCENE_GAZE_HUG -> 0.95f * w;
             case CinematicPayload.SCENE_UNDERWATER_KISS,
@@ -210,7 +229,7 @@ public final class ClientCinematicController {
         prevRoll = outRoll;
         prevFov = targetFovDelta * w;
         hasPrevPose = true;
-        return new CameraAdjustment(true, outYaw, outPitch, outRoll);
+        return new CameraAdjustment(true, outYaw, outPitch, outRoll, yOffset);
     }
 
     /**
@@ -386,18 +405,24 @@ public final class ClientCinematicController {
                  CinematicPayload.SCENE_GOODNIGHT_KISS,
                  CinematicPayload.SCENE_DEATH_REVIVE,
                  CinematicPayload.SCENE_GAZE_PULL_KISS -> 1.00f;
-            case CinematicPayload.SCENE_GAZE_HUG -> 0.94f;
+            case CinematicPayload.SCENE_GAZE_HUG,
+                 CinematicPayload.SCENE_LAP_CUDDLE,
+                 CinematicPayload.SCENE_LAP_TICKLE -> 0.94f;
             case CinematicPayload.SCENE_BED_CUDDLE,
                  CinematicPayload.SCENE_FORM2_AWAKEN,
                  CinematicPayload.SCENE_HAND_ARRIVE,
-                 CinematicPayload.SCENE_GAZE_HEADPAT -> 0.86f;
+                 CinematicPayload.SCENE_GAZE_HEADPAT,
+                 CinematicPayload.SCENE_TEASE_REACTION -> 0.86f;
             case CinematicPayload.SCENE_MORNING_WAKE,
                  CinematicPayload.SCENE_HAND_OFFER_GLANCE,
                  CinematicPayload.SCENE_HAND_HOLD_WALK,
-                 CinematicPayload.SCENE_GAZE_INTIMATE -> 0.76f;
+                 CinematicPayload.SCENE_GAZE_INTIMATE,
+                 CinematicPayload.SCENE_FEED_CARE -> 0.76f;
             case CinematicPayload.SCENE_SUNSET_MOMENT,
                  CinematicPayload.SCENE_THUNDER_CLING,
-                 CinematicPayload.SCENE_REUNION_WAVE -> 0.62f;
+                 CinematicPayload.SCENE_REUNION_WAVE,
+                 CinematicPayload.SCENE_RAIN_SHELTER,
+                 CinematicPayload.SCENE_STARGAZE -> 0.64f;
             default -> 0.80f;
         };
     }
@@ -407,12 +432,18 @@ public final class ClientCinematicController {
             case CinematicPayload.SCENE_UNDERWATER_KISS -> 0x66E0FF;
             case CinematicPayload.SCENE_DEATH_REVIVE -> 0xFFE082;
             case CinematicPayload.SCENE_FORM2_AWAKEN -> 0x7BC6FF;
-            case CinematicPayload.SCENE_THUNDER_CLING -> 0x8BA8FF;
+            case CinematicPayload.SCENE_THUNDER_CLING,
+                 CinematicPayload.SCENE_RAIN_SHELTER -> 0x8BA8FF;
+            case CinematicPayload.SCENE_STARGAZE -> 0x9E96FF;
             case CinematicPayload.SCENE_SUNSET_MOMENT -> 0xFFAE70;
             case CinematicPayload.SCENE_GAZE_PULL_KISS,
-                 CinematicPayload.SCENE_GAZE_HUG -> 0xFFA3B8;
+                 CinematicPayload.SCENE_GAZE_HUG,
+                 CinematicPayload.SCENE_LAP_CUDDLE,
+                 CinematicPayload.SCENE_LAP_TICKLE -> 0xFFA3B8;
             case CinematicPayload.SCENE_GAZE_HEADPAT,
-                 CinematicPayload.SCENE_GAZE_INTIMATE -> 0xFFD2A6;
+                 CinematicPayload.SCENE_GAZE_INTIMATE,
+                 CinematicPayload.SCENE_TEASE_REACTION,
+                 CinematicPayload.SCENE_FEED_CARE -> 0xFFD2A6;
             case CinematicPayload.SCENE_HAND_OFFER_GLANCE,
                  CinematicPayload.SCENE_HAND_HOLD_WALK,
                  CinematicPayload.SCENE_HAND_ARRIVE,

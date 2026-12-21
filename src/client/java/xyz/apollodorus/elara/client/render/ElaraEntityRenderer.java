@@ -40,6 +40,7 @@ public class ElaraEntityRenderer
         state.sleeping = entity.getPose() == EntityPose.SLEEPING;
         state.cuddleSleeping = entity.isCuddleSleeping();
         state.cuddleSide = entity.getCuddleSide();
+        state.lapSitting = entity.isLapSitting();
         state.swimmingDive = entity.isSwimmingDive();
         state.swimPitch = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimPitch, entity.clientSwimPitch);
         state.swimSpeed = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimSpeed, entity.clientSwimSpeed);
@@ -55,6 +56,10 @@ public class ElaraEntityRenderer
             matrices.translate(0.0f, 0.22f, -0.62f);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(86.0f));
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.cuddleSide * 38.0f));
+        } else if (state.lapSitting && !state.formTwo) {
+            // Cozy seated/nestled posture tucked warmly in the player's lap!
+            matrices.translate(0.0f, -0.52f, 0.0f);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f));
         } else if (state.swimmingDive && !state.formTwo && state.animId != ElaraEntity.ANIM_UNDERWATER_KISS) {
             // Dynamic free 3D underwater diving posture: glides smoothly along real 3D dive/climb pitch,
             // easing gently upright into buoyant mermaid hover when slowing down!

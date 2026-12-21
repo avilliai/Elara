@@ -133,7 +133,14 @@ public class ElaraMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(AbilityManager::onServerTick);
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (world.isClient() || !ConfigManager.get().behavior.assistOwnerAttacks) return ActionResult.PASS;
+            if (world.isClient()) return ActionResult.PASS;
+            // Zero-damage playful left-click interactions on Elara (Lap Tickle & Behind-the-Back Shoulder Poke!)
+            if (entity instanceof ElaraEntity comp && comp.isOwner(player) && player instanceof ServerPlayerEntity sp) {
+                if (xyz.apollodorus.elara.entity.CompanionImmersionManager.tryHandleOwnerLeftClickTease(sp, comp)) {
+                    return ActionResult.FAIL; // Cancels attack damage cleanly!
+                }
+            }
+            if (!ConfigManager.get().behavior.assistOwnerAttacks) return ActionResult.PASS;
             if (!(entity instanceof LivingEntity living) || entity instanceof PlayerEntity) return ActionResult.PASS;
             double reach = ConfigManager.get().behavior.guardRadius + 8.0;
             for (ElaraEntity comp : ElaraEntity.ACTIVE) {

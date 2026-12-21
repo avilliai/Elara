@@ -149,8 +149,8 @@ public class CompanionTaskScreen extends Screen {
             {"自由逛逛", "explore", "roam", "56"},
             {"前方探路", "explore", "scout", "72"},
             {"自主清剿", "explore", "raid", "80"},
-            {"建小木屋", "build", "cabin", "0"},
-            {"建瞭望塔", "build", "tower", "0"},
+            {"现代别墅", "build", "modern_villa", "0"},
+            {"精致木屋", "build", "cozy_cottage", "0"},
             {"驻守",     "guard", "", "1"},
             {"跟随",     "follow", "", "1"}
         };

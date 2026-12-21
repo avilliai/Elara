@@ -23,7 +23,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.Vec3d;
-import xyz.apollodorus.elara.ai.SpeechBus;
+import xyz.apollodorus.elara.ai.DynamicCompanionLines;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.config.ElaraConfig;
 import xyz.apollodorus.elara.entity.ElaraEntity;
@@ -133,7 +133,7 @@ public final class MomModeSupport {
             sw.spawnParticles(ParticleTypes.END_ROD, owner.getX(), owner.getY() + 0.3, owner.getZ(), 6, 0.4, 0.15, 0.4, 0.02);
             ElaraCombatEngine.playSfx(sw, owner.getX(), owner.getY(), owner.getZ(),
                 SoundEvents.ENTITY_PHANTOM_FLAP, SoundCategory.PLAYERS, 0.75f, 1.55f);
-            speakThrottled(elara, st, now, pick(elara, FALL_LINES));
+            speakThrottled(elara, st, now, "mom_fall", "玩家从高处坠落，你瞬间给他套上缓降托住他");
         }
 
         // 2. Sprint Assist — Speed + Jump Boost after ~1s of real sprinting (independent 30s CD)
@@ -148,7 +148,7 @@ public final class MomModeSupport {
                 ElaraCombatEngine.playSfx(sw, owner.getX(), owner.getY(), owner.getZ(),
                     SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.55f, 1.75f);
                 if (now - st.lastBuffSpeechTick >= 600L) {
-                    speakThrottled(elara, st, now, pick(elara, SPRINT_LINES));
+                    speakThrottled(elara, st, now, "mom_sprint", "玩家正在全力奔跑赶路，你顺手给他加了速度与跳跃提升");
                 }
             }
         } else {
@@ -175,7 +175,9 @@ public final class MomModeSupport {
                 ElaraCombatEngine.playSfx(sw, owner.getX(), owner.getY(), owner.getZ(),
                     burning ? SoundEvents.BLOCK_FIRE_EXTINGUISH : SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE,
                     SoundCategory.PLAYERS, 0.85f, 1.55f);
-                speakThrottled(elara, st, now, pick(elara, burning ? PURIFY_FIRE_LINES : PURIFY_DEBUFF_LINES));
+                speakThrottled(elara, st, now,
+                    burning ? "mom_purify_fire" : "mom_purify_debuff",
+                    burning ? "玩家身上着火了，你帮他迅速扑灭" : "玩家中了负面状态，你帮他净化清除并护住3秒");
             }
         }
 
@@ -194,7 +196,7 @@ public final class MomModeSupport {
             sw.spawnParticles(new DustParticleEffect(0xFFE082, 1.25f), owner.getX(), owner.getY() + 1.0, owner.getZ(), 18, 0.55, 0.5, 0.55, 0.03);
             ElaraCombatEngine.playSfx(sw, owner.getX(), owner.getY(), owner.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.9f, 1.5f);
-            speakThrottled(elara, st, now, pick(elara, HEAL_LINES));
+            speakThrottled(elara, st, now, "mom_heal", "玩家血量很低快见底了，你心疼又着急地帮他套上满血回复和抗性");
         }
     }
 
@@ -269,7 +271,7 @@ public final class MomModeSupport {
         sw.spawnParticles(new DustParticleEffect(0xFFE082, 1.5f), pPos.x, pPos.y + 1.0, pPos.z, 24, 0.8, 0.6, 0.8, 0.05);
         ElaraCombatEngine.playSfx(sw, pPos.x, pPos.y, pPos.z,
             SoundEvents.ITEM_TOTEM_USE, SoundCategory.PLAYERS, 0.85f, 1.15f);
-        SpeechBus.speak(savior, pick(savior, REVIVE_LINES));
+        DynamicCompanionLines.speak(savior, "mom_revive", "玩家被怪物打到濒死，你冲上前接住并把怪物震开原地救回了他，又后怕又心疼");
         return true;
     }
 
@@ -334,13 +336,9 @@ public final class MomModeSupport {
         }
     }
 
-    private static void speakThrottled(ElaraEntity elara, OwnerSupportState st, long now, String line) {
+    private static void speakThrottled(ElaraEntity elara, OwnerSupportState st, long now, String eventKey, String hint) {
         if (now - st.lastBuffSpeechTick < 140L) return;
         st.lastBuffSpeechTick = now;
-        SpeechBus.speak(elara, line);
-    }
-
-    private static String pick(ElaraEntity elara, String[] lines) {
-        return lines[elara.getRandom().nextInt(lines.length)];
+        DynamicCompanionLines.speak(elara, eventKey, hint);
     }
 }
