@@ -1,8 +1,13 @@
 package xyz.apollodorus.elara.entity;
 
+import net.minecraft.block.AbstractFurnaceBlock;
 import net.minecraft.block.BedBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.CampfireBlock;
+import net.minecraft.block.StairsBlock;
+import net.minecraft.block.enums.BedPart;
+import net.minecraft.block.enums.BlockHalf;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.FoodComponent;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
@@ -15,11 +20,13 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.state.property.Properties;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -91,13 +98,23 @@ public final class CompanionImmersionManager {
         BEHIND_POKE_STARTLE,
         BEHIND_BACK_HUG,
         // Caring Meal Handoff
-        HUNGER_FEED
+        HUNGER_FEED,
+        // Cozy Home & Girlfriend Idle Living Scenes (Bed Duck-Sit, Daytime Nap, Book Reading, Hearth, Window, Flower, Bench!)
+        HOME_BED_DUCK_SIT,
+        HOME_DAY_NAP,
+        IDLE_READ_BOOK,
+        HOME_WARM_HANDS,
+        HOME_WINDOW_GAZE,
+        IDLE_SMELL_FLOWER,
+        HOME_BENCH_SIT
     }
 
     /** Built-in cooldown between mutual-gaze reactions (24s — varied, never loops on continuous staring!). */
     private static final long GAZE_INTERACTION_COOLDOWN_TICKS = 480L;
     /** Built-in cooldown between behind-the-back tease reactions (16s). */
     private static final long BEHIND_TEASE_COOLDOWN_TICKS = 320L;
+    /** Built-in cooldown after finishing a cozy home/idle living scene (12s). */
+    private static final long COZY_IDLE_COOLDOWN_TICKS = 240L;
     /** Temporary smooth 1-block auto-step modifier while Elara leads the player hand-in-hand (hands-free walking!). */
     private static final Identifier HAND_HOLD_STEP_ID = Identifier.of(ElaraMod.MOD_ID, "hand_hold_step");
 
@@ -158,6 +175,27 @@ public final class CompanionImmersionManager {
         boolean wasThundering = false;
         boolean wasInRain = false;
         int idleCycleIndex = 0;
+        // Cozy Home / Idle Living Scene state
+        boolean cozySettled = false;
+        boolean cozyReadingOnBed = false;
+        boolean showingCozyPrompt = false;
+        Vec3d cozyExitSpot = null;
+        float cozyFacingYaw = 0.0f;
+        long lastCozyIdleEndTick = Long.MIN_VALUE / 2;
+        long lastCozyScanTick = 0L;
+        long lastCozyPromptTick = 0L;
+        long lastCozyInteractTick = Long.MIN_VALUE / 2;
+        int cozyWalkTicks = 0;
+    }
+
+    private static boolean isCozyIdleScene(Scene sc) {
+        return sc == Scene.HOME_BED_DUCK_SIT
+            || sc == Scene.HOME_DAY_NAP
+            || sc == Scene.IDLE_READ_BOOK
+            || sc == Scene.HOME_WARM_HANDS
+            || sc == Scene.HOME_WINDOW_GAZE
+            || sc == Scene.IDLE_SMELL_FLOWER
+            || sc == Scene.HOME_BENCH_SIT;
     }
 
     public static void cleanup(UUID elaraUuid) {
@@ -211,6 +249,66 @@ public final class CompanionImmersionManager {
             ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 0.9, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.72f, 1.92f);
             DynamicCompanionLines.speak(elara, "lap_tickle", "她正乖乖躺在你怀里，你突然坏心眼地挠她腰窝痒痒，她笑得缩成一团求饶");
+            return true;
+        }
+
+        // 1b. Playful Zero-Damage Tease during Cozy Home / Bed / Nap / Book Reading scenes!
+        if (s.scene == Scene.HOME_BED_DUCK_SIT && s.cozySettled) {
+            if (now - s.lastCozyInteractTick < 28L) return true;
+            s.lastCozyInteractTick = now;
+            s.sceneStartTick = now;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            facePoint(elara, owner.getEyePos());
+            elara.playAnim(ElaraEntity.ANIM_BED_DUCK_SIT_POKE, 40);
+            elara.addAffection(1);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_TEASE_REACTION, 38, 0.98f, -6.5f, -2.0f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.25, elara.getZ(), 3, 0.25, 0.15, 0.25, 0.02);
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.0, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.82f);
+            DynamicCompanionLines.speak(elara, "bed_duck_sit_poke", "你正乖乖在床上鸭子坐发呆，玩家凑过来坏心眼戳你脸蛋，你捂着脸鼓起腮帮子抱怨");
+            return true;
+        }
+        if (s.scene == Scene.HOME_DAY_NAP && s.cozySettled) {
+            owner.swingHand(Hand.MAIN_HAND, true);
+            endScene(elara, owner, s);
+            facePoint(elara, owner.getEyePos());
+            elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 40);
+            elara.addAffection(1);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_TEASE_REACTION, 42, 1.46f, -6.8f, -2.2f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.85, elara.getZ(), 4, 0.25, 0.18, 0.25, 0.02);
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.3, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.50f);
+            DynamicCompanionLines.speak(elara, "day_nap_wake_tease", "大白天在床上正睡得迷迷糊糊，被玩家坏心眼捏脸叫醒，你睡眼惺忪伸懒腰撒娇抱怨");
+            return true;
+        }
+        if (s.scene == Scene.IDLE_READ_BOOK) {
+            owner.swingHand(Hand.MAIN_HAND, true);
+            endScene(elara, owner, s);
+            facePoint(elara, owner.getEyePos());
+            elara.playAnim(ElaraEntity.ANIM_BEHIND_POKE_STARTLE, 42);
+            elara.addAffection(1);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_TEASE_REACTION, 42, 1.46f, -6.5f, -2.0f, true));
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.3, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.68f, 1.78f);
+            DynamicCompanionLines.speak(elara, "idle_read_tease", "你正专心看悬浮在面前的魔导书，玩家突然坏心眼拍书吓你一跳，你吓得小跳一下嗔怪他");
+            return true;
+        }
+        if (isCozyIdleScene(s.scene) && s.cozySettled) {
+            if (now - s.lastCozyInteractTick < 28L) return true;
+            s.lastCozyInteractTick = now;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            endScene(elara, owner, s);
+            facePoint(elara, owner.getEyePos());
+            elara.playAnim(ElaraEntity.ANIM_BEHIND_POKE_STARTLE, 38);
+            elara.addAffection(1);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_TEASE_REACTION, 38, 1.46f, -6.2f, -2.0f, true));
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.3, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.80f);
+            DynamicCompanionLines.speak(elara, "home_cozy_poke", "你在家里悠闲发呆时被玩家轻轻戳了一下逗弄，你吓了一小跳扭头娇嗔抱怨");
             return true;
         }
 
@@ -335,6 +433,73 @@ public final class CompanionImmersionManager {
             return true;
         }
 
+        // Interactive Cozy Home / Bed Duck-Sit / Daytime Nap / Book Reading Right-Click! (Shift+Right-Click still opens backpack!)
+        if (s.scene == Scene.HOME_BED_DUCK_SIT && s.cozySettled) {
+            if (now - s.lastCozyInteractTick < 26L) return true;
+            s.lastCozyInteractTick = now;
+            s.sceneStartTick = now;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            facePoint(elara, owner.getEyePos());
+            elara.playAnim(ElaraEntity.ANIM_LAP_HEADPAT, 44);
+            elara.addAffection(2);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_GAZE_HEADPAT, 44, 0.96f, -7.8f, 2.2f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.32, elara.getZ(), 6, 0.28, 0.15, 0.28, 0.03);
+            sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.95f), elara.getX(), elara.getY() + 1.18, elara.getZ(), 8, 0.28, 0.15, 0.28, 0.02);
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.0, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.70f, 1.66f);
+            DynamicCompanionLines.speak(elara, "bed_duck_sit_pat", "你正乖乖在床上鸭子坐，玩家走到床边温柔摸你的头陪你，你开心地眯眼蹭他手心");
+            return true;
+        }
+        if (s.scene == Scene.HOME_DAY_NAP && s.cozySettled) {
+            if (now - s.lastCozyInteractTick < 28L) return true;
+            s.lastCozyInteractTick = now;
+            s.sceneStartTick = now;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            elara.playAnim(ElaraEntity.ANIM_DAY_NAP_TUCK, 44);
+            elara.addAffection(2);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 46, 0.42f, -6.5f, 1.8f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 0.65, elara.getZ(), 5, 0.28, 0.15, 0.28, 0.02);
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 0.6, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.58f, 1.48f);
+            DynamicCompanionLines.speak(elara, "day_nap_tuck", "你大白天在床上蜷着午睡，玩家轻轻帮你掖被子摸头，你没醒过来只是舒服地呢喃了一句梦话");
+            return true;
+        }
+        if (s.scene == Scene.IDLE_READ_BOOK) {
+            if (now - s.lastCozyInteractTick < 28L) return true;
+            s.lastCozyInteractTick = now;
+            s.sceneStartTick = now;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            facePoint(elara, owner.getEyePos());
+            elara.addAffection(1);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_GAZE_INTIMATE, 44, 1.44f, -5.8f, 1.6f, true));
+            sw.spawnParticles(ParticleTypes.ENCHANT, elara.getX(), elara.getY() + 1.4, elara.getZ(), 8, 0.35, 0.25, 0.35, 0.25);
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.85, elara.getZ(), 3, 0.25, 0.15, 0.25, 0.02);
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.3, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.62f);
+            DynamicCompanionLines.speak(elara, "idle_read_share", "玩家凑过来好奇看你正在读的悬浮魔导书，你笑眯眯地拉他靠过来一起分享书里好玩的内容");
+            return true;
+        }
+        if (isCozyIdleScene(s.scene) && s.cozySettled) {
+            if (now - s.lastCozyInteractTick < 26L) return true;
+            s.lastCozyInteractTick = now;
+            s.sceneStartTick = now;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            facePoint(elara, owner.getEyePos());
+            elara.addAffection(1);
+            float focusY = elara.getIdlePosture() == ElaraEntity.POSTURE_BENCH_SIT ? 1.06f
+                : (elara.getIdlePosture() == ElaraEntity.POSTURE_CROUCH_COZY ? 1.24f : 1.44f);
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_GAZE_HEADPAT, 42, focusY, -6.5f, 1.8f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + focusY + 0.35, elara.getZ(), 5, 0.28, 0.15, 0.28, 0.02);
+            ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.1, elara.getZ(),
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.65f);
+            DynamicCompanionLines.speak(elara, "home_cozy_pat", "你正在家里悠闲烤手/看风景/坐台阶晃腿/闻花，玩家走过来温柔摸摸你的头陪你一起发呆");
+            return true;
+        }
+
         // Interactive Behind-the-Back Surprise Hug (only when right behind her back & not sneaking; Shift+Right-Click ALWAYS opens backpack!)
         if (s.scene == Scene.NONE && !elara.isFormTwo() && elara.getTarget() == null && !elara.isSleeping()
                 && !elara.isFreeSwimming() && isOwnerBehindElara(elara, owner)
@@ -418,17 +583,21 @@ public final class CompanionImmersionManager {
         long now = sw.getTime();
         State s = STATES.computeIfAbsent(elara.getUuid(), k -> new State());
 
-        // Combat / danger safety abort: never interfere with fighting or trap the player!
+        // Combat / danger / active work safety abort: never interfere with fighting, tasks, or trap the player!
+        boolean hasWorkJob = elara.getTask() != null || elara.getActiveBuildJob() != null
+            || elara.getActiveSmeltJob() != null || elara.getExpedition() != null || elara.getStationDuty() != null;
         boolean inDanger = elara.getTarget() != null || owner.hurtTime > 0 || elara.isFormTwo();
-        if (inDanger && s.scene != Scene.NONE && s.scene != Scene.UNDERWATER_KISS) {
+        if ((inDanger && s.scene != Scene.NONE && s.scene != Scene.UNDERWATER_KISS)
+                || (hasWorkJob && isCozyIdleScene(s.scene))) {
             endScene(elara, owner, s);
         }
 
         // 1. PRIORITY #1: Underwater Oxygen Rescue Kiss (ZERO COOLDOWN!)
-        if (s.scene == Scene.NONE && !elara.isFormTwo()
+        if ((s.scene == Scene.NONE || isCozyIdleScene(s.scene)) && !elara.isFormTwo()
                 && owner.isSubmergedInWater() && !owner.isCreative()
                 && owner.getAir() <= (int) (owner.getMaxAir() * 0.36f)
                 && elara.squaredDistanceTo(owner) <= 28.0 * 28.0) {
+            if (s.scene != Scene.NONE) endScene(elara, owner, s);
             startUnderwaterKiss(sw, elara, owner, s, now);
             return;
         }
@@ -436,6 +605,7 @@ public final class CompanionImmersionManager {
         // 2. Owner Sleep Detection -> Goodnight Kiss + Side-by-Side Bed Cuddle + Morning Wake & Breakfast!
         boolean sleepingNow = owner.isSleeping();
         if (sleepingNow && !s.ownerWasSleeping && !inDanger && elara.squaredDistanceTo(owner) <= 28.0 * 28.0) {
+            if (isCozyIdleScene(s.scene)) endScene(elara, owner, s);
             startGoodnightKiss(sw, elara, owner, s, now);
         } else if (!sleepingNow && s.ownerWasSleeping) {
             if (s.sleptTogether || s.scene == Scene.GOODNIGHT_KISS || s.scene == Scene.BED_CUDDLE) {
@@ -468,12 +638,21 @@ public final class CompanionImmersionManager {
         }
 
         // 5. Nighttime Home Bedtime Hand-Hold Invitation
-        if (!inDanger && !sleepingNow && !owner.isSubmergedInWater() && elara.getTask() == null) {
+        if (!inDanger && !sleepingNow && !owner.isSubmergedInWater() && !hasWorkJob) {
             maybeTriggerNightBedtimeInvite(sw, elara, owner, s, now);
         }
 
-        // 6. Daily Interactive 2077 Moments (Mutual Gaze, Behind-Tease Prompt, Rain Shelter, Stargaze, Hunger Feed!)
-        if (!inDanger && !sleepingNow && elara.getTask() == null && !elara.isSleeping()) {
+        // 6. Cozy Home & Girlfriend Idle Living Scenes (Bed Duck-Sit, Daytime Bed Nap, Casual Grimoire Reading,
+        //    Fireplace Hand-Warming, Window Daydream, Flower Smelling, Bench Leg-Swing!)
+        if (s.scene == Scene.NONE && !inDanger && !sleepingNow && !hasWorkJob && !elara.isSleeping()
+                && !elara.isFreeSwimming() && !elara.isTouchingWater() && !owner.isSubmergedInWater()) {
+            if (maybeStartCozyIdleActivity(sw, elara, owner, s, now)) {
+                return;
+            }
+        }
+
+        // 7. Daily Interactive 2077 Moments (Mutual Gaze, Behind-Tease Prompt, Rain Shelter, Stargaze, Hunger Feed!)
+        if (!inDanger && !sleepingNow && !hasWorkJob && !elara.isSleeping()) {
             tickDailyGalgameMoments(sw, elara, owner, s, now);
         }
     }
@@ -935,6 +1114,10 @@ public final class CompanionImmersionManager {
             case GAZE_DUST_BRUSH, GAZE_WHISPER_EAR -> tickGazeCloseStep(sw, elara, owner, s, now);
             case BEHIND_BACK_HUG -> tickBehindBackHug(sw, elara, owner, s, now);
             case GAZE_POUT_SCOLD, GAZE_SHY_PEEK, BEHIND_POKE_STARTLE, HUNGER_FEED -> tickGazeStandingReaction(sw, elara, owner, s, now);
+            case HOME_BED_DUCK_SIT -> tickHomeBedDuckSit(sw, elara, owner, s, now);
+            case HOME_DAY_NAP -> tickHomeDayNap(sw, elara, owner, s, now);
+            case IDLE_READ_BOOK -> tickIdleReadBook(sw, elara, owner, s, now);
+            case HOME_WARM_HANDS, HOME_WINDOW_GAZE, IDLE_SMELL_FLOWER, HOME_BENCH_SIT -> tickCozyFurnitureScene(sw, elara, owner, s, now);
             default -> {}
         }
     }
@@ -1260,10 +1443,22 @@ public final class CompanionImmersionManager {
     }
 
     private static void endScene(ElaraEntity elara, ServerPlayerEntity owner, State s) {
+        boolean wasCozy = isCozyIdleScene(s.scene);
+        Vec3d exitSpot = s.cozyExitSpot;
+        boolean wasElevatedSit = s.cozySettled && (s.scene == Scene.HOME_BED_DUCK_SIT
+            || s.scene == Scene.HOME_DAY_NAP || s.scene == Scene.HOME_BENCH_SIT);
         s.scene = Scene.NONE;
         s.targetPos = null;
         s.kissDir = null;
         s.lapAnchorOwnerPos = null;
+        s.cozySettled = false;
+        s.cozyReadingOnBed = false;
+        s.showingCozyPrompt = false;
+        s.cozyExitSpot = null;
+        s.cozyWalkTicks = 0;
+        if (wasCozy && elara.getEntityWorld() != null) {
+            s.lastCozyIdleEndTick = elara.getEntityWorld().getTime();
+        }
         s.holdHandAssist.reset();
         s.holdHandStuckTicks = 0;
         s.showingBehindPrompt = false;
@@ -1271,7 +1466,13 @@ public final class CompanionImmersionManager {
         elara.setLeadingChest(false);
         elara.setCuddleSleeping(false);
         elara.setLapSitting(false);
+        elara.setIdlePosture(ElaraEntity.POSTURE_NONE);
         if (!elara.isFormTwo() && !elara.isFreeSwimming()) elara.setNoGravity(false);
+        if (wasElevatedSit && exitSpot != null) {
+            elara.setPosition(exitSpot.x, exitSpot.y, exitSpot.z);
+            elara.setVelocity(Vec3d.ZERO);
+            elara.velocityDirty = true;
+        }
         if (owner != null) {
             removeHandHoldStepBoost(owner);
             ElaraPlatform.sendToPlayer(owner, CinematicPayload.clear());
@@ -1280,6 +1481,489 @@ public final class CompanionImmersionManager {
         if (elara.getTask() == null && !elara.isSleeping()) {
             elara.setActivity("闲着");
         }
+    }
+
+    // ==================== COZY HOME & GIRLFRIEND IDLE LIVING ENGINE ====================
+    // Bed Duck-Sit (鸭子坐 / 床上看书), Daytime Lazy Bed Nap, Casual Grimoire Reading Anywhere,
+    // Hearth Hand-Warming, Window Daydream, Flower Smelling & Bench Leg-Swinging!
+
+    private static boolean maybeStartCozyIdleActivity(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        if (now - s.lastCozyScanTick < 20L) return false; // evaluate once per second
+        s.lastCozyScanTick = now;
+        if (now - s.lastCozyIdleEndTick < COZY_IDLE_COOLDOWN_TICKS) return false;
+        if (elara.getAnimId() != ElaraEntity.ANIM_NONE) return false;
+        // Wait until owner is paused or loitering nearby (don't start napping while sprinting across biomes!)
+        if (elara.isFollowing() && !elara.isOwnerStationary() && elara.squaredDistanceTo(owner) > 8.5 * 8.5) return false;
+        if (elara.squaredDistanceTo(owner) > 22.0 * 22.0) return false;
+
+        // Locate nearest bed (works near set_home OR anywhere indoors with a bed!)
+        BlockPos elaraPos = elara.getBlockPos();
+        BlockPos nearBed = WorkUtil.findNearestBlock(sw, elaraPos, 12, st -> st.isIn(BlockTags.BEDS), Collections.emptySet());
+        if (nearBed == null && elara.getHomePos() != null && elara.getHomePos().getSquaredDistance(elaraPos) <= 22 * 22) {
+            nearBed = WorkUtil.findNearestBlock(sw, elara.getHomePos(), 14, st -> st.isIn(BlockTags.BEDS), Collections.emptySet());
+        }
+
+        double bedDistSq = nearBed != null ? elara.squaredDistanceTo(Vec3d.ofCenter(nearBed)) : Double.MAX_VALUE;
+        boolean veryCloseToBed = nearBed != null && bedDistSq <= 6.5 * 6.5;
+        boolean atHomeOrNearBed = nearBed != null && bedDistSq <= 14.0 * 14.0;
+        var rng = elara.getRandom();
+
+        // High trigger rate when standing close to a bed so bed duck-sit / daytime nap happen naturally & often!
+        double rollChance = veryCloseToBed ? 0.16 : (atHomeOrNearBed ? 0.08 : 0.045);
+        if (rng.nextDouble() > rollChance) return false;
+
+        if (veryCloseToBed || atHomeOrNearBed) {
+            int pick = rng.nextInt(100);
+            int duckCut = veryCloseToBed ? 44 : 32;
+            int napCut  = veryCloseToBed ? 74 : 54;
+            int bookCut = veryCloseToBed ? 86 : 72;
+
+            if (pick < duckCut && nearBed != null) {
+                return beginHomeBedDuckSit(sw, elara, s, nearBed, now);
+            }
+            if (pick < napCut && nearBed != null) {
+                return beginHomeDayNap(sw, elara, s, nearBed, now);
+            }
+            if (pick < bookCut) {
+                return beginIdleReadBook(sw, elara, s, now);
+            }
+            // Otherwise pick one of the cozy home furniture / garden living activities nearby!
+            if (tryStartNearestCozySpot(sw, elara, s, elaraPos, now)) return true;
+            return beginIdleReadBook(sw, elara, s, now);
+        }
+
+        // Outdoors / away from home: casual Grimoire reading (65%) or smelling nearby flowers / warming by campfire!
+        if (rng.nextInt(100) < 65) {
+            return beginIdleReadBook(sw, elara, s, now);
+        }
+        if (tryStartNearestCozySpot(sw, elara, s, elaraPos, now)) return true;
+        return beginIdleReadBook(sw, elara, s, now);
+    }
+
+    private static boolean beginHomeBedDuckSit(ServerWorld sw, ElaraEntity elara, State s, BlockPos bedPos, long now) {
+        BlockPos headPos = resolveBedHead(sw, bedPos);
+        if (headPos == null) return false;
+        s.scene = Scene.HOME_BED_DUCK_SIT;
+        s.sceneStartTick = now;
+        s.sceneDuration = 520 + elara.getRandom().nextInt(360); // 26~44s
+        s.targetPos = headPos.toImmutable();
+        s.cozySettled = false;
+        s.cozyReadingOnBed = elara.getRandom().nextBoolean(); // 50% cute 鸭子坐, 50% 鸭子坐看她的魔导书!
+        s.cozyWalkTicks = 0;
+        s.cozyExitSpot = null;
+        elara.setActivity(s.cozyReadingOnBed ? "准备去床上看会儿书" : "准备去床上坐会儿");
+        return true;
+    }
+
+    private static boolean beginHomeDayNap(ServerWorld sw, ElaraEntity elara, State s, BlockPos bedPos, long now) {
+        BlockPos headPos = resolveBedHead(sw, bedPos);
+        if (headPos == null) return false;
+        s.scene = Scene.HOME_DAY_NAP;
+        s.sceneStartTick = now;
+        s.sceneDuration = 640 + elara.getRandom().nextInt(460); // 32~55s cozy daytime nap!
+        s.targetPos = headPos.toImmutable();
+        s.cozySettled = false;
+        s.cozyWalkTicks = 0;
+        s.cozyExitSpot = null;
+        elara.setActivity("犯困了，准备去床上眯一会儿");
+        return true;
+    }
+
+    private static boolean beginIdleReadBook(ServerWorld sw, ElaraEntity elara, State s, long now) {
+        s.scene = Scene.IDLE_READ_BOOK;
+        s.sceneStartTick = now;
+        s.sceneDuration = 340 + elara.getRandom().nextInt(260); // 17~30s calm reading!
+        s.cozySettled = true;
+        s.cozyWalkTicks = 0;
+        s.cozyExitSpot = null;
+        elara.getNavigation().stop();
+        elara.playAnim(ElaraEntity.ANIM_IDLE_READ_TURN, s.sceneDuration);
+        elara.setActivity("正安静地翻看魔导书");
+        if (elara.getRandom().nextInt(100) < 55) {
+            DynamicCompanionLines.speak(elara, "idle_read_start", "空闲无事时你召唤出自己的悬浮魔导书安静翻看，自言自语一句轻松可爱的话");
+        }
+        return true;
+    }
+
+    private static boolean tryStartNearestCozySpot(ServerWorld sw, ElaraEntity elara, State s, BlockPos origin, long now) {
+        List<Scene> candidates = new ArrayList<>();
+        BlockPos hearth = findHearthSpot(sw, origin, 9);
+        BlockPos window = findWindowSpot(sw, origin, 9);
+        BlockPos flower = findFlowerSpot(sw, origin, 9);
+        BlockPos bench  = findBenchSeatSpot(sw, origin, 9);
+        if (hearth != null) candidates.add(Scene.HOME_WARM_HANDS);
+        if (window != null) candidates.add(Scene.HOME_WINDOW_GAZE);
+        if (flower != null) candidates.add(Scene.IDLE_SMELL_FLOWER);
+        if (bench  != null) candidates.add(Scene.HOME_BENCH_SIT);
+        if (candidates.isEmpty()) return false;
+
+        Scene picked = candidates.get(elara.getRandom().nextInt(candidates.size()));
+        BlockPos target = switch (picked) {
+            case HOME_WARM_HANDS -> hearth;
+            case HOME_WINDOW_GAZE -> window;
+            case IDLE_SMELL_FLOWER -> flower;
+            case HOME_BENCH_SIT -> bench;
+            default -> null;
+        };
+        if (target == null) return false;
+
+        s.scene = picked;
+        s.sceneStartTick = now;
+        s.sceneDuration = 300 + elara.getRandom().nextInt(220); // 15~26s
+        s.targetPos = target.toImmutable();
+        s.cozySettled = false;
+        s.cozyWalkTicks = 0;
+        s.cozyExitSpot = null;
+        elara.setActivity(switch (picked) {
+            case HOME_WARM_HANDS -> "过去烤烤手取暖";
+            case HOME_WINDOW_GAZE -> "去窗边发会儿呆";
+            case IDLE_SMELL_FLOWER -> "过去闻闻花香";
+            case HOME_BENCH_SIT -> "找个台阶坐会儿";
+            default -> "悠闲放松中";
+        });
+        return true;
+    }
+
+    private static void tickHomeBedDuckSit(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        if (s.targetPos == null || !sw.getBlockState(s.targetPos).isIn(BlockTags.BEDS)) {
+            endScene(elara, owner, s);
+            return;
+        }
+        if (elara.isFollowing() && elara.squaredDistanceTo(owner) > 16.5 * 16.5) {
+            endScene(elara, owner, s);
+            elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 26);
+            return;
+        }
+
+        if (!s.cozySettled) {
+            Vec3d bedCenter = Vec3d.ofCenter(s.targetPos);
+            if (++s.cozyWalkTicks > 95) {
+                endScene(elara, owner, s);
+                return;
+            }
+            if (elara.squaredDistanceTo(bedCenter) > 2.3 * 2.3) {
+                if (s.cozyWalkTicks % 8 == 1) {
+                    elara.getNavigation().startMovingTo(bedCenter.x, bedCenter.y, bedCenter.z, ConfigManager.get().behavior.moveSpeed * 0.92);
+                }
+                elara.getLookControl().lookAt(bedCenter);
+                return;
+            }
+            // Hop adorably onto the soft center of the quilt in 鸭子坐 (W-sit)!
+            s.cozySettled = true;
+            s.sceneStartTick = now;
+            s.cozyExitSpot = findBestBedsideSpot(sw, s.targetPos, owner);
+            BlockState bedSt = sw.getBlockState(s.targetPos);
+            Direction bedFacing = bedSt.contains(BedBlock.FACING) ? bedSt.get(BedBlock.FACING) : Direction.NORTH;
+            double midX = s.targetPos.getX() + 0.5 - bedFacing.getOffsetX() * 0.45;
+            double midY = s.targetPos.getY() + 0.5625;
+            double midZ = s.targetPos.getZ() + 0.5 - bedFacing.getOffsetZ() * 0.45;
+            elara.getNavigation().stop();
+            elara.setNoGravity(true);
+            elara.setPosition(midX, midY, midZ);
+            elara.setVelocity(Vec3d.ZERO);
+            elara.velocityDirty = true;
+            elara.setIdlePosture(ElaraEntity.POSTURE_BED_DUCK_SIT);
+
+            if (elara.squaredDistanceTo(owner) <= 10.0 * 10.0) {
+                facePoint(elara, owner.getEyePos());
+                s.cozyFacingYaw = elara.getYaw();
+            } else {
+                s.cozyFacingYaw = bedFacing.getOpposite().getPositiveHorizontalDegrees();
+                elara.setYaw(s.cozyFacingYaw);
+                elara.setBodyYaw(s.cozyFacingYaw);
+                elara.setHeadYaw(s.cozyFacingYaw);
+            }
+            int anim = s.cozyReadingOnBed ? ElaraEntity.ANIM_BED_DUCK_SIT_READ : ElaraEntity.ANIM_BED_DUCK_SIT;
+            elara.playAnim(anim, s.sceneDuration);
+            elara.setActivity(s.cozyReadingOnBed ? "在床上鸭子坐看魔导书" : "在床上鸭子坐发呆");
+            sw.spawnParticles(ParticleTypes.HEART, midX, midY + 1.15, midZ, 2, 0.25, 0.12, 0.25, 0.01);
+            if (s.cozyReadingOnBed) {
+                DynamicCompanionLines.speak(elara, "bed_duck_sit_read_start", "你在家跳到床上乖乖鸭子坐，把魔导书浮在膝盖前悠闲翻看");
+            } else {
+                DynamicCompanionLines.speak(elara, "bed_duck_sit_start", "你在家跳到软绵绵的床上鸭子坐着晃晃肩膀发呆放松");
+            }
+            return;
+        }
+
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration) {
+            endScene(elara, owner, s);
+            elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 30);
+            return;
+        }
+
+        elara.getNavigation().stop();
+        elara.setNoGravity(true);
+        elara.setVelocity(Vec3d.ZERO);
+        elara.setIdlePosture(ElaraEntity.POSTURE_BED_DUCK_SIT);
+
+        int baseAnim = s.cozyReadingOnBed ? ElaraEntity.ANIM_BED_DUCK_SIT_READ : ElaraEntity.ANIM_BED_DUCK_SIT;
+        if (elara.getAnimId() == ElaraEntity.ANIM_NONE) {
+            elara.playAnim(baseAnim, (int) Math.max(40, s.sceneDuration - age));
+        }
+
+        double distSq = elara.squaredDistanceTo(owner);
+        if (distSq <= 5.5 * 5.5 && !s.cozyReadingOnBed) {
+            elara.getLookControl().lookAt(owner, 24f, 24f);
+        }
+        updateCozyPrompt(owner, elara, s, now, distSq <= 3.1 * 3.1,
+            "右键：摸摸头陪她  ·  左键轻点：戳戳脸蛋捉弄她");
+    }
+
+    private static void tickHomeDayNap(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        if (s.targetPos == null || !sw.getBlockState(s.targetPos).isIn(BlockTags.BEDS)) {
+            endScene(elara, owner, s);
+            return;
+        }
+        if (elara.isFollowing() && elara.squaredDistanceTo(owner) > 22.0 * 22.0) {
+            endScene(elara, owner, s);
+            elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 32);
+            return;
+        }
+
+        if (!s.cozySettled) {
+            Vec3d bedCenter = Vec3d.ofCenter(s.targetPos);
+            if (++s.cozyWalkTicks > 95) {
+                endScene(elara, owner, s);
+                return;
+            }
+            if (elara.squaredDistanceTo(bedCenter) > 2.3 * 2.3) {
+                if (s.cozyWalkTicks % 8 == 1) {
+                    elara.getNavigation().startMovingTo(bedCenter.x, bedCenter.y, bedCenter.z, ConfigManager.get().behavior.moveSpeed * 0.88);
+                }
+                elara.getLookControl().lookAt(bedCenter);
+                return;
+            }
+            s.cozySettled = true;
+            s.sceneStartTick = now;
+            s.cozyExitSpot = findBestBedsideSpot(sw, s.targetPos, owner);
+            BlockState bedSt = sw.getBlockState(s.targetPos);
+            Direction bedFacing = bedSt.contains(BedBlock.FACING) ? bedSt.get(BedBlock.FACING) : Direction.NORTH;
+            float napYaw = bedFacing.getOpposite().getPositiveHorizontalDegrees();
+            s.cozyFacingYaw = napYaw;
+
+            elara.getNavigation().stop();
+            elara.setNoGravity(true);
+            elara.setPosition(s.targetPos.getX() + 0.5, s.targetPos.getY() + 0.42, s.targetPos.getZ() + 0.5);
+            elara.setVelocity(Vec3d.ZERO);
+            elara.velocityDirty = true;
+            elara.setYaw(napYaw);
+            elara.setBodyYaw(napYaw);
+            elara.setHeadYaw(napYaw);
+            elara.setCuddleSide(1);
+            elara.setCuddleSleeping(true);
+            elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, s.sceneDuration);
+            elara.setActivity("在床上睡午觉打盹");
+            DynamicCompanionLines.speak(elara, "day_nap_start", "大白天在家里犯困了，爬上床蜷起被子偷偷睡个懒洋洋的午觉");
+            return;
+        }
+
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration) {
+            endScene(elara, owner, s);
+            elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 36);
+            return;
+        }
+
+        elara.getNavigation().stop();
+        elara.setNoGravity(true);
+        elara.setVelocity(Vec3d.ZERO);
+        elara.setCuddleSleeping(true);
+        elara.setYaw(s.cozyFacingYaw);
+        elara.setBodyYaw(s.cozyFacingYaw);
+        elara.setHeadYaw(s.cozyFacingYaw);
+        if (age % 28 == 0) {
+            sw.spawnParticles(new DustParticleEffect(0xFFE0B2, 0.72f),
+                elara.getX(), elara.getY() + 0.55, elara.getZ(), 2, 0.25, 0.14, 0.25, 0.01);
+        }
+        double distSq = elara.squaredDistanceTo(owner);
+        updateCozyPrompt(owner, elara, s, now, distSq <= 3.1 * 3.1,
+            "右键：轻轻盖被子摸头  ·  左键轻点：坏心眼捏脸叫醒");
+    }
+
+    private static void tickIdleReadBook(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        long age = now - s.sceneStartTick;
+        double distSq = elara.squaredDistanceTo(owner);
+        if (age >= s.sceneDuration || (elara.isFollowing() && distSq > 11.5 * 11.5)) {
+            endScene(elara, owner, s);
+            return;
+        }
+        elara.getNavigation().stop();
+        if (elara.getAnimId() == ElaraEntity.ANIM_NONE) {
+            elara.playAnim(ElaraEntity.ANIM_IDLE_READ_TURN, (int) Math.max(40, s.sceneDuration - age));
+        }
+        updateCozyPrompt(owner, elara, s, now, distSq <= 2.85 * 2.85,
+            "右键：凑过去一起看书  ·  左键轻点：坏心眼合上书吓她");
+    }
+
+    private static void tickCozyFurnitureScene(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        if (s.targetPos == null) {
+            endScene(elara, owner, s);
+            return;
+        }
+        double ownerDistSq = elara.squaredDistanceTo(owner);
+        double abandonDist = (s.scene == Scene.HOME_BENCH_SIT) ? 15.5 : 11.5;
+        if (elara.isFollowing() && ownerDistSq > abandonDist * abandonDist) {
+            endScene(elara, owner, s);
+            return;
+        }
+
+        if (!s.cozySettled) {
+            Vec3d spotCenter = Vec3d.ofCenter(s.targetPos);
+            if (++s.cozyWalkTicks > 90) {
+                endScene(elara, owner, s);
+                return;
+            }
+            double arriveR = (s.scene == Scene.HOME_BENCH_SIT) ? 1.9 : 1.75;
+            if (elara.squaredDistanceTo(spotCenter) > arriveR * arriveR) {
+                if (s.cozyWalkTicks % 8 == 1) {
+                    elara.getNavigation().startMovingTo(spotCenter.x, spotCenter.y, spotCenter.z, ConfigManager.get().behavior.moveSpeed * 0.92);
+                }
+                elara.getLookControl().lookAt(spotCenter);
+                return;
+            }
+            s.cozySettled = true;
+            s.sceneStartTick = now;
+            elara.getNavigation().stop();
+
+            switch (s.scene) {
+                case HOME_WARM_HANDS -> {
+                    facePoint(elara, spotCenter);
+                    elara.setIdlePosture(ElaraEntity.POSTURE_CROUCH_COZY);
+                    elara.playAnim(ElaraEntity.ANIM_WARM_HANDS, s.sceneDuration);
+                    elara.setActivity("在炉火旁暖呼呼地烤手");
+                    DynamicCompanionLines.speak(elara, "home_warm_hands", "你在营火或点亮的熔炉旁蹲下来伸手烤火取暖，舒服地轻叹一句");
+                }
+                case HOME_WINDOW_GAZE -> {
+                    facePoint(elara, spotCenter);
+                    elara.setIdlePosture(ElaraEntity.POSTURE_NONE);
+                    elara.playAnim(ElaraEntity.ANIM_WINDOW_GAZE, s.sceneDuration);
+                    elara.setActivity("站在窗边看外面的风景");
+                    DynamicCompanionLines.speak(elara, "home_window_gaze", "你走到家里的玻璃窗边向外张望发呆，随口聊聊窗外的天气或风景");
+                }
+                case IDLE_SMELL_FLOWER -> {
+                    facePoint(elara, spotCenter);
+                    elara.setIdlePosture(ElaraEntity.POSTURE_CROUCH_COZY);
+                    elara.playAnim(ElaraEntity.ANIM_SMELL_FLOWER, s.sceneDuration);
+                    elara.setActivity("蹲下来闻路边的小花");
+                    sw.spawnParticles(ParticleTypes.HAPPY_VILLAGER, spotCenter.x, spotCenter.y + 0.35, spotCenter.z, 4, 0.25, 0.2, 0.25, 0.02);
+                    DynamicCompanionLines.speak(elara, "idle_smell_flower", "你看到好看的花朵蹲下来轻轻凑近闻花香，开心地跟玩家分享");
+                }
+                case HOME_BENCH_SIT -> {
+                    s.cozyExitSpot = elara.getEntityPos();
+                    BlockState st = sw.getBlockState(s.targetPos);
+                    Direction seatOut = (st.getBlock() instanceof StairsBlock && st.contains(Properties.HORIZONTAL_FACING))
+                        ? st.get(Properties.HORIZONTAL_FACING).getOpposite()
+                        : Direction.fromHorizontalDegrees(elara.getYaw());
+                    s.cozyFacingYaw = seatOut.getPositiveHorizontalDegrees();
+                    elara.setNoGravity(true);
+                    elara.setPosition(s.targetPos.getX() + 0.5, s.targetPos.getY() + 0.52, s.targetPos.getZ() + 0.5);
+                    elara.setVelocity(Vec3d.ZERO);
+                    elara.velocityDirty = true;
+                    elara.setYaw(s.cozyFacingYaw);
+                    elara.setBodyYaw(s.cozyFacingYaw);
+                    elara.setHeadYaw(s.cozyFacingYaw);
+                    elara.setIdlePosture(ElaraEntity.POSTURE_BENCH_SIT);
+                    elara.playAnim(ElaraEntity.ANIM_BENCH_SWING, s.sceneDuration);
+                    elara.setActivity("坐在台阶上晃腿发呆");
+                    DynamicCompanionLines.speak(elara, "home_bench_sit", "你在家找了个木台阶当沙发坐上去轻轻晃着双腿哼歌放松");
+                }
+                default -> {}
+            }
+            return;
+        }
+
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration) {
+            endScene(elara, owner, s);
+            return;
+        }
+
+        elara.getNavigation().stop();
+        if (s.scene == Scene.HOME_BENCH_SIT) {
+            elara.setNoGravity(true);
+            elara.setVelocity(Vec3d.ZERO);
+            elara.setIdlePosture(ElaraEntity.POSTURE_BENCH_SIT);
+        } else if (s.scene == Scene.HOME_WARM_HANDS || s.scene == Scene.IDLE_SMELL_FLOWER) {
+            elara.setIdlePosture(ElaraEntity.POSTURE_CROUCH_COZY);
+        }
+
+        if (s.scene == Scene.HOME_WARM_HANDS && age % 18 == 0) {
+            sw.spawnParticles(new DustParticleEffect(0xFFB74D, 0.75f),
+                elara.getX(), elara.getY() + 0.95, elara.getZ(), 2, 0.25, 0.15, 0.25, 0.01);
+        }
+        updateCozyPrompt(owner, elara, s, now, ownerDistSq <= 2.9 * 2.9,
+            "右键：摸摸头陪她  ·  左键轻点：轻轻戳一下逗她");
+    }
+
+    private static void updateCozyPrompt(ServerPlayerEntity owner, ElaraEntity elara, State s, long now, boolean show, String text) {
+        if (show) {
+            if (!s.showingCozyPrompt || now - s.lastCozyPromptTick >= 30L) {
+                s.showingCozyPrompt = true;
+                s.lastCozyPromptTick = now;
+                ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), text, 45));
+            }
+        } else if (s.showingCozyPrompt) {
+            s.showingCozyPrompt = false;
+            ElaraPlatform.sendToPlayer(owner, InteractPromptPayload.clear());
+        }
+    }
+
+    private static BlockPos resolveBedHead(ServerWorld sw, BlockPos pos) {
+        BlockState st = sw.getBlockState(pos);
+        if (!st.isIn(BlockTags.BEDS)) return null;
+        if (st.contains(BedBlock.PART) && st.get(BedBlock.PART) == BedPart.FOOT && st.contains(BedBlock.FACING)) {
+            BlockPos head = pos.offset(st.get(BedBlock.FACING));
+            if (sw.getBlockState(head).isIn(BlockTags.BEDS)) return head;
+        }
+        return pos;
+    }
+
+    private static BlockPos findHearthSpot(ServerWorld sw, BlockPos origin, int radius) {
+        return WorkUtil.findNearestBlock(sw, origin, radius, st ->
+            (st.getBlock() instanceof CampfireBlock && st.contains(Properties.LIT) && st.get(Properties.LIT))
+                || (st.getBlock() instanceof AbstractFurnaceBlock && st.contains(Properties.LIT) && st.get(Properties.LIT)),
+            Collections.emptySet());
+    }
+
+    private static BlockPos findWindowSpot(ServerWorld sw, BlockPos origin, int radius) {
+        return WorkUtil.findNearestBlock(sw, origin, radius, st -> {
+            String path = Registries.BLOCK.getId(st.getBlock()).getPath();
+            return path.contains("glass") && !path.contains("tinted");
+        }, Collections.emptySet());
+    }
+
+    private static BlockPos findFlowerSpot(ServerWorld sw, BlockPos origin, int radius) {
+        return WorkUtil.findNearestBlock(sw, origin, radius, st -> {
+            if (st.isIn(BlockTags.FLOWERS)) return true;
+            String path = Registries.BLOCK.getId(st.getBlock()).getPath();
+            return path.startsWith("potted_") || path.contains("azalea") || path.equals("sweet_berry_bush");
+        }, Collections.emptySet());
+    }
+
+    private static BlockPos findBenchSeatSpot(ServerWorld sw, BlockPos origin, int radius) {
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos p = origin.add(dx, dy, dz);
+                    BlockState st = sw.getBlockState(p);
+                    if (!st.isIn(BlockTags.WOODEN_STAIRS) || !st.contains(Properties.BLOCK_HALF)
+                            || st.get(Properties.BLOCK_HALF) != BlockHalf.BOTTOM) continue;
+                    if (!sw.getBlockState(p.up()).getCollisionShape(sw, p.up()).isEmpty()
+                            || !sw.getBlockState(p.up(2)).getCollisionShape(sw, p.up(2)).isEmpty()) continue;
+                    // Avoid actual multi-step staircase steps (only sit when there isn't another stair right behind going up!)
+                    if (st.contains(Properties.HORIZONTAL_FACING)) {
+                        BlockPos behindUp = p.offset(st.get(Properties.HORIZONTAL_FACING)).up();
+                        if (sw.getBlockState(behindUp).isIn(BlockTags.STAIRS)) continue;
+                    }
+                    double d = p.getSquaredDistance(origin);
+                    if (d < bestDist) { bestDist = d; best = p.toImmutable(); }
+                }
+            }
+        }
+        return best;
     }
 
     // ==================== DAILY 2077 COMPANION MOMENTS (ZERO EARLY FORCED POSES!) ====================

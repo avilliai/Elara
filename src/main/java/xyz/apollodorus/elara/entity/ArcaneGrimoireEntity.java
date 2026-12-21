@@ -490,16 +490,26 @@ public class ArcaneGrimoireEntity extends Entity {
         }
         commandAnchor = null;
 
-        // Reading leisure animation: book glides gently right in front of Elara's hands & faces her!
-        if (owner.getAnimId() == ElaraEntity.ANIM_IDLE_BOOK_READ) {
+        // Reading leisure animation (both standing/bench casual reading AND duck-sitting on the bed reading!):
+        int ownerAnim = owner.getAnimId();
+        boolean isReadingNow = ownerAnim == ElaraEntity.ANIM_IDLE_BOOK_READ
+            || ownerAnim == ElaraEntity.ANIM_IDLE_READ_TURN
+            || ownerAnim == ElaraEntity.ANIM_BED_DUCK_SIT_READ;
+        if (isReadingNow) {
             setMode(MODE_READING);
-            setOpenTarget(0.98f);
-            setFlipSpeed(0.24f);
-            setFlurryIntensity(0.22f);
+            setOpenTarget(1.04f);
+            setFlipSpeed(0.30f);
+            setFlurryIntensity(0.24f);
+            int posture = owner.getIdlePosture();
+            double fwdDist = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.62 : 0.70;
+            double yBase = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.68
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.80 : 1.15);
+            double eyeY = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 1.08
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 1.22 : owner.getStandingEyeHeight());
             Vec3d fwd = Vec3d.fromPolar(0.0f, owner.getYaw()).normalize();
-            Vec3d readPos = owner.getEntityPos().add(fwd.multiply(0.72)).add(0.0, 1.16 + Math.sin(now * 0.09) * 0.04, 0.0);
-            stepSpringPhysics(readPos, 0.17, 0.72, 0.75);
-            aimBookAt(owner.getEyePos());
+            Vec3d readPos = owner.getEntityPos().add(fwd.multiply(fwdDist)).add(0.0, yBase + Math.sin(now * 0.09) * 0.032, 0.0);
+            stepSpringPhysics(readPos, 0.18, 0.72, 0.75);
+            aimBookAt(owner.getEntityPos().add(0.0, eyeY, 0.0));
             if (now % 8 == 0) {
                 sw.spawnParticles(ParticleTypes.ENCHANT, getX(), getY() + 0.12, getZ(), 1, 0.16, 0.12, 0.16, 0.15);
             }
@@ -681,7 +691,13 @@ public class ArcaneGrimoireEntity extends Entity {
             || anim == ElaraEntity.ANIM_LAP_TICKLE
             || anim == ElaraEntity.ANIM_BEHIND_POKE_STARTLE
             || anim == ElaraEntity.ANIM_BEHIND_HUG_SHY
-            || anim == ElaraEntity.ANIM_FEED_CARE;
+            || anim == ElaraEntity.ANIM_FEED_CARE
+            || anim == ElaraEntity.ANIM_BED_DUCK_SIT
+            || anim == ElaraEntity.ANIM_BED_DUCK_SIT_POKE
+            || anim == ElaraEntity.ANIM_DAY_NAP_TUCK
+            || anim == ElaraEntity.ANIM_WARM_HANDS
+            || anim == ElaraEntity.ANIM_WINDOW_GAZE
+            || anim == ElaraEntity.ANIM_SMELL_FLOWER;
     }
 
     private ElaraEntity resolveOwner(ServerWorld sw) {

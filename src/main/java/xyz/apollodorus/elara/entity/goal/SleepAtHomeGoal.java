@@ -44,6 +44,7 @@ public class SleepAtHomeGoal extends Goal {
     public boolean canStart() {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return false;
         if (elara.getTarget() != null || elara.getTask() != null || elara.isGuiding() || elara.isLeadingChest()) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         BlockPos home = elara.getHomePos();
         if (home == null) return false;
         // 跟随中只有玩家停下时才考虑（别丢下走动的玩家去睡）。
@@ -65,6 +66,7 @@ public class SleepAtHomeGoal extends Goal {
     public boolean shouldContinue() {
         if (bed == null || !(elara.getEntityWorld() instanceof ServerWorld sw)) return false;
         if (elara.getTarget() != null || elara.getTask() != null || elara.isGuiding() || elara.isLeadingChest()) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         // 只有在玩家距离很远（>50格）或者有明确攻击时才醒来，否则让她安心睡觉
         if (elara.isFollowing()) {
             var owner = elara.getOwner();

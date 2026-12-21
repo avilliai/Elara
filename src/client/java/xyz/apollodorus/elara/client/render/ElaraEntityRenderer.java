@@ -41,6 +41,7 @@ public class ElaraEntityRenderer
         state.cuddleSleeping = entity.isCuddleSleeping();
         state.cuddleSide = entity.getCuddleSide();
         state.lapSitting = entity.isLapSitting();
+        state.idlePosture = entity.getIdlePosture();
         state.swimmingDive = entity.isSwimmingDive();
         state.swimPitch = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimPitch, entity.clientSwimPitch);
         state.swimSpeed = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimSpeed, entity.clientSwimSpeed);
@@ -60,6 +61,15 @@ public class ElaraEntityRenderer
             // Cozy seated/nestled posture tucked warmly in the player's lap!
             matrices.translate(0.0f, -0.52f, 0.0f);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f));
+        } else if (state.idlePosture == ElaraEntity.POSTURE_BED_DUCK_SIT && !state.formTwo) {
+            // Adorable W-sit / 鸭子坐 flush on top of the bed mattress!
+            matrices.translate(0.0f, -0.50f, 0.0f);
+        } else if (state.idlePosture == ElaraEntity.POSTURE_BENCH_SIT && !state.formTwo) {
+            // Cozy seated pose on wooden stairs / benches / slabs swinging her legs!
+            matrices.translate(0.0f, -0.40f, 0.0f);
+        } else if (state.idlePosture == ElaraEntity.POSTURE_CROUCH_COZY && !state.formTwo) {
+            // Gentle cute crouch beside a fireplace/campfire or smelling a flower!
+            matrices.translate(0.0f, -0.22f, 0.0f);
         } else if (state.swimmingDive && !state.formTwo && state.animId != ElaraEntity.ANIM_UNDERWATER_KISS) {
             // Dynamic free 3D underwater diving posture: glides smoothly along real 3D dive/climb pitch,
             // easing gently upright into buoyant mermaid hover when slowing down!

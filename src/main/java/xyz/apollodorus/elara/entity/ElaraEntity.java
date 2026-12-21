@@ -117,6 +117,13 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Boolean> LAP_SITTING =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Integer> IDLE_POSTURE =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+
+    public static final int POSTURE_NONE         = 0;
+    public static final int POSTURE_BED_DUCK_SIT = 1;
+    public static final int POSTURE_BENCH_SIT    = 2;
+    public static final int POSTURE_CROUCH_COZY  = 3;
 
     public static final int ANIM_NONE       = 0;
     public static final int ANIM_F1_1A      = 1;
@@ -177,6 +184,16 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_RAIN_SHAKE            = 53;
     public static final int ANIM_STARGAZE_POINT        = 54;
     public static final int ANIM_FEED_CARE             = 55;
+    // Cozy Home & Girlfriend Idle Living Animations (Bed Duck-Sit, Daytime Nap, Book Reading, Hearth, Window, Flower, Bench!)
+    public static final int ANIM_BED_DUCK_SIT          = 56;
+    public static final int ANIM_BED_DUCK_SIT_READ     = 57;
+    public static final int ANIM_BED_DUCK_SIT_POKE     = 58;
+    public static final int ANIM_DAY_NAP_TUCK          = 59;
+    public static final int ANIM_IDLE_READ_TURN        = 60;
+    public static final int ANIM_WARM_HANDS            = 61;
+    public static final int ANIM_WINDOW_GAZE           = 62;
+    public static final int ANIM_SMELL_FLOWER          = 63;
+    public static final int ANIM_BENCH_SWING           = 64;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;
@@ -307,6 +324,7 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(SWIM_SPEED, 0.0f);
         builder.add(CUDDLE_SIDE, 1);
         builder.add(LAP_SITTING, false);
+        builder.add(IDLE_POSTURE, POSTURE_NONE);
     }
 
     @Override
@@ -756,6 +774,8 @@ public class ElaraEntity extends PathAwareEntity {
     public void setCuddleSide(int side) { this.getDataTracker().set(CUDDLE_SIDE, side >= 0 ? 1 : -1); }
     public boolean isLapSitting() { return this.getDataTracker().get(LAP_SITTING); }
     public void setLapSitting(boolean v) { this.getDataTracker().set(LAP_SITTING, v); }
+    public int getIdlePosture() { return this.getDataTracker().get(IDLE_POSTURE); }
+    public void setIdlePosture(int p) { this.getDataTracker().set(IDLE_POSTURE, p); }
 
     /**
      * Genuine Free 3D Underwater Swimming &amp; Diving Controller:
