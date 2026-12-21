@@ -114,6 +114,11 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_F2_SKILL   = 11;
     public static final int ANIM_DODGE_DASH = 12;
     public static final int ANIM_F2_TELEPORT_CAST = 13;
+    public static final int ANIM_F1_5A = 14;
+    public static final int ANIM_F2_5A = 15;
+    public static final int ANIM_F2_6A = 16;
+    public static final int ANIM_F2_COUNTER = 17;
+    public static final int ANIM_F1_COUNTER_SLAM = 18;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;
@@ -154,6 +159,8 @@ public class ElaraEntity extends PathAwareEntity {
     private int eatCooldown;
     private int gearCooldown;
     private long lastProjectileWallTick = Long.MIN_VALUE / 2;
+    private long lastOwnerRescueTick = Long.MIN_VALUE / 2;
+    private int taskDispatchCd = 0;
 
     private final Set<BlockPos> remarkedChests = new HashSet<>();
     private final Set<BlockPos> openedChests = new HashSet<>();
@@ -206,6 +213,12 @@ public class ElaraEntity extends PathAwareEntity {
             .add(EntityAttributes.FOLLOW_RANGE, 48.0)
             .add(EntityAttributes.ATTACK_DAMAGE, 5.0)
             .add(EntityAttributes.ATTACK_SPEED, 4.0)
+            .add(EntityAttributes.ARMOR, 0.0)
+            .add(EntityAttributes.ARMOR_TOUGHNESS, 0.0)
+            .add(EntityAttributes.KNOCKBACK_RESISTANCE, 0.0)
+            .add(EntityAttributes.LUCK, 0.0)
+            .add(EntityAttributes.SAFE_FALL_DISTANCE, 4.0)
+            .add(EntityAttributes.JUMP_STRENGTH, 0.42)
             .add(EntityAttributes.STEP_HEIGHT, 1.05);
     }
 
@@ -300,6 +313,8 @@ public class ElaraEntity extends PathAwareEntity {
             }
         }
         ExpeditionGoal.tickCombatAndRadar(sw, this);
+        tickTacticalReflexes(sw);
+        tickTaskQueueCoordinator(sw);
         tickCornerUnstick(sw);
         tickFallClutch(sw);
         survival(sw, b);
@@ -365,6 +380,7 @@ public class ElaraEntity extends PathAwareEntity {
         }
         if (sw.getTime() % 6 == 0) {
             sw.spawnParticles(ParticleTypes.END_ROD, cx, baseY + 0.1, cz, 1, 0.35, 0.35, 0.35, 0.01);
+            sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, cx, baseY + 0.35, cz, 1, 0.45, 0.35, 0.45, 0.02);
         }
     }
 
@@ -588,16 +604,155 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     private boolean shouldAutoDeploy(ServerWorld sw, ElaraConfig.Behavior b) {
-        List<Entity> hostiles = sw.getOtherEntities(this, getBoundingBox().expand(10.0),
+        List<Entity> hostiles = sw.getOtherEntities(this, getBoundingBox().expand(12.0),
             e -> e instanceof HostileEntity && e.isAlive());
         if (hostiles.isEmpty()) return false;
         if (hostiles.size() >= b.domainMinHostiles) return true;
         for (Entity e : hostiles) {
-            if (e instanceof LivingEntity le && le.getMaxHealth() > b.domainStrongHostileHealth) return true;
+            if (e instanceof LivingEntity le && (le.getMaxHealth() > b.domainStrongHostileHealth || isBossThreat(le))) {
+                return true;
+            }
         }
         PlayerEntity owner = getOwner();
         if (owner != null && owner.getHealth() <= 8.0f) return true;
         return getHealth() <= getMaxHealth() * 0.4f;
+    }
+
+    /** Detects vanilla &amp; modded Bosses / Elites so Elara responds with full Form 2 seriousness. */
+    public static boolean isBossThreat(LivingEntity le) {
+        if (le == null) return false;
+        if (le.getMaxHealth() >= 80.0f) return true;
+        Identifier eid = Registries.ENTITY_TYPE.getId(le.getType());
+        String s = eid.toString().toLowerCase(Locale.ROOT);
+        return s.contains("boss") || s.contains("dragon") || s.contains("wither")
+            || s.contains("warden") || s.contains("elder_guardian") || s.contains("ignis")
+            || s.contains("harbinger") || s.contains("leviathan") || s.contains("monstrosity");
+    }
+
+    /**
+     * Zero-Latency Tactical Reflexes:
+     * <ol>
+     *   <li><b>Creeper Fuse Interrupt</b>: knocks any hissing Creeper near Elara or her owner safely away before it detonates!</li>
+     *   <li><b>Emergency Owner Lifesaver</b>: when owner drops &le; 6 HP (3 hearts), tosses best food &amp; bestows brief Sakura-Starlight Regen + Absorption!</li>
+     * </ol>
+     */
+    private void tickTacticalReflexes(ServerWorld sw) {
+        long now = sw.getTime();
+        // 1. Creeper Fuse Interrupt (every 4 ticks)
+        if (combatEnabled && (now & 3L) == 0L) {
+            PlayerEntity owner = getOwner();
+            var creepers = sw.getEntitiesByClass(net.minecraft.entity.mob.CreeperEntity.class,
+                getBoundingBox().expand(8.5), c -> c.isAlive() && (c.getFuseSpeed() > 0 || c.isIgnited()));
+            for (var creeper : creepers) {
+                boolean threatensSelf = squaredDistanceTo(creeper) <= 42.25;
+                boolean threatensOwner = owner != null && owner.isAlive() && owner.squaredDistanceTo(creeper) <= 42.25;
+                if ((threatensSelf || threatensOwner) && canSee(creeper)) {
+                    setTarget(creeper);
+                    if (ElaraCombatEngine.tryCreeperIntercept(sw, this, creeper)) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 2. Emergency Owner Lifesaver (when owner HP <= 6.0 within 18 blocks, 25s cooldown)
+        if ((now % 10L) == 0L && now - lastOwnerRescueTick >= 500L) {
+            PlayerEntity owner = getOwner();
+            if (owner instanceof ServerPlayerEntity sp && sp.isAlive() && !sp.isCreative() && !sp.isSpectator()
+                    && sp.getHealth() <= 6.0f && squaredDistanceTo(sp) <= 324.0) {
+                lastOwnerRescueTick = now;
+                // Toss best food (prefer Golden Apple -> highest nutrition) straight to player
+                int bestSlot = -1;
+                double bestScore = -1.0;
+                for (int i = 0; i < inventory.size(); i++) {
+                    ItemStack st = inventory.getStack(i);
+                    if (st.isEmpty()) continue;
+                    FoodComponent f = st.get(DataComponentTypes.FOOD);
+                    if (f == null || st.isOf(Items.ROTTEN_FLESH) || st.isOf(Items.SPIDER_EYE) || st.isOf(Items.PUFFERFISH)) continue;
+                    double sc = (st.isOf(Items.ENCHANTED_GOLDEN_APPLE) || st.isOf(Items.GOLDEN_APPLE))
+                        ? 200.0 : (f.nutrition() + f.saturation());
+                    if (sc > bestScore) { bestScore = sc; bestSlot = i; }
+                }
+                if (bestSlot >= 0) {
+                    ItemStack gift = inventory.removeStack(bestSlot, 1);
+                    sp.giveItemStack(gift);
+                }
+                sp.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 100, 1, false, false, true));
+                sp.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 160, 0, false, false, true));
+                sw.spawnParticles(ParticleTypes.CHERRY_LEAVES, sp.getX(), sp.getY() + 1.2, sp.getZ(), 18, 0.6, 0.5, 0.6, 0.06);
+                sw.spawnParticles(new DustParticleEffect(0xFFE28A, 1.3f), sp.getX(), sp.getY() + 1.0, sp.getZ(), 14, 0.5, 0.4, 0.5, 0.03);
+                ElaraCombatEngine.playSfx(sw, sp.getX(), sp.getY(), sp.getZ(), SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.95f, 1.6f);
+                SpeechBus.speak(this, bestSlot >= 0 ? "小心呀！先吃点东西撑住，我给你套了星樱庇护~" : "撑住呀！给你套了个星樱回复，别硬冲啦~");
+            }
+        }
+    }
+
+    /**
+     * Unified Task Queue Coordinator: seamlessly drains non-WorkGoal queued tasks
+     * (BUILD, EXPLORE, SMELT, FISH, FARM, GUARD, FOLLOW) whenever Elara finishes her current task!
+     */
+    private void tickTaskQueueCoordinator(ServerWorld sw) {
+        if (--taskDispatchCd > 0) return;
+        taskDispatchCd = 10;
+        if (tasks.isEmpty() || getTarget() != null || activeTask != null || activeBuildJob != null
+                || expedition != null || activeSmeltJob != null || stationDuty != null) {
+            return;
+        }
+        Task head = tasks.get(0);
+        if (head.isWorkGoalKind()) return; // WorkGoal claims MINE / CHOP / HARVEST / OBTAIN
+
+        tasks.remove(0);
+        ServerPlayerEntity owner = getOwner() instanceof ServerPlayerEntity sp ? sp : null;
+        switch (head.kind) {
+            case BUILD -> {
+                com.google.gson.JsonObject a = new com.google.gson.JsonObject();
+                a.addProperty("blueprint", head.param == null || head.param.isBlank() ? "cabin" : head.param);
+                if (head.remaining > 0) a.addProperty("size", head.remaining);
+                String res = xyz.apollodorus.elara.ai.Tools.startBuildStructure(this, owner, a);
+                if (res.contains("\"ok\":true")) {
+                    SpeechBus.speak(this, "队列轮到建造啦，开始搭「" + head.param + "」~");
+                }
+            }
+            case EXPLORE -> {
+                com.google.gson.JsonObject a = new com.google.gson.JsonObject();
+                String mode = (head.param == null || head.param.isBlank()) ? "scout" : head.param;
+                a.addProperty("mode", mode);
+                a.addProperty("distance", MathHelper.clamp(head.remaining > 0 ? head.remaining : 72, 24, 140));
+                a.addProperty("duration_seconds", 75);
+                xyz.apollodorus.elara.ai.Tools.startExpeditionFromQueue(this, owner, a);
+                SpeechBus.speak(this, "raid".equalsIgnoreCase(mode) ? "接下来去前面清剿探索咯~"
+                    : ("roam".equalsIgnoreCase(mode) ? "我去附近到处逛逛，有事喊我~" : "我去前方探探路，有发现马上告诉你~"));
+            }
+            case SMELT -> {
+                xyz.apollodorus.elara.ai.Tools.smeltNearbyPublic(this);
+            }
+            case FISH -> {
+                int secs = MathHelper.clamp(head.remaining > 0 ? head.remaining : 60, 15, 300);
+                xyz.apollodorus.elara.ai.Tools.goFishingPublic(this, secs * 20);
+                SpeechBus.speak(this, "去水边钓会儿鱼放松一下~");
+            }
+            case FARM -> {
+                setFreeRoam(1200);
+                setActivity("打理菜地中");
+                SpeechBus.speak(this, "我去把菜地打理一下~");
+            }
+            case GUARD -> {
+                setGarrison(getBlockPos());
+                setFollowing(false);
+                getNavigation().stop();
+                setActivity("原地驻守中");
+                SpeechBus.speak(this, "好呀，我就在这儿守着~");
+            }
+            case FOLLOW -> {
+                clearGarrison();
+                clearSelfBusy();
+                setFreeRoam(0);
+                setFollowing(true);
+                setActivity("同行中");
+                SpeechBus.speak(this, "任务都忙完啦，我来跟上你咯~");
+            }
+            default -> {}
+        }
     }
 
     private void announceDomainEnter() {
@@ -755,6 +910,7 @@ public class ElaraEntity extends PathAwareEntity {
 
     public int evaluateAndEquipBest() {
         gearUp();
+        xyz.apollodorus.elara.modpack.AccessoryBridge.syncAndTick(this);
         if (!isFormTwo()) equipBestCombatWeapon();
         return 1;
     }
@@ -865,7 +1021,17 @@ public class ElaraEntity extends PathAwareEntity {
                 }
             }
         }
+        // Apply passive Damage Reduction from equipped accessories/relics
+        var accStats = xyz.apollodorus.elara.modpack.AccessoryBridge.statsOf(this);
+        if (accStats.damageReduction > 0.005) {
+            dealt *= (float) (1.0 - Math.min(0.45, accStats.damageReduction));
+        }
         boolean applied = super.damage(world, source, dealt);
+        if (applied && accStats.thornsRatio > 0.01 && source.getAttacker() instanceof LivingEntity attacker && attacker.isAlive() && attacker != this) {
+            float reflect = (float) Math.max(1.0, dealt * accStats.thornsRatio);
+            attacker.damage(world, world.getDamageSources().thorns(this), reflect);
+            world.spawnParticles(ParticleTypes.CHERRY_LEAVES, attacker.getX(), attacker.getY() + 1.0, attacker.getZ(), 6, 0.3, 0.3, 0.3, 0.06);
+        }
         if (shielded) {
             world.spawnParticles(new DustParticleEffect(0x82D4FF, 1.1f), getX(), getY() + getHeight() * 0.6, getZ(), 10, 0.4, 0.5, 0.4, 0.03);
         }
@@ -978,6 +1144,7 @@ public class ElaraEntity extends PathAwareEntity {
     @Override
     public void remove(RemovalReason reason) {
         ACTIVE.remove(this);
+        xyz.apollodorus.elara.modpack.AccessoryBridge.cleanup(getUuid());
         if (getEntityWorld() instanceof ServerWorld) AbilityManager.endDomainFor(this);
         super.remove(reason);
     }
@@ -1211,6 +1378,21 @@ public class ElaraEntity extends PathAwareEntity {
     public void setActiveTask(Task t) { this.activeTask = t; }
     public List<Task> getTasks() { return tasks; }
     public void enqueueTask(Task t) { if (t != null) tasks.add(t); }
+    public void enqueueTaskFront(Task t) {
+        if (t == null) return;
+        // Preempt active WorkGoal task so the prioritized task runs next immediately!
+        if (activeTask != null) activeTask = null;
+        tasks.add(0, t);
+        taskDispatchCd = 0;
+    }
+    public boolean moveTask(int fromIndex, int toIndex) {
+        if (fromIndex < 0 || fromIndex >= tasks.size() || toIndex < 0 || toIndex >= tasks.size() || fromIndex == toIndex) {
+            return false;
+        }
+        Task moved = tasks.remove(fromIndex);
+        tasks.add(toIndex, moved);
+        return true;
+    }
     public void completeActiveTask() { if (activeTask != null) tasks.remove(activeTask); activeTask = null; }
     public boolean cancelTask(int index) {
         if (index < 0 || index >= tasks.size()) return false;
@@ -1393,7 +1575,11 @@ public class ElaraEntity extends PathAwareEntity {
         StringBuilder sb = new StringBuilder();
         for (Task t : tasks) {
             if (sb.length() > 0) sb.append(';');
-            sb.append(t.kind.name()).append(' ').append(t.item == null ? "-" : Registries.ITEM.getId(t.item)).append(' ').append(t.remaining);
+            String token;
+            if (t.item != null) token = Registries.ITEM.getId(t.item).toString();
+            else if (t.param != null && !t.param.isBlank()) token = t.param.replace(' ', '_').replace(';', ',');
+            else token = "-";
+            sb.append(t.kind.name()).append(' ').append(token).append(' ').append(t.remaining);
         }
         return sb.toString();
     }
@@ -1407,12 +1593,20 @@ public class ElaraEntity extends PathAwareEntity {
             try {
                 Task.Kind kind = Task.Kind.valueOf(kv[0]);
                 int count = Integer.parseInt(kv[2]);
-                Item item = "-".equals(kv[1]) ? null : Registries.ITEM.get(Identifier.tryParse(kv[1]));
+                String token = kv[1];
+                Item item = ("-".equals(token) || kind != Task.Kind.OBTAIN) ? null : Registries.ITEM.get(Identifier.tryParse(token));
                 Task t = switch (kind) {
                     case MINE -> Task.mine(count);
                     case CHOP -> Task.chop(count);
                     case HARVEST -> Task.harvest();
                     case OBTAIN -> (item == null || item == Items.AIR) ? null : Task.obtain(item, count);
+                    case BUILD -> Task.build("-".equals(token) ? "cabin" : token, count);
+                    case EXPLORE -> Task.explore("-".equals(token) ? "scout" : token, count);
+                    case FISH -> Task.fish(count);
+                    case FARM -> Task.farm();
+                    case SMELT -> Task.smelt();
+                    case GUARD -> Task.guard();
+                    case FOLLOW -> Task.follow();
                 };
                 if (t != null) tasks.add(t);
             } catch (Exception ignored) {}
@@ -1429,18 +1623,33 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     public static final class Task {
-        public enum Kind { OBTAIN, MINE, CHOP, HARVEST }
+        public enum Kind { OBTAIN, MINE, CHOP, HARVEST, BUILD, EXPLORE, FISH, FARM, SMELT, GUARD, FOLLOW }
         public final Kind kind;
         public final Item item;
+        public final String param;
         public int remaining;
 
-        private Task(Kind kind, Item item, int remaining) {
-            this.kind = kind; this.item = item; this.remaining = remaining;
+        private Task(Kind kind, Item item, String param, int remaining) {
+            this.kind = kind;
+            this.item = item;
+            this.param = param == null ? "" : param;
+            this.remaining = remaining;
         }
-        public static Task mine(int count) { return new Task(Kind.MINE, null, count); }
-        public static Task chop(int count) { return new Task(Kind.CHOP, null, count); }
-        public static Task harvest() { return new Task(Kind.HARVEST, null, Integer.MAX_VALUE); }
-        public static Task obtain(Item item, int count) { return new Task(Kind.OBTAIN, item, count); }
+        public static Task mine(int count) { return new Task(Kind.MINE, null, "", Math.max(1, count)); }
+        public static Task chop(int count) { return new Task(Kind.CHOP, null, "", Math.max(1, count)); }
+        public static Task harvest() { return new Task(Kind.HARVEST, null, "", Integer.MAX_VALUE); }
+        public static Task obtain(Item item, int count) { return new Task(Kind.OBTAIN, item, "", Math.max(1, count)); }
+        public static Task build(String blueprint, int size) { return new Task(Kind.BUILD, null, blueprint == null || blueprint.isBlank() ? "cabin" : blueprint, Math.max(0, size)); }
+        public static Task explore(String mode, int distance) { return new Task(Kind.EXPLORE, null, mode == null || mode.isBlank() ? "scout" : mode, Math.clamp(distance <= 0 ? 72 : distance, 24, 140)); }
+        public static Task fish(int seconds) { return new Task(Kind.FISH, null, "", seconds <= 0 ? 60 : seconds); }
+        public static Task farm() { return new Task(Kind.FARM, null, "", 1); }
+        public static Task smelt() { return new Task(Kind.SMELT, null, "", 1); }
+        public static Task guard() { return new Task(Kind.GUARD, null, "", 1); }
+        public static Task follow() { return new Task(Kind.FOLLOW, null, "", 1); }
+
+        public boolean isWorkGoalKind() {
+            return kind == Kind.OBTAIN || kind == Kind.MINE || kind == Kind.CHOP || kind == Kind.HARVEST;
+        }
 
         public String label() {
             return switch (kind) {
@@ -1448,6 +1657,13 @@ public class ElaraEntity extends PathAwareEntity {
                 case CHOP -> "砍树 ×" + remaining;
                 case HARVEST -> "收庄稼";
                 case OBTAIN -> "收集 " + WorkUtil.displayName(item) + " ×" + remaining;
+                case BUILD -> "建造 " + (param.isBlank() ? "cabin" : param) + (remaining > 0 ? " (" + remaining + ")" : "");
+                case EXPLORE -> ("raid".equalsIgnoreCase(param) ? "自主清剿" : ("roam".equalsIgnoreCase(param) ? "自由逛逛" : "前方探路")) + " " + remaining + "格";
+                case FISH -> "钓鱼 " + remaining + "秒";
+                case FARM -> "打理农田";
+                case SMELT -> "熔炉烧炼";
+                case GUARD -> "原地驻守";
+                case FOLLOW -> "跟随同行";
             };
         }
     }

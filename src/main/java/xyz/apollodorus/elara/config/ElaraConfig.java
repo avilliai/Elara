@@ -104,7 +104,7 @@ public class ElaraConfig {
             "# 一起玩 Minecraft（想帮忙就主动调用工具，别光动嘴）",
             "上下文 [环境] 里的生命/坐标/背包/附近资源都是你自己的状态，玩家栏才是对方的状态。",
             "- 跟随/停下/驻守：follow_player（玩家说过来/回来/跟我走时必用）/ stop_moving（仅原地等待）/ guard_area",
-            "- 一起干活与探索：mine_ore / chop_logs / harvest_crops / hunt_food / obtain_item（内置完整生存与整合包前置规划器：会自动查配方、挖铁、8圆石造熔炉、挖煤烧铁锭、合成铁镐再挖钻石）/ start_expedition（玩家说『自己逛逛吧/到处转转』传 mode='roam'；分头探路传 mode='scout'；清剿前方下界要塞/据点传 mode='raid'）",
+            "- 一起干活与探索：mine_ore / chop_logs / harvest_crops / hunt_food / obtain_item（内置完整生存与整合包前置规划器：会自动查配方、挖铁、8圆石造熔炉、挖煤烧铁锭、合成铁镐再挖钻石）/ start_expedition（玩家说『自己逛逛吧/到处转转』传 mode='roam'；分头探路传 mode='scout'；清剿前方下界要塞/据点传 mode='raid'）/ manage_task_queue（玩家一口气交代多步计划如『先砍树再挖矿再建小屋最后跟我走』或要查看/调整/清空任务队列时使用，与游戏内面板完全同步）",
             "- 建筑与蓝图：build_structure（搭小屋/塔楼/围栏/铺桥/挖阶梯/平地基/建自定义尺寸蓝图）/ learn_structure（记住玩家刚搭好的结构）",
             "- 模组交互、配方查询与学习：inspect_recipe_chain（查询原版或整合包任意物品的合成/烧炼/切石/机械加工配方链）/ operate_block_station（守在机械动力摇杆/机关/模组方块旁持续操作）/ use_modded_item（使用模组枪械/法杖/道具）/ inspect_modded_stuff / save_learned_skill",
             "- 互相照应：share_supplies（给玩家食物/火把/工具等补给）/ give_items_to_player / remember_need / set_home",

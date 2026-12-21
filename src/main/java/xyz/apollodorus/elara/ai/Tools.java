@@ -163,6 +163,23 @@ public final class Tools {
         expProps.add("distance", prop("integer", "探索推进距离（默认72格，范围24-140）"));
         expProps.add("duration_seconds", prop("integer", "最长外派秒数（默认75秒，结束后自动返回玩家身边汇报）"));
         arr.add(fn("start_expedition", "当玩家让你『自己逛逛吧/到处转转』(mode='roam')、分头探索探路(mode='scout')或去把前面的地狱要塞/据点刷了(mode='raid')时调用！", object(expProps)));
+
+        JsonObject qProps = new JsonObject();
+        qProps.add("action", prop("string", "队列操作：list(查看当前队列) | add(追加到队尾) | add_front(插队到队首立即优先) | add_batch(一次性按顺序排入多个步骤) | move_up(把index项上移) | move_down(把index项下移) | remove(取消index项) | clear(清空整个队列)"));
+        qProps.add("kind", prop("string", "任务类型（add/add_front 必填）：mine(挖矿) | chop(砍树) | harvest(收庄稼) | obtain(收集某物品) | build(建造蓝图) | explore(探索:roam/scout/raid) | fish(钓鱼) | farm(打理农田) | smelt(熔炉烧炼) | guard(原地驻守) | follow(跟随同行)"));
+        qProps.add("param", prop("string", "可选参数：obtain填物品名(如 钻石/铁锭)，build填蓝图名(cabin/tower/bridge/wall/platform/warehouse/pen/stairs_down)，explore填模式(roam/scout/raid)"));
+        qProps.add("count", prop("integer", "数量/尺寸/探索距离/钓鱼秒数"));
+        qProps.add("index", prop("integer", "任务序号（从0开始，remove/move_up/move_down 使用）"));
+        JsonObject batchItemProps = new JsonObject();
+        batchItemProps.add("kind", prop("string", "mine|chop|harvest|obtain|build|explore|fish|farm|smelt|guard|follow"));
+        batchItemProps.add("param", prop("string", "物品名/蓝图名/探索模式"));
+        batchItemProps.add("count", prop("integer", "数量/距离/尺寸"));
+        JsonObject batchArr = new JsonObject();
+        batchArr.addProperty("type", "array");
+        batchArr.addProperty("description", "add_batch 专用：按先后顺序排列的任务数组，如先砍树再挖矿再建小屋再跟随");
+        batchArr.add("items", object(batchItemProps));
+        qProps.add("tasks", batchArr);
+        arr.add(fn("manage_task_queue", "统一管理与面板同步的任务队列！当玩家一口气交代多件事（例如『先砍树、再挖矿、然后搭个小木屋、最后跟我走』）或想查看/调整/清空任务队列时优先调用。", object(qProps)));
         return arr;
     }
 
@@ -302,6 +319,8 @@ public final class Tools {
                     return saveLearnedSkill(args);
                 case "start_expedition":
                     return startExpedition(elara, owner, args);
+                case "manage_task_queue":
+                    return manageTaskQueue(elara, owner, args);
                 default:
                     return "{\"ok\":false,\"error\":\"unknown tool\"}";
             }
@@ -387,6 +406,8 @@ public final class Tools {
         return "{\"ok\":false,\"reason\":\"背包里暂时没有合适的补给\"}";
     }
 
+    public static String smeltNearbyPublic(ElaraEntity elara) { return smeltNearby(elara); }
+
     private static String smeltNearby(ElaraEntity elara) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
         if (elara.getActiveSmeltJob() != null) {
@@ -461,8 +482,8 @@ public final class Tools {
         return o.toString();
     }
 
-    private static String goFishing(ElaraEntity elara) {
-        elara.setFreeRoam(1200);
+    public static String goFishingPublic(ElaraEntity elara, int ticks) {
+        elara.setFreeRoam(Math.max(200, ticks));
         boolean hasRod = elara.countItem(Items.FISHING_ROD) > 0;
         boolean crafted = false;
         if (!hasRod && ConfigManager.get().behavior.autoCraft) {
@@ -470,6 +491,10 @@ public final class Tools {
             if (r.ok()) { hasRod = true; crafted = true; craftFx(elara); }
         }
         return "{\"ok\":true,\"hasRod\":" + hasRod + ",\"craftedRod\":" + crafted + ",\"waterNearby\":" + hasNearbyWater(elara) + "}";
+    }
+
+    private static String goFishing(ElaraEntity elara) {
+        return goFishingPublic(elara, 1200);
     }
 
     private static String interactChest(ElaraEntity elara, JsonObject args) {
@@ -703,6 +728,12 @@ public final class Tools {
     }
 
     public static String startExpedition(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
+        elara.clearTask();
+        return startExpeditionFromQueue(elara, owner, args);
+    }
+
+    /** Launches an expedition WITHOUT wiping remaining tasks in Elara's unified task queue! */
+    public static String startExpeditionFromQueue(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
         if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return err("世界不可用");
         String mode = str(args, "mode");
         if (mode == null || mode.isBlank()) mode = "scout";
@@ -724,10 +755,105 @@ public final class Tools {
             ? args.get("duration_seconds").getAsInt() : 75;
         long endTick = sw.getTime() + Math.clamp(durSec, 15, 300) * 20L;
 
-        elara.clearTask();
         elara.setExpedition(new ExpeditionGoal.ExpeditionState(mode, target, elara.getBlockPos(), heading, dist, endTick));
-        elara.setActivity("raid".equalsIgnoreCase(mode) ? "自主清剿探索中" : "前方独立探路中");
+        elara.setActivity("raid".equalsIgnoreCase(mode) ? "自主清剿探索中"
+            : ("roam".equalsIgnoreCase(mode) ? "自由逛逛中" : "前方独立探路中"));
         return "{\"ok\":true,\"mode\":\"" + mode + "\",\"heading\":\"" + heading.asString() + "\",\"distance\":" + dist + "}";
+    }
+
+    /** Shared parser turning Panel UI or LLM task specs into a unified {@link Task}. */
+    public static Task buildTaskFromSpec(String kindRaw, String param, int count) {
+        if (kindRaw == null || kindRaw.isBlank()) return null;
+        String k = kindRaw.trim().toLowerCase(java.util.Locale.ROOT);
+        int defCnt = ConfigManager.get().behavior.defaultGatherCount;
+        return switch (k) {
+            case "mine", "挖矿" -> Task.mine(count > 0 ? count : defCnt);
+            case "chop", "砍树" -> Task.chop(count > 0 ? count : defCnt);
+            case "harvest", "收菜", "收庄稼" -> Task.harvest();
+            case "obtain", "收集" -> {
+                Item item = WorkUtil.resolveItem(param);
+                yield item != null ? Task.obtain(item, count > 0 ? count : defCnt) : null;
+            }
+            case "build", "建造" -> Task.build(param == null || param.isBlank() ? "cabin" : param.trim(), Math.max(0, count));
+            case "explore", "探索", "roam", "scout", "raid" -> {
+                String mode = ("roam".equals(k) || "scout".equals(k) || "raid".equals(k))
+                    ? k : (param == null || param.isBlank() ? "scout" : param.trim());
+                yield Task.explore(mode, count > 0 ? count : 72);
+            }
+            case "fish", "钓鱼" -> Task.fish(count > 0 ? count : 60);
+            case "farm", "农田", "种地" -> Task.farm();
+            case "smelt", "烧炼", "熔炉" -> Task.smelt();
+            case "guard", "驻守" -> Task.guard();
+            case "follow", "跟随" -> Task.follow();
+            default -> null;
+        };
+    }
+
+    /** Unified LLM + UI Task Queue manager (supports list, add, add_front, add_batch, move_up, move_down, remove, clear). */
+    public static String manageTaskQueue(ElaraEntity elara, ServerPlayerEntity owner, JsonObject args) {
+        String action = str(args, "action");
+        if (action == null || action.isBlank()) action = "list";
+        String act = action.trim().toLowerCase(java.util.Locale.ROOT);
+        int added = 0;
+
+        switch (act) {
+            case "add", "add_front" -> {
+                String k = str(args, "kind");
+                String p = str(args, "param");
+                int cnt = (args != null && args.has("count") && args.get("count").isJsonPrimitive()) ? args.get("count").getAsInt() : 0;
+                Task t = buildTaskFromSpec(k, p, cnt);
+                if (t == null) return err("无法识别任务类型或物品名: " + k + " / " + p);
+                if ("add_front".equals(act)) elara.enqueueTaskFront(t);
+                else elara.enqueueTask(t);
+                added = 1;
+            }
+            case "add_batch" -> {
+                if (args != null && args.has("tasks") && args.get("tasks").isJsonArray()) {
+                    for (var elem : args.getAsJsonArray("tasks")) {
+                        if (!elem.isJsonObject()) continue;
+                        JsonObject itemObj = elem.getAsJsonObject();
+                        String k = str(itemObj, "kind");
+                        String p = str(itemObj, "param");
+                        int cnt = itemObj.has("count") && itemObj.get("count").isJsonPrimitive() ? itemObj.get("count").getAsInt() : 0;
+                        Task t = buildTaskFromSpec(k, p, cnt);
+                        if (t != null) { elara.enqueueTask(t); added++; }
+                    }
+                }
+                if (added == 0) return err("任务数组为空或格式不正确");
+            }
+            case "remove", "cancel" -> {
+                int idx = (args != null && args.has("index") && args.get("index").isJsonPrimitive()) ? args.get("index").getAsInt() : 0;
+                if (!elara.cancelTask(idx)) return err("无效的任务序号: " + idx);
+            }
+            case "move_up" -> {
+                int idx = (args != null && args.has("index") && args.get("index").isJsonPrimitive()) ? args.get("index").getAsInt() : 0;
+                if (!elara.moveTask(idx, idx - 1)) return err("无法上移该任务");
+            }
+            case "move_down" -> {
+                int idx = (args != null && args.has("index") && args.get("index").isJsonPrimitive()) ? args.get("index").getAsInt() : 0;
+                if (!elara.moveTask(idx, idx + 1)) return err("无法下移该任务");
+            }
+            case "clear" -> elara.clearTask();
+            case "list" -> {}
+            default -> { return err("未知队列动作: " + action); }
+        }
+
+        // Push live queue snapshot to owner client if they have the Task Queue panel open!
+        if (owner != null) {
+            xyz.apollodorus.elara.platform.ElaraPlatform.sendToPlayer(owner,
+                new xyz.apollodorus.elara.net.TaskQueueSyncPayload(
+                    elara.getId(), elara.getActivity(), String.join("\n", elara.taskLabels())));
+        }
+
+        JsonObject out = new JsonObject();
+        out.addProperty("ok", true);
+        out.addProperty("action", act);
+        if (added > 0) out.addProperty("added", added);
+        out.addProperty("size", elara.getTasks().size());
+        JsonArray list = new JsonArray();
+        for (String lbl : elara.taskLabels()) list.add(lbl);
+        out.add("queue", list);
+        return out.toString();
     }
 
     private static final Predicate<BlockState> IS_WATER = st -> st.getFluidState().isIn(FluidTags.WATER);

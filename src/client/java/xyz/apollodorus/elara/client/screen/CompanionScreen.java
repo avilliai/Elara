@@ -109,6 +109,12 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
         String info = "♥" + aff + " 终" + ultPct + "% 技" + sklPct + "%";
         if (d != null && d.activity() != null && !d.activity().isBlank()) info += " · " + d.activity();
         ctx.drawText(this.textRenderer, Text.literal(info), barX, py + 19, TEXT_DIM, false);
+
+        if (d != null && d.accessorySummary() != null && !d.accessorySummary().isBlank()) {
+            String badge = "✦饰品";
+            int bw = this.textRenderer.getWidth(badge);
+            ctx.drawText(this.textRenderer, Text.literal(badge), px + this.backgroundWidth - 8 - bw, py + 19, 0xFFFFB7D5, false);
+        }
     }
 
     @Override
@@ -119,6 +125,13 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         this.drawMouseoverTooltip(ctx, mouseX, mouseY);
+        CompanionScreenData d = this.handler.data();
+        if (d != null && d.accessorySummary() != null && !d.accessorySummary().isBlank()) {
+            if (mouseX >= this.x + this.backgroundWidth - 46 && mouseX <= this.x + this.backgroundWidth - 6
+                    && mouseY >= this.y + 17 && mouseY <= this.y + 28) {
+                ctx.drawTooltip(this.textRenderer, Text.literal(d.accessorySummary()), mouseX, mouseY);
+            }
+        }
     }
 
     private ElaraEntity companionEntity() {

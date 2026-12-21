@@ -45,6 +45,8 @@ import xyz.apollodorus.elara.net.ConfigUpdatePayload;
 import xyz.apollodorus.elara.net.ModNetworking;
 import xyz.apollodorus.elara.net.OreFilterPayload;
 import xyz.apollodorus.elara.net.TaskCancelPayload;
+import xyz.apollodorus.elara.net.TaskQueueActionPayload;
+import xyz.apollodorus.elara.net.TaskQueueSyncPayload;
 import xyz.apollodorus.elara.screen.ModScreens;
 import xyz.apollodorus.elara.util.CompanionFinder;
 
@@ -79,6 +81,9 @@ public class ElaraMod implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(TaskCancelPayload.ID, (payload, context) ->
             applyTaskCancel(context.player(), payload));
+
+        ServerPlayNetworking.registerGlobalReceiver(TaskQueueActionPayload.ID, (payload, context) ->
+            applyTaskQueueAction(context.player(), payload));
 
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
             String text = message.getContent().getString();
@@ -244,7 +249,41 @@ public class ElaraMod implements ModInitializer {
         if (player != null && player.getEntityWorld().getEntityById(payload.entityId()) instanceof ElaraEntity comp
                 && comp.isOwner(player)) {
             comp.cancelTask(payload.index());
+            syncTaskQueueTo(player, comp);
         }
+    }
+
+    public static void applyTaskQueueAction(ServerPlayerEntity player, TaskQueueActionPayload payload) {
+        if (player == null) return;
+        ElaraEntity comp = player.getEntityWorld().getEntityById(payload.entityId()) instanceof ElaraEntity e && e.isOwner(player)
+            ? e : CompanionFinder.forOwnerOrNearest(player, 128.0);
+        if (comp == null || !comp.isOwner(player)) return;
+
+        String act = payload.action() == null ? "REFRESH" : payload.action().trim().toUpperCase(java.util.Locale.ROOT);
+        switch (act) {
+            case "ADD" -> {
+                ElaraEntity.Task t = xyz.apollodorus.elara.ai.Tools.buildTaskFromSpec(payload.kind(), payload.param(), payload.count());
+                if (t != null) comp.enqueueTask(t);
+                else player.sendMessage(Text.literal("无法识别该任务或物品名：" + payload.param()), false);
+            }
+            case "ADD_FRONT" -> {
+                ElaraEntity.Task t = xyz.apollodorus.elara.ai.Tools.buildTaskFromSpec(payload.kind(), payload.param(), payload.count());
+                if (t != null) comp.enqueueTaskFront(t);
+                else player.sendMessage(Text.literal("无法识别该任务或物品名：" + payload.param()), false);
+            }
+            case "CANCEL" -> comp.cancelTask(payload.index());
+            case "MOVE_UP" -> comp.moveTask(payload.index(), payload.index() - 1);
+            case "MOVE_DOWN" -> comp.moveTask(payload.index(), payload.index() + 1);
+            case "CLEAR" -> comp.clearTask();
+            case "REFRESH" -> {}
+            default -> {}
+        }
+        syncTaskQueueTo(player, comp);
+    }
+
+    private static void syncTaskQueueTo(ServerPlayerEntity player, ElaraEntity comp) {
+        xyz.apollodorus.elara.platform.ElaraPlatform.sendToPlayer(player,
+            new TaskQueueSyncPayload(comp.getId(), comp.getActivity(), String.join("\n", comp.taskLabels())));
     }
 
     public static void handlePlayerChat(ServerPlayerEntity sender, String text) {

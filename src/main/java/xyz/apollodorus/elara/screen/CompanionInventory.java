@@ -68,7 +68,12 @@ public class CompanionInventory implements Inventory {
     }
 
     @Override
-    public void markDirty() { elara.getInventory().markDirty(); }
+    public void markDirty() {
+        elara.getInventory().markDirty();
+        if (!elara.getEntityWorld().isClient()) {
+            xyz.apollodorus.elara.modpack.AccessoryBridge.syncAndTick(elara);
+        }
+    }
 
     @Override
     public boolean canPlayerUse(PlayerEntity player) {

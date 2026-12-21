@@ -150,13 +150,37 @@ public class ProtectOwnerGoal extends Goal {
     }
 
     /**
-     * Selection metric (lower = pick first). Normally just squared distance, but in 形态二·制空权 she
-     * weights 远程怪（骷髅等 {@link net.minecraft.entity.ai.RangedAttackMob}）much higher so she点掉放风筝的射手，
-     * 而不是先追近处的近战怪、任由远程怪从空中把她耗死。
+     * Intelligent Threat-Priority Matrix (lower score = strike first!):
+     * <ol>
+     *   <li>Ignited/nearby Creeper threatening Elara or owner (* 0.12 — #1 emergency interrupt!)</li>
+     *   <li>Any hostile actively targeting a low-HP owner (* 0.32)</li>
+     *   <li>Ranged / Magic harassers (Skeletons, Pillagers, Witches, Blazes, Ghasts, Evokers) (* 0.30 in Form 2 / * 0.55 in Form 1)</li>
+     *   <li>Bosses / High-HP Elites (maxHealth >= 60) (* 0.45)</li>
+     *   <li>Nearest melee hostile (* 1.0)</li>
+     * </ol>
      */
     private double threatScore(LivingEntity e) {
         double sq = elara.squaredDistanceTo(e);
-        if (elara.isFormTwo() && e instanceof net.minecraft.entity.ai.RangedAttackMob) sq *= 0.3;
+        if (e instanceof net.minecraft.entity.mob.CreeperEntity creeper) {
+            if (creeper.getFuseSpeed() > 0 || creeper.isIgnited() || sq < 49.0) {
+                return sq * 0.12;
+            }
+            return sq * 0.35;
+        }
+        PlayerEntity owner = elara.getOwner();
+        if (owner != null && owner.getHealth() <= 10.0f
+                && e instanceof HostileEntity h && h.getTarget() == owner) {
+            sq *= 0.32;
+        }
+        if (e instanceof net.minecraft.entity.ai.RangedAttackMob
+                || e instanceof net.minecraft.entity.mob.BlazeEntity
+                || e instanceof net.minecraft.entity.mob.GhastEntity
+                || e instanceof net.minecraft.entity.mob.WitchEntity) {
+            sq *= elara.isFormTwo() ? 0.30 : 0.55;
+        }
+        if (e.getMaxHealth() >= 60.0f) {
+            sq *= 0.45;
+        }
         return sq;
     }
 

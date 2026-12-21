@@ -170,9 +170,10 @@ public class ElaraAttackGoal extends Goal {
                 }
             }
             rangedCd = Math.max(10, b.rangedIntervalTicks);
-            // Autonomous Skill release powered by dedicated Skill Energy bar (星纱庇护 / 星河审判)!
+            double accEnergyRate = xyz.apollodorus.elara.modpack.AccessoryBridge.statsOf(elara).skillEnergyRate;
+            // Autonomous Skill release powered by dedicated Skill Energy bar (星纱樱舞 / 星河夜樱审判)!
             if (elara.getSkillEnergy() >= b.skillEnergyCost && ElaraCombatEngine.tryCastSkill(sw, elara, target)) {
-                elara.gainEnergy((int) (b.energyPerHit * 1.5));
+                elara.gainEnergy((int) Math.round(b.energyPerHit * 1.5 * accEnergyRate));
                 idleAttackTicks = 0;
                 return;
             }
@@ -185,9 +186,9 @@ public class ElaraAttackGoal extends Goal {
                 }
             }
             castCombo(sw, formTwo);
-            comboStep = (comboStep + 1) % 4;
-            elara.gainEnergy(b.energyPerHit);
-            elara.gainSkillEnergy(b.skillEnergyPerHit);
+            comboStep = (comboStep + 1) % (formTwo ? 6 : 5);
+            elara.gainEnergy((int) Math.round(b.energyPerHit * accEnergyRate));
+            elara.gainSkillEnergy((int) Math.round(b.skillEnergyPerHit * accEnergyRate));
             idleAttackTicks = 0;
         }
     }
@@ -198,14 +199,17 @@ public class ElaraAttackGoal extends Goal {
                 case 0 -> AstralAbilities.castCombo1(sw, elara, target);
                 case 1 -> AstralAbilities.castCombo2(sw, elara, target);
                 case 2 -> AstralAbilities.castCombo3(sw, elara, target);
-                default -> AstralAbilities.castCombo4(sw, elara, target);
+                case 3 -> AstralAbilities.castCombo4(sw, elara, target);
+                case 4 -> AstralAbilities.castCombo5(sw, elara, target);
+                default -> AstralAbilities.castCombo6(sw, elara, target);
             }
         } else {
             switch (comboStep) {
                 case 0 -> StarlightAbilities.castCombo1(sw, elara, target);
                 case 1 -> StarlightAbilities.castCombo2(sw, elara, target);
                 case 2 -> StarlightAbilities.castCombo3(sw, elara, target);
-                default -> StarlightAbilities.castCombo4(sw, elara, target);
+                case 3 -> StarlightAbilities.castCombo4(sw, elara, target);
+                default -> StarlightAbilities.castCombo5(sw, elara, target);
             }
         }
     }

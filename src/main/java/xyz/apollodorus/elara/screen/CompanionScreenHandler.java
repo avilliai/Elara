@@ -28,7 +28,7 @@ public class CompanionScreenHandler extends ScreenHandler {
 
     public CompanionScreenHandler(int syncId, PlayerInventory playerInv) {
         this(syncId, playerInv, new CompanionScreenData(
-            -1, 50, xyz.apollodorus.elara.config.ConfigManager.get().persona.displayName, "同行中", ""));
+            -1, 50, xyz.apollodorus.elara.config.ConfigManager.get().persona.displayName, "同行中", "", ""));
     }
 
     public CompanionScreenHandler(int syncId, PlayerInventory playerInv, CompanionScreenData data) {

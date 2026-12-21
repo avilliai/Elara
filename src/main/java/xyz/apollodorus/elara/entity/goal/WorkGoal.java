@@ -531,7 +531,12 @@ public class WorkGoal extends Goal {
 
     private boolean pickActiveTask() {
         List<Task> queue = elara.getTasks();
+        if (queue.isEmpty()) return false;
+        // Respect strict FIFO order: if the queue head is a non-WorkGoal task (BUILD/EXPLORE/SMELT/etc.),
+        // let ElaraEntity.tickTaskQueueCoordinator dispatch it first!
+        if (!queue.get(0).isWorkGoalKind()) return false;
         for (Task t : queue) {
+            if (!t.isWorkGoalKind()) break;
             if (findTargetFor(t) != null) {
                 elara.setActiveTask(t);
                 return true;
@@ -702,6 +707,7 @@ public class WorkGoal extends Goal {
             case CHOP -> WorkUtil::isLog;
             case HARVEST -> WorkUtil::isMatureCrop;
             case OBTAIN -> predicateForItem(t.item);
+            default -> null;
         };
     }
 
@@ -775,6 +781,7 @@ public class WorkGoal extends Goal {
             case CHOP -> "砍树中";
             case HARVEST -> "收庄稼中";
             case OBTAIN -> "收集" + WorkUtil.displayName(t.item);
+            default -> t.label();
         };
     }
 
@@ -784,6 +791,7 @@ public class WorkGoal extends Goal {
             case CHOP -> "木头砍够咯~";
             case OBTAIN -> "你要的" + WorkUtil.displayName(t.item) + "弄好啦，给你~";
             case HARVEST -> "庄稼收好补种完啦~";
+            default -> "这项任务完成啦~";
         };
     }
 

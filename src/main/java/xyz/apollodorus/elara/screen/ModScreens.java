@@ -35,7 +35,8 @@ public final class ModScreens {
             @Override
             public CompanionScreenData getScreenOpeningData(ServerPlayerEntity p) {
                 return new CompanionScreenData(elara.getId(), elara.getAffection(), name, elara.getActivity(),
-                    String.join("\n", elara.taskLabels()));
+                    String.join("\n", elara.taskLabels()),
+                    xyz.apollodorus.elara.modpack.AccessoryBridge.activeSummary(elara));
             }
 
             @Override

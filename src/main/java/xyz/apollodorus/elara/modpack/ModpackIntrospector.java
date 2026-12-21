@@ -4,11 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.AttributeModifiersComponent;
 import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.ItemStack;
@@ -40,9 +36,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * </ul>
  */
 public final class ModpackIntrospector {
-    private static final Set<String> CURIO_NAMESPACES = Set.of(
-        "artifacts", "trinkets", "accessories", "curios", "relics", "things", "botania", "nameless_trinkets"
-    );
     private static final Set<String> RANGED_KEYWORDS = Set.of(
         "gun", "rifle", "pistol", "shotgun", "sniper", "smg", "carbine", "musket", "revolver",
         "blaster", "launcher", "cannon", "wand", "scepter", "crossbow", "bow", "staff"
@@ -126,45 +119,17 @@ public final class ModpackIntrospector {
         return ItemStack.EMPTY;
     }
 
-    /** True if {@code stack} looks like a modded curio / trinket / accessory. */
+    /** True if {@code stack} looks like a modded curio / trinket / accessory / enhanced charm. */
     public static boolean isAccessoryOrCurio(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return false;
-        Identifier id = Registries.ITEM.getId(stack.getItem());
-        SkillEntry learned = LearnedKnowledgeStore.get(id.toString());
-        if (learned != null && "accessory".equals(learned.category)) return true;
-        if (CURIO_NAMESPACES.contains(id.getNamespace())) return true;
-
-        return stack.streamTags().anyMatch(t -> {
-            String ns = t.id().getNamespace();
-            String p = t.id().getPath();
-            return ns.equals("trinkets") || ns.equals("accessories") || ns.equals("curios")
-                || p.contains("ring") || p.contains("necklace") || p.contains("charm") || p.contains("belt");
-        });
+        return AccessoryBridge.isAccessory(stack);
     }
 
     /**
-     * Applies passive attribute bonuses (max health, speed, armor, attack, etc.) from up to 4 modded
-     * accessories/curios carried in Elara's inventory so modpack trinkets genuinely buff her!
+     * Synchronizes all active accessory/trinket/enhanced-accessory buffs (up to 6 items),
+     * cleanly removing stale modifiers on unequip and updating combat/passive stats!
      */
     public static void tickAccessoryBuffs(ElaraEntity elara) {
-        SimpleInventory inv = elara.getInventory();
-        int applied = 0;
-        for (int i = 0; i < inv.size() && applied < 4; i++) {
-            ItemStack s = inv.getStack(i);
-            if (!isAccessoryOrCurio(s)) continue;
-            AttributeModifiersComponent mods = s.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
-            if (mods == null) continue;
-            int slotIdx = applied++;
-            for (var entry : mods.modifiers()) {
-                EntityAttributeInstance inst = elara.getAttributeInstance(entry.attribute());
-                if (inst == null) continue;
-                Identifier modId = Identifier.of(ElaraMod.MOD_ID, "curio_" + slotIdx + "_" + entry.modifier().id().getPath());
-                if (!inst.hasModifier(modId)) {
-                    inst.addTemporaryModifier(new EntityAttributeModifier(
-                        modId, entry.modifier().value(), entry.modifier().operation()));
-                }
-            }
-        }
+        AccessoryBridge.syncAndTick(elara);
     }
 
     /** Builds a JSON inspection report of modded items, nearby modded blocks, and learned skills for LLM reasoning. */
@@ -228,6 +193,7 @@ public final class ModpackIntrospector {
             skills.add(so);
         }
         out.add("learnedSkillBook", skills);
+        out.addProperty("activeAccessories", AccessoryBridge.activeSummary(elara));
         return out.toString();
     }
 

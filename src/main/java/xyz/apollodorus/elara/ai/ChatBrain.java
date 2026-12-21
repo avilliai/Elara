@@ -352,6 +352,14 @@ public final class ChatBrain {
           .append(elara.getHomePos() != null ? "，已设家" : "，未设家").append('\n');
         sb.append("附近敌对生物：").append(hostiles > 0 ? hostiles + " 只" : "无").append('\n');
         sb.append("你手持：").append(heldItemName(elara)).append("，背包：").append(inventorySummary(elara)).append('\n');
+        String accSummary = xyz.apollodorus.elara.modpack.AccessoryBridge.activeSummary(elara);
+        if (!accSummary.isBlank()) {
+            sb.append("生效中的饰品：").append(accSummary).append('\n');
+        }
+        List<String> qLabels = elara.taskLabels();
+        if (!qLabels.isEmpty()) {
+            sb.append("当前任务队列（").append(qLabels.size()).append("项）：").append(String.join(" → ", qLabels)).append('\n');
+        }
         sb.append("好感度：").append(elara.getAffection()).append("/100（").append(elara.affectionTier()).append("）");
         return sb.toString();
     }

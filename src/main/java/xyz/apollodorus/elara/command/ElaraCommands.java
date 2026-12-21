@@ -46,6 +46,11 @@ public final class ElaraCommands {
                 .then(CommandManager.literal("garrison").executes(ElaraCommands::garrison))
                 .then(CommandManager.literal("revive").executes(ElaraCommands::revive))
                 .then(CommandManager.literal("status").executes(ElaraCommands::status))
+                .then(CommandManager.literal("accessories").executes(ElaraCommands::accessoriesStatus))
+                .then(CommandManager.literal("queue")
+                    .executes(ElaraCommands::queueList)
+                    .then(CommandManager.literal("list").executes(ElaraCommands::queueList))
+                    .then(CommandManager.literal("clear").executes(ElaraCommands::queueClear)))
                 .then(CommandManager.literal("bridge").executes(ElaraCommands::bridgeStatus))
                 .then(CommandManager.literal("bind")
                     .then(CommandManager.argument("qq", LongArgumentType.longArg(10000L))
@@ -307,15 +312,53 @@ public final class ElaraCommands {
         ElaraEntity comp = require(ctx);
         if (comp == null) return 0;
         var cfg = ConfigManager.get();
-        String msg = String.format("%s | HP %.0f/%.0f | 状态:%s | 终结:%d/%d | 技能:%d/%d | 印记:%d/3 | 好感:%d(%s) | 语音%.0f%%/音效%.0f%% | 正在:%s",
+        String acc = xyz.apollodorus.elara.modpack.AccessoryBridge.activeSummary(comp);
+        String msg = String.format("%s | HP %.0f/%.0f | 状态:%s | 终结:%d/%d | 技能:%d/%d | 印记:%d/3 | 队列:%d | 好感:%d(%s) | 语音%.0f%%/音效%.0f%% | 正在:%s%s",
             cfg.persona.displayName, comp.getHealth(), comp.getMaxHealth(),
             comp.isFormTwo() ? "认真模式" : "日常",
             comp.getEnergy(), cfg.behavior.domainEnergyCost,
             comp.getSkillEnergy(), cfg.behavior.skillEnergyCost,
-            comp.getStarSigils(), comp.getAffection(), comp.affectionTier(),
+            comp.getStarSigils(), comp.getTasks().size(), comp.getAffection(), comp.affectionTier(),
             cfg.tts.volume * 100.0, cfg.behavior.sfxVolume * 100.0,
-            comp.getActivity());
+            comp.getActivity(),
+            acc.isBlank() ? "" : (" | " + acc));
         ctx.getSource().sendFeedback(() -> Text.literal(msg), false);
+        return 1;
+    }
+
+    private static int accessoriesStatus(CommandContext<ServerCommandSource> ctx) {
+        ElaraEntity comp = require(ctx);
+        if (comp == null) return 0;
+        xyz.apollodorus.elara.modpack.AccessoryBridge.syncAndTick(comp);
+        String summary = xyz.apollodorus.elara.modpack.AccessoryBridge.activeSummary(comp);
+        ctx.getSource().sendFeedback(() -> Text.literal(summary.isBlank()
+            ? "[饰品系统] 背包和副手目前没有检测到可生效的饰品/强化饰品（放入背包或副手最多同时生效 6 件）"
+            : "[饰品系统] " + summary), false);
+        return 1;
+    }
+
+    private static int queueList(CommandContext<ServerCommandSource> ctx) {
+        ElaraEntity comp = require(ctx);
+        if (comp == null) return 0;
+        var labels = comp.taskLabels();
+        if (labels.isEmpty()) {
+            ctx.getSource().sendFeedback(() -> Text.literal("[任务队列] 当前队列为空，正在：" + comp.getActivity()), false);
+            return 1;
+        }
+        StringBuilder sb = new StringBuilder("[任务队列] 共 ").append(labels.size()).append(" 项：");
+        for (int i = 0; i < labels.size(); i++) {
+            sb.append("\n  #").append(i + 1).append(" ").append(labels.get(i));
+        }
+        String out = sb.toString();
+        ctx.getSource().sendFeedback(() -> Text.literal(out), false);
+        return 1;
+    }
+
+    private static int queueClear(CommandContext<ServerCommandSource> ctx) {
+        ElaraEntity comp = require(ctx);
+        if (comp == null) return 0;
+        comp.clearTask();
+        ctx.getSource().sendFeedback(() -> Text.literal("[任务队列] 已清空全部排队任务。"), false);
         return 1;
     }
 

@@ -14,11 +14,13 @@ import xyz.apollodorus.elara.client.render.ElaraEntityModel;
 import xyz.apollodorus.elara.client.render.ElaraEntityRenderer;
 import xyz.apollodorus.elara.client.render.ModEntityModelLayers;
 import xyz.apollodorus.elara.client.screen.CompanionScreen;
+import xyz.apollodorus.elara.client.screen.CompanionTaskScreen;
 import xyz.apollodorus.elara.client.tts.TtsClient;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntities;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.net.SpeechPayload;
+import xyz.apollodorus.elara.net.TaskQueueSyncPayload;
 
 /** Client entrypoint: entity &amp; custom skin rendering, speech bubbles, and Breeze TTS playback. */
 public class ElaraClient implements ClientModInitializer {
@@ -56,6 +58,13 @@ public class ElaraClient implements ClientModInitializer {
                     && context.client().world.getEntityById(payload.entityId()) instanceof ElaraEntity comp
                     && comp.isFormTwo();
                 TtsClient.speak(SpeechPayload.stripBars(payload.text()), formTwo);
+            }));
+
+        ClientPlayNetworking.registerGlobalReceiver(TaskQueueSyncPayload.ID, (payload, context) ->
+            context.client().execute(() -> {
+                if (context.client().currentScreen instanceof CompanionTaskScreen taskScreen) {
+                    taskScreen.applySync(payload.entityId(), payload.activity(), payload.tasksData());
+                }
             }));
     }
 
