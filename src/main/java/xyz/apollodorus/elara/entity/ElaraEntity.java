@@ -1027,6 +1027,9 @@ public class ElaraEntity extends PathAwareEntity {
             dealt *= (float) (1.0 - Math.min(0.45, accStats.damageReduction));
         }
         boolean applied = super.damage(world, source, dealt);
+        if (applied) {
+            xyz.apollodorus.elara.modpack.AccessoryBridge.triggerRetaliationHooks(this, source);
+        }
         if (applied && accStats.thornsRatio > 0.01 && source.getAttacker() instanceof LivingEntity attacker && attacker.isAlive() && attacker != this) {
             float reflect = (float) Math.max(1.0, dealt * accStats.thornsRatio);
             attacker.damage(world, world.getDamageSources().thorns(this), reflect);

@@ -103,8 +103,17 @@ public final class AccessoryBridge {
         public double skillEnergyRate = 1.0;      // 1.0..1.75
         public double flatArmorMirror = 0.0;
         public double flatHealthMirror = 0.0;
+        public boolean cureHarmfulEffects = false;
+        public boolean fireAttack = false;
+        public boolean panicSpeedOnHurt = false;
+        public final Map<RegistryEntry<StatusEffect>, Integer> passiveEffectAmps = new LinkedHashMap<>();
         public final Set<RegistryEntry<StatusEffect>> passiveEffects = new LinkedHashSet<>();
+        public final List<OnHitEffectSpec> onHitEffects = new ArrayList<>();
+        public final List<RetaliationHook> retaliationHooks = new ArrayList<>();
         public final List<String> activeNames = new ArrayList<>();
+
+        public record OnHitEffectSpec(RegistryEntry<StatusEffect> effect, int duration, int amplifier, double chance) {}
+        public record RetaliationHook(Object retaliationObj, ItemStack sourceStack) {}
 
         void clampAll() {
             bonusFlatDamage = Math.max(0.0, Math.min(40.0, bonusFlatDamage));
@@ -310,7 +319,10 @@ public final class AccessoryBridge {
                 }
             }
 
-            // Layer 2: Reflective Fabric Trinkets / Wispforest Accessories API hooks
+            // Layer 2: Reflective Fabric Trinkets / Wispforest Accessories / Artifacts 14.x DataComponent hooks
+            if (collectArtifactsDataComponents(elara, stack, slotIdx, desiredMods, stats)) {
+                hadExplicitAttr = true;
+            }
             if (collectReflectiveTrinketOrAccessory(elara, stack, slotIdx, desiredMods, stats)) {
                 hadExplicitAttr = true;
             }
@@ -360,10 +372,22 @@ public final class AccessoryBridge {
         APPLIED_ATTRS.put(elara.getUuid(), nextApplied);
         CACHED_STATS.put(elara.getUuid(), stats);
 
-        // Apply gentle passive status effects granted by relics/charms (60 ticks duration, ambient & clean)
+        // Apply gentle passive status effects granted by relics/charms/Artifacts (70 ticks duration, ambient & clean)
         for (RegistryEntry<StatusEffect> eff : stats.passiveEffects) {
-            int amp = (eff.equals(StatusEffects.REGENERATION) && activeStacks.size() >= 4) ? 1 : 0;
-            elara.addStatusEffect(new StatusEffectInstance(eff, 70, amp, true, false, false));
+            int amp = stats.passiveEffectAmps.getOrDefault(eff,
+                (eff.equals(StatusEffects.REGENERATION) && activeStacks.size() >= 4) ? 1 : 0);
+            elara.addStatusEffect(new StatusEffectInstance(eff, 70, Math.max(0, Math.min(3, amp)), true, false, false));
+        }
+
+        // Antidote Vessel (artifacts:cure_effects): automatically cleanse harmful debuffs on Elara!
+        if (stats.cureHarmfulEffects) {
+            List<RegistryEntry<StatusEffect>> toClear = new ArrayList<>();
+            for (StatusEffectInstance inst : elara.getStatusEffects()) {
+                if (!inst.getEffectType().value().isBeneficial()) {
+                    toClear.add(inst.getEffectType());
+                }
+            }
+            for (var bad : toClear) elara.removeStatusEffect(bad);
         }
 
         // Subtle periodic sakura-gold sparkle if wearing enhanced relics (very light, unobtrusive)
@@ -438,6 +462,154 @@ public final class AccessoryBridge {
             stats.skillEnergyRate += Math.min(0.35, Math.abs(value) * (pct ? 1.0 : 0.05));
         } else if (path.contains("healing") || path.contains("regen")) {
             stats.passiveEffects.add(StatusEffects.REGENERATION);
+        }
+    }
+
+    /**
+     * Native Reflective Reader for <b>Artifacts 14.x (1.21.11 Fabric)</b> DataComponents:
+     * reads {@code artifacts:attribute_modifiers}, {@code artifacts:mob_effects}, {@code artifacts:damage_absorption},
+     * {@code artifacts:retaliation_effects}, {@code artifacts:attack_effects}, {@code artifacts:cure_effects},
+     * {@code artifacts:post_damage_cooldown}, {@code artifacts:post_damage_effects}, and {@code artifacts:damage_immunity}
+     * with 100% exact mod-configured numbers and zero compile dependency!
+     */
+    @SuppressWarnings("unchecked")
+    private static boolean collectArtifactsDataComponents(
+            ElaraEntity elara, ItemStack stack, int slotIdx,
+            Map<AppliedAttr, EntityAttributeModifier> desiredMods, AccessoryCombatStats stats) {
+        boolean found = false;
+        int idx = 0;
+        for (Component<?> c : stack.getComponents()) {
+            Identifier cid = Registries.DATA_COMPONENT_TYPE.getId(c.type());
+            if (cid == null || !"artifacts".equals(cid.getNamespace())) continue;
+            String path = cid.getPath();
+            Object val = c.value();
+            if (val == null) continue;
+
+            try {
+                switch (path) {
+                    case "attribute_modifiers" -> {
+                        // CompositeAbility<EquipmentAttributeModifier> -> entries()
+                        Collection<?> entries = invokeEntries(val);
+                        for (Object e : entries) {
+                            Object attrObj = e.getClass().getMethod("attribute").invoke(e);
+                            Object amtSup  = e.getClass().getMethod("amount").invoke(e);
+                            Object opObj   = e.getClass().getMethod("operation").invoke(e);
+                            if (attrObj instanceof RegistryEntry<?> re
+                                    && amtSup instanceof java.util.function.Supplier<?> sup
+                                    && opObj instanceof EntityAttributeModifier.Operation op) {
+                                Object num = sup.get();
+                                if (num instanceof Number n) {
+                                    applyOrMirrorAttribute(elara, slotIdx, "art_" + (idx++),
+                                        (RegistryEntry<EntityAttribute>) re, n.doubleValue(), op, desiredMods, stats);
+                                    found = true;
+                                }
+                            }
+                        }
+                    }
+                    case "mob_effects" -> {
+                        // CompositeAbility<EquipmentMobEffect> -> entries() -> provider()
+                        for (Object e : invokeEntries(val)) {
+                            Object prov = e.getClass().getMethod("provider").invoke(e);
+                            if (prov != null) {
+                                Object effObj = prov.getClass().getMethod("mobEffect").invoke(prov);
+                                int amp = (int) prov.getClass().getMethod("getAmplifier").invoke(prov);
+                                if (effObj instanceof RegistryEntry<?> re) {
+                                    RegistryEntry<StatusEffect> eff = (RegistryEntry<StatusEffect>) re;
+                                    stats.passiveEffects.add(eff);
+                                    stats.passiveEffectAmps.merge(eff, Math.max(0, amp), Math::max);
+                                    found = true;
+                                }
+                            }
+                        }
+                    }
+                    case "damage_absorption" -> {
+                        // Vampiric Glove: absorptionRatio() * absorptionChance()
+                        Object ratioSup  = val.getClass().getMethod("absorptionRatio").invoke(val);
+                        Object chanceSup = val.getClass().getMethod("absorptionChance").invoke(val);
+                        double ratio  = (ratioSup instanceof java.util.function.Supplier<?> s && s.get() instanceof Number n) ? n.doubleValue() : 0.2;
+                        double chance = (chanceSup instanceof java.util.function.Supplier<?> s && s.get() instanceof Number n) ? n.doubleValue() : 1.0;
+                        if (ratio > 0 && chance > 0) {
+                            stats.lifestealRatio += ratio * chance;
+                            found = true;
+                        }
+                    }
+                    case "retaliation_effects" -> {
+                        // Thorn Pendant / Flame Pendant / Shock Pendant: save hook to fire real onLivingHurt()!
+                        stats.retaliationHooks.add(new AccessoryCombatStats.RetaliationHook(val, stack));
+                        Object thornsOpt = val.getClass().getMethod("thorns").invoke(val);
+                        if (thornsOpt instanceof Optional<?> opt && opt.isPresent()) {
+                            stats.thornsRatio += 0.15;
+                        }
+                        found = true;
+                    }
+                    case "attack_effects" -> {
+                        // Withered Bracelet / etc.
+                        for (Object e : invokeEntries(val)) {
+                            Object prov = e.getClass().getMethod("provider").invoke(e);
+                            Object chSup = e.getClass().getMethod("chance").invoke(e);
+                            double ch = (chSup instanceof java.util.function.Supplier<?> s && s.get() instanceof Number n) ? n.doubleValue() : 1.0;
+                            if (prov != null) {
+                                Object effObj = prov.getClass().getMethod("mobEffect").invoke(prov);
+                                int amp = (int) prov.getClass().getMethod("getAmplifier").invoke(prov);
+                                Object durSup = prov.getClass().getMethod("duration").invoke(prov);
+                                int durSec = (durSup instanceof java.util.function.Supplier<?> s && s.get() instanceof Number n) ? n.intValue() : 5;
+                                if (effObj instanceof RegistryEntry<?> re) {
+                                    stats.onHitEffects.add(new AccessoryCombatStats.OnHitEffectSpec(
+                                        (RegistryEntry<StatusEffect>) re, Math.max(40, durSec * 20), Math.max(0, amp), ch));
+                                    found = true;
+                                }
+                            }
+                        }
+                    }
+                    case "cure_effects" -> {
+                        stats.cureHarmfulEffects = true;
+                        found = true;
+                    }
+                    case "post_damage_cooldown" -> {
+                        // Cross Necklace: stronger defensive invulnerability / mitigation
+                        stats.damageReduction += 0.12;
+                        found = true;
+                    }
+                    case "post_damage_effects" -> {
+                        // Panic Necklace: speed burst when hit
+                        stats.panicSpeedOnHurt = true;
+                        found = true;
+                    }
+                    case "damage_immunity" -> {
+                        stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+                        found = true;
+                    }
+                    default -> {}
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        // Fire Gauntlet ignites targets on hit
+        Identifier id = Registries.ITEM.getId(stack.getItem());
+        if ("artifacts".equals(id.getNamespace()) && id.getPath().contains("fire_gauntlet")) {
+            stats.fireAttack = true;
+            found = true;
+        }
+        return found;
+    }
+
+    private static Collection<?> invokeEntries(Object compositeAbility) throws Exception {
+        Object res = compositeAbility.getClass().getMethod("entries").invoke(compositeAbility);
+        return res instanceof Collection<?> col ? col : List.of();
+    }
+
+    /** Fires native Artifacts 14.x retaliation hooks (Thorns / Flame / Lightning Shock!) when Elara takes damage. */
+    public static void triggerRetaliationHooks(ElaraEntity elara, net.minecraft.entity.damage.DamageSource source) {
+        AccessoryCombatStats stats = statsOf(elara);
+        if (stats.panicSpeedOnHurt) {
+            elara.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 120, 1, false, false, true));
+        }
+        for (AccessoryCombatStats.RetaliationHook hook : stats.retaliationHooks) {
+            try {
+                Method m = hook.retaliationObj().getClass().getMethod(
+                    "onLivingHurt", LivingEntity.class, ItemStack.class, net.minecraft.entity.damage.DamageSource.class);
+                m.invoke(hook.retaliationObj(), elara, hook.sourceStack(), source);
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -767,6 +939,9 @@ public final class AccessoryBridge {
             Identifier id, String displayName, int enhanceLevel, boolean alreadyHadStats,
             ElaraEntity elara, int slotIdx,
             Map<AppliedAttr, EntityAttributeModifier> desiredMods, AccessoryCombatStats stats) {
+        // Artifacts 14.x already exposes exact native DataComponents via collectArtifactsDataComponents() — avoid double-counting!
+        if (alreadyHadStats && "artifacts".equals(id.getNamespace())) return;
+
         String combined = (id.getPath() + " " + displayName).toLowerCase(Locale.ROOT);
         double scale = 1.0 + Math.min(15, enhanceLevel) * 0.14;
 

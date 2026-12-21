@@ -470,6 +470,14 @@ public final class ElaraCombatEngine {
                 elara.heal(healAmt);
                 sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.5, elara.getZ(), 1, 0.25, 0.15, 0.25, 0.01);
             }
+            if (acc.fireAttack && target.isAlive()) {
+                target.setOnFireFor(6.0f);
+            }
+            for (var onHit : acc.onHitEffects) {
+                if (target.isAlive() && elara.getRandom().nextDouble() <= onHit.chance()) {
+                    target.addStatusEffect(new StatusEffectInstance(onHit.effect(), onHit.duration(), onHit.amplifier()));
+                }
+            }
         }
         return hit;
     }
