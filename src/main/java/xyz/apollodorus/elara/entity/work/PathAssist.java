@@ -48,6 +48,8 @@ public final class PathAssist {
     public boolean tickToward(ServerWorld world, ElaraEntity elara, ElaraConfig.Behavior b, BlockPos target) {
         if (blocksUsed >= b.pathAssistBlocksMax) return false;
         if (elara.isFormTwo()) return false;
+        // NEVER pillar/bridge underneath herself while holding the player's hand (would leave the player stranded below!)
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isHoldingHands(elara)) return false;
         // NEVER place stepping/pillar/bridge blocks while swimming or underwater!
         if (elara.isTouchingWater() || elara.isSubmergedInWater() || elara.isFreeSwimming()) return false;
         BlockPos foot = elara.getBlockPos();

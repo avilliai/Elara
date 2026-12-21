@@ -120,14 +120,16 @@ public class PerceiveChestGoal extends Goal {
             elara.getNavigation().startMovingTo(center.x, center.y, center.z, b.moveSpeed);
         }
 
-        // When she genuinely can't path there (a wall / a gap), break or bridge a way through.
+        // Only use gentle terrain assist on roughly the SAME floor — NEVER pillar vertically under her feet for buried/upper-floor chests!
         Path path = elara.getNavigation().getCurrentPath();
         boolean reaches = path != null && path.reachesTarget();
         if (elara.getNavigation().isIdle() && !reaches) {
-            boolean acted = elara.squaredDistanceTo(center) < square(b.bridgeMaxDistance)
+            int dy = Math.abs(target.getY() - elara.getBlockY());
+            boolean acted = dy <= 1
+                && elara.squaredDistanceTo(center) < square(b.bridgeMaxDistance)
                 && assist.tickToward(sw, elara, b, target);
             if (acted) stuckTicks = 0;
-            else if (++stuckTicks > 160) giveUp(sw); // can't break through → drop it (remember, move on)
+            else if (++stuckTicks > 80) giveUp(sw); // unreachable without pillaring → drop it cleanly
         } else {
             assist.reset();
             stuckTicks = 0;

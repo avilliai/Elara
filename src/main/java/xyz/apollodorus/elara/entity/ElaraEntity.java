@@ -660,6 +660,7 @@ public class ElaraEntity extends PathAwareEntity {
      */
     private void tickFallClutch(ServerWorld sw) {
         if (isFormTwo() || isOnGround() || isTouchingWater() || isFreeSwimming() || hasVehicle()) return;
+        if (CompanionImmersionManager.isHoldingHands(this)) return; // Never drop a mid-air pillar block that separates her from a hand-held owner!
         if (this.fallDistance < 2.6f || getVelocity().y > -0.12) return;
 
         BlockPos padPos = BlockPos.ofFloored(getX(), getY() - 0.85, getZ());

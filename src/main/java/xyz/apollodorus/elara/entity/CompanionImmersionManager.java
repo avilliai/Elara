@@ -125,6 +125,9 @@ public final class CompanionImmersionManager {
         int ownerStareTicks = 0;
         int lookAwayTicks = 20;
         boolean requireLookAwayBeforeNextGaze = false;
+        int holdHandStuckTicks = 0;
+        int holdHandBridgeBlocks = 0;
+        Vec3d lastHoldHandPos = null;
         final List<Scene> gazeDeck = new ArrayList<>();
         Scene lastGazeScene = Scene.NONE;
         boolean wasFarApart = false;
@@ -240,6 +243,9 @@ public final class CompanionImmersionManager {
             s.scene = Scene.HOLD_HAND_CHEST;
             s.sceneStartTick = now;
             s.sceneDuration = 400; // up to 20s to walk effortlessly hands-free to the chest
+            s.holdHandStuckTicks = 0;
+            s.holdHandBridgeBlocks = 0;
+            s.lastHoldHandPos = elara.getEntityPos();
             elara.setLeadingChest(true);
             elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 400);
             elara.setActivity("牵着你的手去看宝箱");
@@ -258,6 +264,9 @@ public final class CompanionImmersionManager {
             s.scene = Scene.HOLD_HAND_BED;
             s.sceneStartTick = now;
             s.sceneDuration = 400;
+            s.holdHandStuckTicks = 0;
+            s.holdHandBridgeBlocks = 0;
+            s.lastHoldHandPos = elara.getEntityPos();
             elara.playAnim(ElaraEntity.ANIM_HOLD_HAND_WALK, 400);
             elara.setActivity("牵着你的手一起去睡");
             applyHandHoldStepBoost(owner);
@@ -305,8 +314,18 @@ public final class CompanionImmersionManager {
     public static boolean offerHandForChest(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, BlockPos chestPos) {
         if (sw == null || elara == null || owner == null || chestPos == null) return false;
         if (elara.getTarget() != null || elara.isFormTwo() || elara.isSleeping() || owner.isSleeping()) return false;
-        if (owner.isSubmergedInWater() || elara.squaredDistanceTo(owner) > 22.0 * 22.0) return false;
+        if (owner.isSubmergedInWater() || elara.isFreeSwimming() || elara.squaredDistanceTo(owner) > 22.0 * 22.0) return false;
         if (chestPos.getSquaredDistance(owner.getBlockPos()) < 25.0) return false; // already standing right next to it
+
+        // Verify the chest is genuinely walkable / reachable together WITHOUT needing vertical pillaring under feet!
+        var path = elara.getNavigation().findPathTo(chestPos, 2);
+        boolean directlyWalkable = path != null && path.reachesTarget();
+        int dy = Math.abs(chestPos.getY() - owner.getBlockY());
+        if (!directlyWalkable && dy > 3) {
+            // Chest is buried deep underground or on an unreachable upper floor -> don't trap player in a broken hand-hold!
+            SpeechBus.speak(elara, "诶，我感觉这附近墙里面或者上下层藏了个箱子，不过过不去，你自己留意下哦~");
+            return true; // handled cleanly without triggering PerceviveChestGoal pillaring!
+        }
 
         State s = STATES.computeIfAbsent(elara.getUuid(), k -> new State());
         long now = sw.getTime();
@@ -779,6 +798,11 @@ public final class CompanionImmersionManager {
             endScene(elara, owner, s);
             return;
         }
+        // Protect both from sudden fall damage if stepping off a small ruin ledge hand-in-hand
+        if (owner.fallDistance >= 2.2f && !owner.hasStatusEffect(StatusEffects.SLOW_FALLING)) {
+            owner.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 40, 0, false, false, false));
+        }
+
         if (pairDist > 3.6) {
             // Pause briefly & glance back affectionately while client autopilot brings player around the corner
             elara.getNavigation().stop();
@@ -794,8 +818,40 @@ public final class CompanionImmersionManager {
                     owner.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket(owner));
                 }
             }
-        } else if (age % 6 == 0) {
-            elara.getNavigation().startMovingTo(dest.x, dest.y, dest.z, ConfigManager.get().behavior.moveSpeed * 0.94);
+        } else {
+            // Track horizontal progress so we ONLY place a shared horizontal bridge / forward diagonal step if truly stuck
+            // — NEVER vertical pillaring straight under her feet!
+            Vec3d curPos = elara.getEntityPos();
+            double movedSq = s.lastHoldHandPos == null ? 1.0 : curPos.squaredDistanceTo(s.lastHoldHandPos);
+            if (age % 5 == 0) s.lastHoldHandPos = curPos;
+
+            if (age % 6 == 0) {
+                elara.getNavigation().startMovingTo(dest.x, dest.y, dest.z, ConfigManager.get().behavior.moveSpeed * 0.94);
+            }
+
+            if (movedSq < 0.015 && elara.getNavigation().isIdle()) {
+                s.holdHandStuckTicks++;
+                // Try a single shared horizontal bridge block across a gap (NEVER straight under her own feet!)
+                if (s.holdHandStuckTicks == 16 && s.holdHandBridgeBlocks < 6) {
+                    if (tryPlaceSharedHandHoldBridge(sw, elara, s.targetPos)) {
+                        s.holdHandBridgeBlocks++;
+                        s.holdHandStuckTicks = 0;
+                    }
+                } else if (s.holdHandStuckTicks >= 42) {
+                    // Truly walled off -> gracefully release hand & point player right to the chest/bed instead of pillaring!
+                    BlockPos blockedTarget = s.targetPos;
+                    endScene(elara, owner, s);
+                    facePoint(elara, Vec3d.ofCenter(blockedTarget));
+                    sw.spawnParticles(new DustParticleEffect(0xFFE082, 1.4f),
+                        blockedTarget.getX() + 0.5, blockedTarget.getY() + 1.2, blockedTarget.getZ() + 0.5, 16, 0.4, 0.4, 0.4, 0.03);
+                    SpeechBus.speak(elara, isBed
+                        ? "哎呀这边被挡住啦，床就在前面不远，我们绕一下或者敲开走过去吧~"
+                        : "前面被地形挡住走不过去啦，箱子就在我指的这个方向不远处，你挖开看看吧~");
+                    return;
+                }
+            } else if (movedSq >= 0.02) {
+                s.holdHandStuckTicks = 0;
+            }
         }
 
         if (elara.getAnimId() != ElaraEntity.ANIM_HOLD_HAND_WALK) {
@@ -1138,6 +1194,48 @@ public final class CompanionImmersionManager {
             elara.setVelocity(d.x * 0.25, elara.getVelocity().y, d.z * 0.25);
         }
         elara.velocityDirty = true;
+    }
+
+    /**
+     * Places ONE clean shared horizontal bridge block ahead across a dry gap (or a gentle 1-block forward step ahead
+     * with full headroom) so BOTH Elara AND the hand-held player can walk smoothly across together — NEVER pillars
+     * vertically underneath her own feet!
+     */
+    private static boolean tryPlaceSharedHandHoldBridge(ServerWorld sw, ElaraEntity elara, BlockPos target) {
+        if (elara.isTouchingWater() || elara.isSubmergedInWater()) return false;
+        BlockPos foot = elara.getBlockPos();
+        int dx = target.getX() - foot.getX();
+        int dz = target.getZ() - foot.getZ();
+        if (dx == 0 && dz == 0) return false;
+        Direction dir = Math.abs(dx) >= Math.abs(dz)
+            ? (dx >= 0 ? Direction.EAST : Direction.WEST)
+            : (dz >= 0 ? Direction.SOUTH : Direction.NORTH);
+
+        BlockPos aheadFoot = foot.offset(dir);
+        BlockPos aheadGround = aheadFoot.down();
+        BlockPos aheadHead = aheadFoot.up();
+
+        // Case 1: Horizontal gap ahead -> place a clean walkable stepping stone ahead (both walk smoothly across!)
+        if (!sw.getBlockState(aheadGround).isSolidBlock(sw, aheadGround)
+                && sw.getFluidState(aheadGround).isEmpty()
+                && sw.getBlockState(aheadFoot).isReplaceable()
+                && sw.getBlockState(aheadHead).isReplaceable()) {
+            xyz.apollodorus.elara.combat.AbilityManager.blocks().place(sw, aheadGround, sw.getTime() + 1200L, null);
+            elara.swingHand(Hand.MAIN_HAND);
+            return true;
+        }
+        // Case 2: Target is slightly higher (1..3 blocks) & ahead is open -> place a gentle FORWARD diagonal stair step
+        // (NEVER directly under her own feet!), leaving full 2-block headroom for both of you to step smoothly up!
+        if (target.getY() > foot.getY() && target.getY() - foot.getY() <= 3
+                && sw.getFluidState(aheadFoot).isEmpty()
+                && sw.getBlockState(aheadFoot).isReplaceable()
+                && sw.getBlockState(aheadHead).isReplaceable()
+                && sw.getBlockState(aheadHead.up()).isReplaceable()) {
+            xyz.apollodorus.elara.combat.AbilityManager.blocks().place(sw, aheadFoot, sw.getTime() + 1200L, null);
+            elara.swingHand(Hand.MAIN_HAND);
+            return true;
+        }
+        return false;
     }
 
     private static void endScene(ElaraEntity elara, ServerPlayerEntity owner, State s) {
