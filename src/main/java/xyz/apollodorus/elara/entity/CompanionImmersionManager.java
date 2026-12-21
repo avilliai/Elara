@@ -16,6 +16,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
@@ -28,7 +29,9 @@ import xyz.apollodorus.elara.net.CinematicPayload;
 import xyz.apollodorus.elara.net.InteractPromptPayload;
 import xyz.apollodorus.elara.platform.ElaraPlatform;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,8 +63,20 @@ public final class CompanionImmersionManager {
         OFFER_HAND_BED,
         OFFER_HAND_CHEST,
         HOLD_HAND_BED,
-        HOLD_HAND_CHEST
+        HOLD_HAND_CHEST,
+        // Mutual Eye-Contact Galgame Scenes (require BOTH player looking at Elara AND player inside Elara's facing FOV!)
+        GAZE_PULL_KISS,
+        GAZE_POUT_SCOLD,
+        GAZE_EMBRACE_HUG,
+        GAZE_HEADPAT_ASK,
+        GAZE_HEADPAT_HAPPY,
+        GAZE_SHY_PEEK,
+        GAZE_PLAYFUL_TWIRL,
+        GAZE_DUST_BRUSH
     }
+
+    /** Built-in cooldown between mutual-gaze reactions (24s — lively &amp; varied, never loops on continuous staring!). */
+    private static final long GAZE_INTERACTION_COOLDOWN_TICKS = 480L;
 
     private static final Map<UUID, State> STATES = new ConcurrentHashMap<>();
 
@@ -79,11 +94,15 @@ public final class CompanionImmersionManager {
         long lastBedtimeCheckTick = 0L;
         long lastChestOfferTick = Long.MIN_VALUE / 2;
         long lastIdleMicroTick = 0L;
-        long lastStareSpeechTick = Long.MIN_VALUE / 2;
+        long lastGazeInteractionTick = Long.MIN_VALUE / 2;
         long lastThunderStartleTick = Long.MIN_VALUE / 2;
         long lastSunsetTick = Long.MIN_VALUE / 2;
         long lastPeekTick = Long.MIN_VALUE / 2;
         int ownerStareTicks = 0;
+        int lookAwayTicks = 20;
+        boolean requireLookAwayBeforeNextGaze = false;
+        final List<Scene> gazeDeck = new ArrayList<>();
+        Scene lastGazeScene = Scene.NONE;
         boolean wasFarApart = false;
         boolean wasThundering = false;
         int idleCycleIndex = 0;
@@ -111,10 +130,47 @@ public final class CompanionImmersionManager {
         "发现好东西啦！那边藏了个箱子，牵着我走，我带你过去看看~"
     };
 
-    private static final String[] STARE_LINES = {
-        "干嘛一直盯着我看呀…我脸上沾了煤灰吗？",
-        "嗯？看我看入神了？再看收费咯~",
-        "怎么啦，突然这么认真地看着我，怪不好意思的…"
+    private static final String[] GAZE_PULL_KISS_LINES = {
+        "哼…谁让你一直这么盯着我看的，手给我，不准躲哦…",
+        "看得这么入神…那我就主动一点咯，闭眼~"
+    };
+
+    private static final String[] GAZE_POUT_LINES = {
+        "喂！别光站在那儿盯着我看呀，活儿还干不干啦？再偷懒今晚没晚饭吃哦！",
+        "真是的…你这人怎么老爱发呆看我，快干正事去啦，怪让人不好意思的…",
+        "哼，站着摸鱼被我抓到了吧！光看我能变出钻石来吗，笨蛋~"
+    };
+
+    private static final String[] GAZE_HUG_LINES = {
+        "怎么突然这样看着我呀…是不是累了？来，抱一下充充电~",
+        "好啦好啦，知道你想贴贴了，就抱一会儿哦~",
+        "嗯…靠着你感觉好安心，今天也辛苦啦~"
+    };
+
+    private static final String[] GAZE_HEADPAT_ASK_LINES = {
+        "唔…一直看我干嘛呀，是不是想摸摸我的头了？给、给你摸一下也不是不行啦~",
+        "嘿嘿，看你盯这么久…快点摸摸我的头嘛，不然我就不起来咯~"
+    };
+
+    private static final String[] GAZE_HEADPAT_HAPPY_LINES = {
+        "嘿嘿…再多摸两下嘛，你手心暖呼呼的~",
+        "唔…好舒服呀，被你摸头最开心了~",
+        "嗯嗯~ 奖励你今天表现很好，下次还给你摸~"
+    };
+
+    private static final String[] GAZE_SHY_PEEK_LINES = {
+        "干、干嘛这么认真盯着我啊…脸都要烫起来了…",
+        "别看啦别看啦！我哪有那么好看嘛…唔，偷看一眼也行…"
+    };
+
+    private static final String[] GAZE_TWIRL_LINES = {
+        "嘿嘿，看我看这么久，今天的样子是不是超可爱？",
+        "嗯哼？怎么一直盯着我呀，被我迷住咯？"
+    };
+
+    private static final String[] GAZE_DUST_BRUSH_LINES = {
+        "别动哦，脸颊上沾了点矿洞的灰，我帮你擦掉~",
+        "站好别乱晃，衣领歪啦，我给你理理平~"
     };
 
     private static final String[] THUNDER_LINES = {
@@ -192,6 +248,28 @@ public final class CompanionImmersionManager {
         if (s.scene == Scene.HOLD_HAND_CHEST || s.scene == Scene.HOLD_HAND_BED) {
             endScene(elara, owner, s);
             SpeechBus.speak(elara, "好呀先松开手，有需要随时叫我~");
+            return true;
+        }
+
+        // Interactive Headpat! When Elara nestles in asking for headpats, normal right-click pats her head!
+        if (s.scene == Scene.GAZE_HEADPAT_ASK) {
+            s.scene = Scene.GAZE_HEADPAT_HAPPY;
+            s.sceneStartTick = now;
+            s.sceneDuration = 46;
+            owner.swingHand(Hand.MAIN_HAND, true);
+            elara.playAnim(ElaraEntity.ANIM_HEADPAT_HAPPY, 46);
+            elara.setActivity("开心地被摸头中");
+            elara.addAffection(2);
+            ElaraPlatform.sendToPlayer(owner, InteractPromptPayload.clear());
+            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                elara.getId(), CinematicPayload.SCENE_GAZE_HEADPAT, 44, 1.44f, -8.5f, 2.2f, true));
+            if (elara.getEntityWorld() instanceof ServerWorld sw) {
+                sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.88, elara.getZ(), 7, 0.32, 0.18, 0.32, 0.03);
+                sw.spawnParticles(new DustParticleEffect(0xFFE082, 1.0f), elara.getX(), elara.getY() + 1.75, elara.getZ(), 10, 0.35, 0.2, 0.35, 0.02);
+                ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.4, elara.getZ(),
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.75f, 1.72f);
+            }
+            SpeechBus.speak(elara, pick(elara, GAZE_HEADPAT_HAPPY_LINES));
             return true;
         }
         return false;
@@ -714,8 +792,323 @@ public final class CompanionImmersionManager {
             case BED_CUDDLE -> tickBedCuddle(sw, elara, owner, s, now);
             case OFFER_HAND_BED, OFFER_HAND_CHEST -> tickOfferHand(sw, elara, owner, s, now);
             case HOLD_HAND_BED, HOLD_HAND_CHEST -> tickHoldHandWalk(sw, elara, owner, s, now);
+            case GAZE_PULL_KISS -> tickGazePullKiss(sw, elara, owner, s, now);
+            case GAZE_EMBRACE_HUG -> tickGazeEmbraceHug(sw, elara, owner, s, now);
+            case GAZE_HEADPAT_ASK, GAZE_HEADPAT_HAPPY -> tickGazeHeadpat(sw, elara, owner, s, now);
+            case GAZE_DUST_BRUSH -> tickGazeDustBrush(sw, elara, owner, s, now);
+            case GAZE_POUT_SCOLD, GAZE_SHY_PEEK, GAZE_PLAYFUL_TWIRL -> tickGazeStandingReaction(sw, elara, owner, s, now);
             default -> {}
         }
+    }
+
+    // ==================== MUTUAL EYE-CONTACT GALGAME INTERACTION SCENES ====================
+
+    /**
+     * Checks true MUTUAL eye contact:
+     * 1) Player is looking directly at Elara (within ~20 deg cone) &amp; has clear line-of-sight;
+     * 2) Player is inside Elara's OWN forward-facing field of view (head cone &amp; front body hemisphere) —
+     *    so she NEVER blushes or pouts at empty air when her back is turned!
+     */
+    private static boolean hasMutualEyeContact(ElaraEntity elara, ServerPlayerEntity owner) {
+        if (elara.isTouchingWater() || owner.isSubmergedInWater() || !elara.canSee(owner)) return false;
+        Vec3d ownerEye = owner.getEyePos();
+        Vec3d elaraEye = elara.getEyePos();
+        Vec3d ownerToElara = elaraEye.subtract(ownerEye);
+        double distSq = ownerToElara.lengthSquared();
+        if (distSq < 0.36 || distSq > 5.5 * 5.5) return false;
+
+        // 1. Player looking directly at Elara
+        Vec3d ownerToElaraDir = ownerToElara.normalize();
+        double ownerDot = owner.getRotationVector().normalize().dotProduct(ownerToElaraDir);
+        if (ownerDot < 0.94) return false;
+
+        // 2. Player MUST be inside Elara's facing field-of-view (head gaze cone + front body hemisphere!)
+        Vec3d elaraToOwnerDir = ownerToElaraDir.negate();
+        Vec3d elaraHeadFwd = Vec3d.fromPolar(elara.getPitch(), elara.getHeadYaw()).normalize();
+        if (elaraHeadFwd.dotProduct(elaraToOwnerDir) < 0.45) return false;
+
+        Vec3d horizToOwner = new Vec3d(elaraToOwnerDir.x, 0.0, elaraToOwnerDir.z);
+        if (horizToOwner.lengthSquared() > 1e-4) {
+            Vec3d elaraBodyFwd = Vec3d.fromPolar(0.0f, elara.bodyYaw).normalize();
+            if (elaraBodyFwd.dotProduct(horizToOwner.normalize()) < 0.15) return false;
+        }
+        return true;
+    }
+
+    /** Picks the next varied gaze interaction from a shuffled bag so consecutive gazes never repeat! */
+    private static Scene nextShuffledGazeScene(ElaraEntity elara, State s) {
+        if (s.gazeDeck.isEmpty()) {
+            s.gazeDeck.add(Scene.GAZE_PULL_KISS);
+            s.gazeDeck.add(Scene.GAZE_POUT_SCOLD);
+            s.gazeDeck.add(Scene.GAZE_EMBRACE_HUG);
+            s.gazeDeck.add(Scene.GAZE_HEADPAT_ASK);
+            s.gazeDeck.add(Scene.GAZE_SHY_PEEK);
+            s.gazeDeck.add(Scene.GAZE_PLAYFUL_TWIRL);
+            s.gazeDeck.add(Scene.GAZE_DUST_BRUSH);
+            // Fisher-Yates shuffle using entity RNG
+            for (int i = s.gazeDeck.size() - 1; i > 0; i--) {
+                int j = elara.getRandom().nextInt(i + 1);
+                Scene tmp = s.gazeDeck.get(i);
+                s.gazeDeck.set(i, s.gazeDeck.get(j));
+                s.gazeDeck.set(j, tmp);
+            }
+            // Avoid repeating the very last scene across deck reshuffle
+            if (s.gazeDeck.size() > 1 && s.gazeDeck.get(0) == s.lastGazeScene) {
+                Scene first = s.gazeDeck.remove(0);
+                s.gazeDeck.add(first);
+            }
+        }
+        Scene picked = s.gazeDeck.remove(0);
+        s.lastGazeScene = picked;
+        return picked;
+    }
+
+    private static void startMutualGazeReaction(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        Scene picked = nextShuffledGazeScene(elara, s);
+        s.scene = picked;
+        s.sceneStartTick = now;
+        s.kissDelivered = false;
+        s.lastGazeInteractionTick = now;
+        s.ownerStareTicks = 0;
+        s.lookAwayTicks = 0;
+        s.requireLookAwayBeforeNextGaze = true; // Must look away before re-triggering — never loops if AFK staring!
+
+        elara.getNavigation().stop();
+        facePoint(elara, owner.getEyePos());
+
+        Vec3d dir = elara.getEntityPos().subtract(owner.getEntityPos()).multiply(1.0, 0.0, 1.0);
+        if (dir.lengthSquared() < 1e-4) dir = owner.getRotationVector().multiply(1.0, 0.0, 1.0);
+        if (dir.lengthSquared() < 1e-4) dir = new Vec3d(0.0, 0.0, 1.0);
+        s.kissDir = dir.normalize();
+
+        switch (picked) {
+            case GAZE_PULL_KISS -> {
+                s.sceneDuration = 60;
+                elara.playAnim(ElaraEntity.ANIM_GAZE_PULL_KISS, 60);
+                elara.setActivity("拉着你的手凑近亲吻");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_PULL_KISS, 56, 1.48f, -11.5f, 3.2f, true));
+                ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.2, elara.getZ(),
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.55f);
+                SpeechBus.speak(elara, pick(elara, GAZE_PULL_KISS_LINES));
+            }
+            case GAZE_POUT_SCOLD -> {
+                s.sceneDuration = 54;
+                elara.playAnim(ElaraEntity.ANIM_GAZE_POUT_SCOLD, 54);
+                elara.setActivity("鼓起脸埋怨你摸鱼");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_INTIMATE, 48, 1.46f, -5.8f, -2.0f, true));
+                SpeechBus.speak(elara, pick(elara, GAZE_POUT_LINES));
+            }
+            case GAZE_EMBRACE_HUG -> {
+                s.sceneDuration = 62;
+                elara.playAnim(ElaraEntity.ANIM_GAZE_HUG, 62);
+                elara.setActivity("暖暖地抱住你");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_HUG, 58, 1.46f, -10.2f, -3.0f, true));
+                ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.2, elara.getZ(),
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.6f, 1.42f);
+                SpeechBus.speak(elara, pick(elara, GAZE_HUG_LINES));
+            }
+            case GAZE_HEADPAT_ASK -> {
+                s.sceneDuration = 115; // ~5.7s window to right-click and pat her head!
+                elara.playAnim(ElaraEntity.ANIM_GAZE_HEADPAT_ASK, 115);
+                elara.setActivity("扑进怀里等你摸头");
+                ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(elara.getId(), "右键摸摸她的头", 110));
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_HEADPAT, 44, 1.42f, -6.5f, 1.8f, true));
+                ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.2, elara.getZ(),
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.7f);
+                SpeechBus.speak(elara, pick(elara, GAZE_HEADPAT_ASK_LINES));
+            }
+            case GAZE_SHY_PEEK -> {
+                s.sceneDuration = 50;
+                elara.playAnim(ElaraEntity.ANIM_GAZE_SHY_PEEK, 50);
+                elara.setActivity("害羞捂脸偷看你");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_INTIMATE, 44, 1.46f, -6.0f, 1.8f, true));
+                sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.85, elara.getZ(), 2, 0.25, 0.15, 0.25, 0.02);
+                SpeechBus.speak(elara, pick(elara, GAZE_SHY_PEEK_LINES));
+            }
+            case GAZE_PLAYFUL_TWIRL -> {
+                s.sceneDuration = 52;
+                elara.playAnim(ElaraEntity.ANIM_GAZE_TWIRL_POSE, 52);
+                elara.setActivity("俏皮转圈给你看");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_INTIMATE, 46, 1.38f, -4.8f, -1.5f, true));
+                sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.95f), elara.getX(), elara.getY() + 1.1, elara.getZ(), 10, 0.45, 0.4, 0.45, 0.02);
+                ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.2, elara.getZ(),
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.6f, 1.65f);
+                SpeechBus.speak(elara, pick(elara, GAZE_TWIRL_LINES));
+            }
+            case GAZE_DUST_BRUSH -> {
+                s.sceneDuration = 54;
+                elara.playAnim(ElaraEntity.ANIM_GAZE_DUST_BRUSH, 54);
+                elara.setActivity("凑近帮你掸灰理衣领");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_GAZE_HUG, 48, 1.46f, -8.2f, 1.8f, true));
+                SpeechBus.speak(elara, pick(elara, GAZE_DUST_BRUSH_LINES));
+            }
+            default -> endScene(elara, owner, s);
+        }
+    }
+
+    /** Gaze Scene 1: Takes your hand, gently pulls you slightly closer, presses forward into a tender kiss, then steps back shyly! */
+    private static void tickGazePullKiss(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration || elara.squaredDistanceTo(owner) > 25.0) {
+            endScene(elara, owner, s);
+            if (s.kissDelivered) elara.playAnim(ElaraEntity.ANIM_SHY_BLUSH, 28);
+            return;
+        }
+        elara.getNavigation().stop();
+        Vec3d dir = safeGazeDir(elara, owner, s);
+
+        // Smooth choreography: step in & tug hand (0..16: -> 1.10m), lean-in kiss peak (16..44: 0.76m, outside near-clip!), shy recoil (44..60: -> 1.18m)
+        double desiredDist;
+        if (age < 16) {
+            double u = age / 16.0;
+            desiredDist = 1.48 - u * 0.38;
+            // Subtle warm golden thread between her hand and yours as she tugs you gently!
+            if (age % 2 == 0) {
+                Vec3d mid = elara.getEntityPos().add(0, 0.98, 0).lerp(owner.getEntityPos().add(0, 0.98, 0), 0.5);
+                sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.8f), mid.x, mid.y, mid.z, 2, 0.08, 0.06, 0.08, 0.0);
+            }
+            if (age == 8 && elara.distanceTo(owner) > 1.35) {
+                Vec3d pull = elara.getEntityPos().subtract(owner.getEntityPos()).multiply(1.0, 0.0, 1.0);
+                if (pull.lengthSquared() > 1e-4) {
+                    Vec3d tug = pull.normalize().multiply(0.14);
+                    owner.setVelocity(tug.x, owner.getVelocity().y, tug.z);
+                    owner.velocityDirty = true;
+                    owner.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket(owner));
+                }
+            }
+        } else if (age <= 44) {
+            double u = Math.sin(((age - 16) / 28.0) * Math.PI);
+            desiredDist = 0.92 - u * 0.16; // 0.76m at kiss peak!
+        } else {
+            double u = (age - 44) / 16.0;
+            desiredDist = 0.92 + u * 0.26;
+        }
+
+        glideSafelyInFront(sw, elara, owner, dir, desiredDist, 0.38);
+        facePoint(elara, owner.getEyePos());
+
+        if (!s.kissDelivered && age >= 28) {
+            s.kissDelivered = true;
+            elara.addAffection(2);
+            Vec3d mid = owner.getEyePos().lerp(elara.getEyePos(), 0.5);
+            sw.spawnParticles(ParticleTypes.HEART, mid.x, mid.y + 0.24, mid.z, 6, 0.28, 0.18, 0.28, 0.03);
+            sw.spawnParticles(new DustParticleEffect(0xFFB6C8, 1.0f), mid.x, mid.y + 0.08, mid.z, 8, 0.28, 0.18, 0.28, 0.01);
+            ElaraCombatEngine.playSfx(sw, mid.x, mid.y, mid.z,
+                SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.72f, 1.68f);
+        }
+    }
+
+    /** Gaze Scene 3: Walks right up into a cozy close embrace with floating hearts &amp; warm sway! */
+    private static void tickGazeEmbraceHug(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration || elara.squaredDistanceTo(owner) > 25.0) {
+            endScene(elara, owner, s);
+            return;
+        }
+        elara.getNavigation().stop();
+        Vec3d dir = safeGazeDir(elara, owner, s);
+
+        double desiredDist = (age < 15) ? (1.42 - (age / 15.0) * 0.60)
+            : (age <= 48 ? 0.80 : 0.80 + ((age - 48) / 14.0) * 0.36);
+        glideSafelyInFront(sw, elara, owner, dir, desiredDist, 0.35);
+        facePoint(elara, owner.getEyePos());
+
+        if (age >= 18 && age <= 48 && age % 8 == 0) {
+            Vec3d mid = owner.getEyePos().lerp(elara.getEyePos(), 0.5);
+            sw.spawnParticles(ParticleTypes.HEART, mid.x, mid.y + 0.22, mid.z, 1, 0.22, 0.12, 0.22, 0.02);
+        }
+        if (!s.kissDelivered && age >= 26) {
+            s.kissDelivered = true;
+            elara.addAffection(1);
+        }
+    }
+
+    /** Gaze Scene 4: Pounces/nestles right up to your chest asking for headpats -> right-click triggers blissful headpat response! */
+    private static void tickGazeHeadpat(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration || elara.squaredDistanceTo(owner) > 25.0) {
+            endScene(elara, owner, s);
+            return;
+        }
+        elara.getNavigation().stop();
+        Vec3d dir = safeGazeDir(elara, owner, s);
+
+        double desiredDist = (s.scene == Scene.GAZE_HEADPAT_HAPPY) ? 0.86 : 0.92;
+        glideSafelyInFront(sw, elara, owner, dir, desiredDist, 0.34);
+        facePoint(elara, owner.getEyePos());
+
+        if (s.scene == Scene.GAZE_HEADPAT_HAPPY && age % 6 == 0) {
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.88, elara.getZ(), 1, 0.25, 0.12, 0.25, 0.02);
+            sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.85f), elara.getX(), elara.getY() + 1.75, elara.getZ(), 2, 0.25, 0.12, 0.25, 0.01);
+        } else if (s.scene == Scene.GAZE_HEADPAT_ASK && age % 12 == 0) {
+            sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.75f), elara.getX(), elara.getY() + 1.82, elara.getZ(), 2, 0.18, 0.08, 0.18, 0.01);
+        }
+    }
+
+    /** Gaze Scene 7: Steps neatly right in front of you and brushes imaginary cave dust off your cheek/collar! */
+    private static void tickGazeDustBrush(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration || elara.squaredDistanceTo(owner) > 25.0) {
+            endScene(elara, owner, s);
+            return;
+        }
+        elara.getNavigation().stop();
+        Vec3d dir = safeGazeDir(elara, owner, s);
+        glideSafelyInFront(sw, elara, owner, dir, 1.02, 0.32);
+        facePoint(elara, owner.getEyePos());
+        if (age >= 12 && age <= 42 && age % 6 == 0) {
+            Vec3d mid = owner.getEyePos().lerp(elara.getEyePos(), 0.38);
+            sw.spawnParticles(new DustParticleEffect(0xFFF0C2, 0.75f), mid.x, mid.y - 0.15, mid.z, 2, 0.12, 0.12, 0.12, 0.01);
+        }
+        if (!s.kissDelivered && age >= 28) {
+            s.kissDelivered = true;
+            elara.addAffection(1);
+        }
+    }
+
+    /** Standing expressive gaze reactions (Pout Scold, Shy Cover-Face Peek, Playful Outfit Twirl). */
+    private static void tickGazeStandingReaction(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+        long age = now - s.sceneStartTick;
+        if (age >= s.sceneDuration || elara.squaredDistanceTo(owner) > 36.0) {
+            endScene(elara, owner, s);
+            return;
+        }
+        elara.getNavigation().stop();
+        facePoint(elara, owner.getEyePos());
+    }
+
+    private static Vec3d safeGazeDir(ElaraEntity elara, ServerPlayerEntity owner, State s) {
+        Vec3d dir = s.kissDir;
+        if (dir == null || dir.lengthSquared() < 1e-4) {
+            dir = elara.getEntityPos().subtract(owner.getEntityPos()).multiply(1.0, 0.0, 1.0);
+            if (dir.lengthSquared() < 1e-4) dir = owner.getRotationVector().multiply(1.0, 0.0, 1.0);
+            if (dir.lengthSquared() < 1e-4) dir = new Vec3d(0.0, 0.0, 1.0);
+            dir = dir.normalize();
+            s.kissDir = dir;
+        }
+        return dir;
+    }
+
+    /** Smoothly glides Elara to {@code desiredDist} directly in front of the player without ever clipping into solid blocks! */
+    private static void glideSafelyInFront(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner,
+                                           Vec3d dir, double desiredDist, double lerpFactor) {
+        Vec3d target = new Vec3d(owner.getX() + dir.x * desiredDist, owner.getY(), owner.getZ() + dir.z * desiredDist);
+        Vec3d next = elara.getEntityPos().lerp(target, lerpFactor);
+        if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(next))) {
+            elara.setPosition(next.x, next.y, next.z);
+        } else {
+            // Gently walk velocity toward spot if a block sits behind
+            Vec3d d = target.subtract(elara.getEntityPos());
+            elara.setVelocity(d.x * 0.25, elara.getVelocity().y, d.z * 0.25);
+        }
+        elara.velocityDirty = true;
     }
 
     private static void endScene(ElaraEntity elara, ServerPlayerEntity owner, State s) {
@@ -765,27 +1158,32 @@ public final class CompanionImmersionManager {
         }
         s.wasThundering = thunderNow;
 
-        // C. Stare-Back Affectionate Head Tilt when player stares right at Elara from <= 5.5 blocks!
-        if (distSq <= 5.5 * 5.5 && elara.getNavigation().isIdle()) {
-            Vec3d toElara = elara.getEyePos().subtract(owner.getEyePos());
-            if (toElara.lengthSquared() > 0.25) {
-                double dot = owner.getRotationVector().normalize().dotProduct(toElara.normalize());
-                if (dot > 0.945) {
+        // C. Mutual Eye-Contact Galgame Reactions (7 varied scenes, 2077 cinema framing, 24s built-in CD + anti-loop!)
+        // Triggers ONLY when BOTH player stares at Elara AND player is within Elara's facing field of view!
+        if (distSq <= 5.5 * 5.5 && elara.getNavigation().isIdle() && !elara.isFreeSwimming()) {
+            if (hasMutualEyeContact(elara, owner)) {
+                s.lookAwayTicks = 0;
+                if (!s.requireLookAwayBeforeNextGaze && (now - s.lastGazeInteractionTick >= GAZE_INTERACTION_COOLDOWN_TICKS)) {
                     s.ownerStareTicks++;
-                    if (s.ownerStareTicks == 28 && elara.getAnimId() == ElaraEntity.ANIM_NONE) {
-                        facePoint(elara, owner.getEyePos());
-                        elara.playAnim(ElaraEntity.ANIM_IDLE_HEAD_TILT, 48);
-                        if (now - s.lastStareSpeechTick > 1800L && elara.getRandom().nextDouble() < 0.45) {
-                            s.lastStareSpeechTick = now;
-                            SpeechBus.speak(elara, pick(elara, STARE_LINES));
-                        }
+                    if (s.ownerStareTicks >= 24 && elara.getAnimId() == ElaraEntity.ANIM_NONE) {
+                        startMutualGazeReaction(sw, elara, owner, s, now);
+                        return;
                     }
-                } else {
-                    s.ownerStareTicks = 0;
+                }
+            } else {
+                s.ownerStareTicks = 0;
+                s.lookAwayTicks++;
+                // Require looking away for at least 0.6s before re-arming so AFK staring NEVER loops back-to-back!
+                if (s.lookAwayTicks >= 12) {
+                    s.requireLookAwayBeforeNextGaze = false;
                 }
             }
         } else {
             s.ownerStareTicks = 0;
+            s.lookAwayTicks++;
+            if (s.lookAwayTicks >= 12) {
+                s.requireLookAwayBeforeNextGaze = false;
+            }
         }
 
         // D. Golden-Hour Sunset Side-by-Side Moment (with warm free-look 2077 cinema bars!)

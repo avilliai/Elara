@@ -174,11 +174,15 @@ public final class ClientCinematicController {
 
         float blendStrength = switch (sceneId) {
             case CinematicPayload.SCENE_HAND_OFFER_GLANCE -> 0.78f * w;
-            case CinematicPayload.SCENE_HAND_ARRIVE -> 0.85f * w;
-            case CinematicPayload.SCENE_MORNING_WAKE -> 0.88f * w;
+            case CinematicPayload.SCENE_HAND_ARRIVE,
+                 CinematicPayload.SCENE_GAZE_INTIMATE -> 0.86f * w;
+            case CinematicPayload.SCENE_MORNING_WAKE,
+                 CinematicPayload.SCENE_GAZE_HEADPAT -> 0.89f * w;
             case CinematicPayload.SCENE_BED_CUDDLE -> 0.92f * w;
-            case CinematicPayload.SCENE_DEATH_REVIVE -> 0.95f * w;
-            case CinematicPayload.SCENE_UNDERWATER_KISS -> 0.99f * w;
+            case CinematicPayload.SCENE_DEATH_REVIVE,
+                 CinematicPayload.SCENE_GAZE_HUG -> 0.95f * w;
+            case CinematicPayload.SCENE_UNDERWATER_KISS,
+                 CinematicPayload.SCENE_GAZE_PULL_KISS -> 0.98f * w;
             default -> 0.97f * w;
         };
 
@@ -322,13 +326,17 @@ public final class ClientCinematicController {
         return switch (id) {
             case CinematicPayload.SCENE_UNDERWATER_KISS,
                  CinematicPayload.SCENE_GOODNIGHT_KISS,
-                 CinematicPayload.SCENE_DEATH_REVIVE -> 1.00f;
+                 CinematicPayload.SCENE_DEATH_REVIVE,
+                 CinematicPayload.SCENE_GAZE_PULL_KISS -> 1.00f;
+            case CinematicPayload.SCENE_GAZE_HUG -> 0.94f;
             case CinematicPayload.SCENE_BED_CUDDLE,
                  CinematicPayload.SCENE_FORM2_AWAKEN,
-                 CinematicPayload.SCENE_HAND_ARRIVE -> 0.85f;
+                 CinematicPayload.SCENE_HAND_ARRIVE,
+                 CinematicPayload.SCENE_GAZE_HEADPAT -> 0.86f;
             case CinematicPayload.SCENE_MORNING_WAKE,
                  CinematicPayload.SCENE_HAND_OFFER_GLANCE,
-                 CinematicPayload.SCENE_HAND_HOLD_WALK -> 0.72f;
+                 CinematicPayload.SCENE_HAND_HOLD_WALK,
+                 CinematicPayload.SCENE_GAZE_INTIMATE -> 0.76f;
             case CinematicPayload.SCENE_SUNSET_MOMENT,
                  CinematicPayload.SCENE_THUNDER_CLING,
                  CinematicPayload.SCENE_REUNION_WAVE -> 0.62f;
@@ -343,6 +351,10 @@ public final class ClientCinematicController {
             case CinematicPayload.SCENE_FORM2_AWAKEN -> 0x7BC6FF;
             case CinematicPayload.SCENE_THUNDER_CLING -> 0x8BA8FF;
             case CinematicPayload.SCENE_SUNSET_MOMENT -> 0xFFAE70;
+            case CinematicPayload.SCENE_GAZE_PULL_KISS,
+                 CinematicPayload.SCENE_GAZE_HUG -> 0xFFA3B8;
+            case CinematicPayload.SCENE_GAZE_HEADPAT,
+                 CinematicPayload.SCENE_GAZE_INTIMATE -> 0xFFD2A6;
             case CinematicPayload.SCENE_HAND_OFFER_GLANCE,
                  CinematicPayload.SCENE_HAND_HOLD_WALK,
                  CinematicPayload.SCENE_HAND_ARRIVE,

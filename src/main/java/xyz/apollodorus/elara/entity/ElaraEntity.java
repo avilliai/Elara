@@ -156,6 +156,15 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_THUNDER_STARTLE  = 36;
     public static final int ANIM_GIFT_CLASP       = 37;
     public static final int ANIM_RESCUE_CATCH     = 38;
+    // Mutual Eye-Contact Galgame Interaction Animations
+    public static final int ANIM_GAZE_PULL_KISS   = 39;
+    public static final int ANIM_GAZE_POUT_SCOLD  = 40;
+    public static final int ANIM_GAZE_HUG         = 41;
+    public static final int ANIM_GAZE_HEADPAT_ASK = 42;
+    public static final int ANIM_HEADPAT_HAPPY    = 43;
+    public static final int ANIM_GAZE_SHY_PEEK    = 44;
+    public static final int ANIM_GAZE_TWIRL_POSE  = 45;
+    public static final int ANIM_GAZE_DUST_BRUSH  = 46;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;

@@ -33,6 +33,10 @@ public record CinematicPayload(
     public static final int SCENE_SUNSET_MOMENT     = 10;
     public static final int SCENE_THUNDER_CLING     = 11;
     public static final int SCENE_REUNION_WAVE      = 12;
+    public static final int SCENE_GAZE_PULL_KISS    = 13;
+    public static final int SCENE_GAZE_HUG          = 14;
+    public static final int SCENE_GAZE_HEADPAT      = 15;
+    public static final int SCENE_GAZE_INTIMATE     = 16;
 
     /** True for ambient free-look cinema framing scenes (letterbox + subtle lens depth, ZERO camera hijack!). */
     public static boolean isFreeLookScene(int sceneId) {

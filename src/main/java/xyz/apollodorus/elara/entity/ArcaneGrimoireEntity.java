@@ -669,7 +669,12 @@ public class ArcaneGrimoireEntity extends Entity {
             || anim == ElaraEntity.ANIM_OFFER_HAND
             || anim == ElaraEntity.ANIM_HOLD_HAND_WALK
             || anim == ElaraEntity.ANIM_SHY_BLUSH
-            || anim == ElaraEntity.ANIM_RESCUE_CATCH;
+            || anim == ElaraEntity.ANIM_RESCUE_CATCH
+            || anim == ElaraEntity.ANIM_GAZE_PULL_KISS
+            || anim == ElaraEntity.ANIM_GAZE_HUG
+            || anim == ElaraEntity.ANIM_GAZE_HEADPAT_ASK
+            || anim == ElaraEntity.ANIM_HEADPAT_HAPPY
+            || anim == ElaraEntity.ANIM_GAZE_DUST_BRUSH;
     }
 
     private ElaraEntity resolveOwner(ServerWorld sw) {

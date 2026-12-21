@@ -118,6 +118,15 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_THUNDER_STARTLE -> animThunderStartle(t, env);
                     case ElaraEntity.ANIM_GIFT_CLASP -> animGiftClasp(t, env);
                     case ElaraEntity.ANIM_RESCUE_CATCH -> animRescueCatch(t, env);
+                    // ---- Mutual Eye-Contact Galgame Gaze Reactions ----
+                    case ElaraEntity.ANIM_GAZE_PULL_KISS -> animGazePullKiss(t, env, age);
+                    case ElaraEntity.ANIM_GAZE_POUT_SCOLD -> animGazePoutScold(t, env);
+                    case ElaraEntity.ANIM_GAZE_HUG -> animGazeHug(t, env, age);
+                    case ElaraEntity.ANIM_GAZE_HEADPAT_ASK -> animGazeHeadpatAsk(t, env, age);
+                    case ElaraEntity.ANIM_HEADPAT_HAPPY -> animHeadpatHappy(t, env, age);
+                    case ElaraEntity.ANIM_GAZE_SHY_PEEK -> animGazeShyPeek(t, env);
+                    case ElaraEntity.ANIM_GAZE_TWIRL_POSE -> { animGazeTwirlPose(t, env); if (t < 0.48f) fullSpinActive = true; }
+                    case ElaraEntity.ANIM_GAZE_DUST_BRUSH -> animGazeDustBrush(t, env);
                     default -> {}
                 }
             }
@@ -706,6 +715,157 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             this.body.pitch += MathHelper.lerp(hold, 10f, 4f) * DEG * env;
             this.head.roll  += MathHelper.sin(hold * (float) Math.PI) * 9f * DEG * env;
         }
+    }
+
+    // ==================== MUTUAL EYE-CONTACT GALGAME INTERACTION ANIMATIONS ====================
+
+    /** 1. Pull Hand &amp; Press-In Kiss: reaches out to tug your hand warmly -> bold tender lean-in kiss -> flustered step back! */
+    private void animGazePullKiss(float t, float env, float age) {
+        if (t < 0.28f) {
+            // Reaches right hand forward to gently take & tug player's hand closer
+            float a = easeOutCubic(t / 0.28f);
+            blendRightArm(MathHelper.lerp(a, -28f, -76f) * DEG, MathHelper.lerp(a, -6f, 14f) * DEG, 10f * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -14f, -48f) * DEG, -12f * a * DEG, -14f * DEG, env);
+            this.body.yaw -= 10f * a * DEG * env;
+            this.body.pitch += 5f * a * DEG * env;
+            this.head.roll += 8f * a * DEG * env;
+        } else if (t < 0.76f) {
+            // Bold tender lean-in kiss: leans smoothly forward, arms framing shoulders/cheek, tilted close-up gaze!
+            float u = MathHelper.clamp((t - 0.28f) / 0.48f, 0f, 1f);
+            float peak = MathHelper.sin(u * (float) Math.PI);
+            blendRightArm((-98f - peak * 8f) * DEG, (30f + peak * 8f) * DEG, 10f * DEG, env);
+            blendLeftArm((-86f - peak * 8f) * DEG, (-28f - peak * 8f) * DEG, -10f * DEG, env);
+            this.body.pitch += (12f + peak * 6f) * DEG * env;
+            this.head.pitch += (-3f + peak * 5f) * DEG * env;
+            this.head.roll  += (13f + peak * 4f) * DEG * env;
+        } else {
+            // Shy flustered release & bashful glance aside
+            float rel = easeOutCubic((t - 0.76f) / 0.24f);
+            blendRightArm(MathHelper.lerp(rel, -98f, -66f) * DEG, MathHelper.lerp(rel, 30f, 26f) * DEG, 12f * DEG, env);
+            blendLeftArm(MathHelper.lerp(rel, -86f, -62f) * DEG, MathHelper.lerp(rel, -28f, -24f) * DEG, -12f * DEG, env);
+            this.body.pitch += MathHelper.lerp(rel, 12f, -2f) * DEG * env;
+            this.head.yaw   += 18f * rel * DEG * env;
+            this.head.roll  += MathHelper.lerp(rel, 13f, -7f) * DEG * env;
+        }
+    }
+
+    /** 2. Pout &amp; Playful Scold: hand on hip + wagging finger scolding you for slacking off, then folding arms pouting sideways! */
+    private void animGazePoutScold(float t, float env) {
+        if (t < 0.50f) {
+            float u = t / 0.50f;
+            float wag = MathHelper.sin(u * (float) Math.PI * 5.0f);
+            // Left hand planted firmly on hip; right hand wagging playfully at you!
+            blendLeftArm(18f * DEG, -22f * DEG, -44f * DEG, env);
+            blendRightArm((-94f + wag * 14f) * DEG, (8f + wag * 6f) * DEG, 12f * DEG, env);
+            this.body.pitch += 7f * DEG * env;
+            this.head.yaw   += wag * 11f * DEG * env;
+            this.head.roll  += -6f * DEG * env;
+        } else {
+            // Folds both arms pouting indignantly and peeks sideways shyly!
+            float u = easeOutCubic((t - 0.50f) / 0.50f);
+            blendRightArm(-62f * DEG, MathHelper.lerp(u, 14f, 40f) * DEG, -12f * DEG, env);
+            blendLeftArm(-62f * DEG, MathHelper.lerp(u, -22f, -40f) * DEG, 12f * DEG, env);
+            this.body.yaw  += 12f * u * DEG * env;
+            this.head.yaw  += 24f * u * DEG * env;
+            this.head.roll -= 10f * u * DEG * env;
+        }
+    }
+
+    /** 3. Warm Embrace Hug: opens arms wide -> wraps snuggly around you resting head on shoulder with gentle breathing sway! */
+    private void animGazeHug(float t, float env, float age) {
+        float breath = MathHelper.sin(age * 0.14f);
+        if (t < 0.25f) {
+            float a = easeOutCubic(t / 0.25f);
+            blendRightArm(MathHelper.lerp(a, -22f, -84f) * DEG, -10f * a * DEG, MathHelper.lerp(a, 14f, 48f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -22f, -84f) * DEG, 10f * a * DEG, MathHelper.lerp(a, -14f, -48f) * DEG, env);
+            this.body.pitch += 6f * a * DEG * env;
+            this.head.roll  += 8f * a * DEG * env;
+        } else if (t < 0.80f) {
+            float snug = easeOutCubic(MathHelper.clamp((t - 0.25f) / 0.18f, 0f, 1f));
+            blendRightArm((-104f + breath * 3f) * DEG, MathHelper.lerp(snug, -10f, 38f) * DEG, MathHelper.lerp(snug, 48f, 8f) * DEG, env);
+            blendLeftArm((-102f - breath * 3f) * DEG, MathHelper.lerp(snug, 10f, -38f) * DEG, MathHelper.lerp(snug, -48f, -8f) * DEG, env);
+            this.body.pitch += (9f + breath * 1.5f) * DEG * env;
+            this.body.roll  += breath * 3.5f * DEG * env;
+            this.head.pitch += 8f * DEG * env;
+            this.head.roll  += (19f + breath * 2.5f) * DEG * env;
+        } else {
+            float rel = easeOutCubic((t - 0.80f) / 0.20f);
+            blendRightArm(MathHelper.lerp(rel, -104f, -36f) * DEG, MathHelper.lerp(rel, 38f, 10f) * DEG, 18f * DEG, env);
+            blendLeftArm(MathHelper.lerp(rel, -102f, -36f) * DEG, MathHelper.lerp(rel, -38f, -10f) * DEG, -18f * DEG, env);
+            this.body.pitch += MathHelper.lerp(rel, 9f, 0f) * DEG * env;
+            this.head.roll  += MathHelper.lerp(rel, 19f, 5f) * DEG * env;
+        }
+    }
+
+    /** 4. Nestle In Asking for Headpats: hops right up to your chest, tilts head down expectantly with clasped hands! */
+    private void animGazeHeadpatAsk(float t, float env, float age) {
+        float sway = MathHelper.sin(age * 0.16f);
+        blendRightArm((-66f + sway * 3f) * DEG, 28f * DEG, 10f * DEG, env);
+        blendLeftArm((-66f - sway * 3f) * DEG, -28f * DEG, -10f * DEG, env);
+        this.body.pitch += 10f * DEG * env;
+        this.body.roll  += sway * 4.5f * DEG * env;
+        this.head.pitch += (20f + Math.abs(sway) * 3f) * DEG * env;
+        this.head.roll  += (11f + sway * 5f) * DEG * env;
+    }
+
+    /** 5. Blissful Headpat Response: melts happily into your palm swaying gently side-to-side like a content kitten! */
+    private void animHeadpatHappy(float t, float env, float age) {
+        float purr = MathHelper.sin(t * (float) Math.PI * 4.0f);
+        float bounce = Math.abs(MathHelper.sin(t * (float) Math.PI * 3.0f));
+        blendRightArm((-74f - bounce * 8f) * DEG, 32f * DEG, 8f * DEG, env);
+        blendLeftArm((-74f - bounce * 8f) * DEG, -32f * DEG, -8f * DEG, env);
+        this.body.pitch += 7f * DEG * env;
+        this.body.roll  += purr * 6f * DEG * env;
+        this.head.pitch += (12f + bounce * 5f) * DEG * env;
+        this.head.roll  += purr * 16f * DEG * env;
+    }
+
+    /** 6. Shy Cover-Face &amp; Peek: both hands rush up covering blush -> lowers one hand slightly to peek at you! */
+    private void animGazeShyPeek(float t, float env) {
+        if (t < 0.44f) {
+            float a = easeOutCubic(t / 0.44f);
+            blendRightArm(MathHelper.lerp(a, -30f, -112f) * DEG, 34f * a * DEG, 8f * DEG, env);
+            blendLeftArm(MathHelper.lerp(a, -30f, -112f) * DEG, -34f * a * DEG, -8f * DEG, env);
+            this.body.yaw  += 10f * a * DEG * env;
+            this.head.pitch += 10f * a * DEG * env;
+            this.head.roll  += 8f * a * DEG * env;
+        } else {
+            float p = easeOutCubic((t - 0.44f) / 0.56f);
+            // Lowers right hand slightly to peek over her fingers while left hand stays by cheek!
+            blendRightArm(MathHelper.lerp(p, -112f, -74f) * DEG, MathHelper.lerp(p, 34f, 22f) * DEG, 12f * DEG, env);
+            blendLeftArm(-106f * DEG, -30f * DEG, -8f * DEG, env);
+            this.body.yaw   += MathHelper.lerp(p, 10f, 4f) * DEG * env;
+            this.head.pitch += MathHelper.lerp(p, 10f, 2f) * DEG * env;
+            this.head.roll  += (14f + MathHelper.sin(p * (float) Math.PI) * 4f) * DEG * env;
+        }
+    }
+
+    /** 7. Playful Outfit Twirl &amp; Cheeky Pose: joyful light spin showing off -> cute hand-by-cheek wink stance! */
+    private void animGazeTwirlPose(float t, float env) {
+        if (t < 0.48f) {
+            float s = easeInOutSine(t / 0.48f);
+            this.body.yaw += s * 360f * DEG * env;
+            blendRightArm(-42f * DEG, -8f * DEG, 52f * DEG, env);
+            blendLeftArm(-42f * DEG, 8f * DEG, -52f * DEG, env);
+            this.head.roll += 10f * MathHelper.sin(s * (float) Math.PI) * DEG * env;
+        } else {
+            float p = easeOutBack(MathHelper.clamp((t - 0.48f) / 0.35f, 0f, 1f));
+            // Cute pose: right hand raised near cheek, left hand playfully on hip, confident tilt!
+            blendRightArm(MathHelper.lerp(p, -42f, -116f) * DEG, MathHelper.lerp(p, -8f, 20f) * DEG, MathHelper.lerp(p, 52f, 16f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(p, -42f, 16f) * DEG, -20f * p * DEG, MathHelper.lerp(p, -52f, -40f) * DEG, env);
+            this.body.roll += 5f * p * DEG * env;
+            this.head.roll += 18f * p * DEG * env;
+        }
+    }
+
+    /** 8. Tender Dust-Brush / Collar Straighten: leans close brushing cave dust gently off your cheek/shoulder! */
+    private void animGazeDustBrush(float t, float env) {
+        float brush = MathHelper.sin(t * (float) Math.PI * 6.0f);
+        blendRightArm((-96f + brush * 12f) * DEG, (16f + brush * 14f) * DEG, 12f * DEG, env);
+        blendLeftArm(-66f * DEG, -14f * DEG, -12f * DEG, env);
+        this.body.pitch += 9f * DEG * env;
+        this.head.pitch -= 3f * DEG * env;
+        this.head.roll  += (9f + brush * 3f) * DEG * env;
     }
 
     private void blendRightArm(float pitch, float yaw, float roll, float alpha) {
