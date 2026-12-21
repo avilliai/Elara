@@ -129,7 +129,9 @@ public class ElaraEntity extends PathAwareEntity {
     private BlockPos garrisonPos;
 
     public static final int BACKPACK_SIZE = 54;
+    public static final int ACCESSORY_SIZE = 6;
     private final SimpleInventory inventory = new SimpleInventory(BACKPACK_SIZE);
+    private final SimpleInventory accessoryInventory = new SimpleInventory(ACCESSORY_SIZE);
     private final Map<Item, Integer> needs = new LinkedHashMap<>();
     private final Set<Item> gatherBlacklist = new HashSet<>();
     private boolean blacklistInitialized = false;
@@ -1108,6 +1110,8 @@ public class ElaraEntity extends PathAwareEntity {
                 }
             }
             snap.inventory = exportInventory();
+            snap.accessories = exportAccessories();
+            accessoryInventory.clear();
             snap.affection = affection;
             snap.energy = energy;
             snap.skillEnergy = skillEnergy;
@@ -1329,6 +1333,7 @@ public class ElaraEntity extends PathAwareEntity {
     }
 
     public SimpleInventory getInventory() { return inventory; }
+    public SimpleInventory getAccessoryInventory() { return accessoryInventory; }
     public Map<Item, Integer> getNeeds() { return needs; }
     public void addNeed(Item item, int count) { if (item != null && count > 0) needs.merge(item, count, Integer::sum); }
     public Set<Item> getGatherBlacklist() { return gatherBlacklist; }
@@ -1479,6 +1484,10 @@ public class ElaraEntity extends PathAwareEntity {
             view.putInt("GarrisonX", garrisonPos.getX()); view.putInt("GarrisonY", garrisonPos.getY()); view.putInt("GarrisonZ", garrisonPos.getZ());
         }
         view.putString("Inv", serializeInventory());
+        net.minecraft.util.collection.DefaultedList<ItemStack> accList =
+            net.minecraft.util.collection.DefaultedList.ofSize(ACCESSORY_SIZE, ItemStack.EMPTY);
+        for (int i = 0; i < ACCESSORY_SIZE; i++) accList.set(i, accessoryInventory.getStack(i));
+        net.minecraft.inventory.Inventories.writeData(view.get("Accessories"), accList);
         view.putString("Needs", serializeNeeds());
         view.putBoolean("BlacklistInit", blacklistInitialized);
         view.putString("GatherBlacklist", serializeBlacklist());
@@ -1499,6 +1508,13 @@ public class ElaraEntity extends PathAwareEntity {
         if (view.getBoolean("HasHome", false)) homePos = new BlockPos(view.getInt("HomeX", 0), view.getInt("HomeY", 0), view.getInt("HomeZ", 0));
         if (view.getBoolean("HasGarrison", false)) garrisonPos = new BlockPos(view.getInt("GarrisonX", 0), view.getInt("GarrisonY", 0), view.getInt("GarrisonZ", 0));
         view.getOptionalString("Inv").ifPresent(this::deserializeInventory);
+        view.getOptionalReadView("Accessories").ifPresent(accView -> {
+            net.minecraft.util.collection.DefaultedList<ItemStack> accList =
+                net.minecraft.util.collection.DefaultedList.ofSize(ACCESSORY_SIZE, ItemStack.EMPTY);
+            net.minecraft.inventory.Inventories.readData(accView, accList);
+            accessoryInventory.clear();
+            for (int i = 0; i < ACCESSORY_SIZE; i++) accessoryInventory.setStack(i, accList.get(i));
+        });
         view.getOptionalString("Needs").ifPresent(this::deserializeNeeds);
         view.getOptionalString("GatherBlacklist").ifPresent(this::deserializeBlacklist);
         if (!view.getBoolean("BlacklistInit", false)) {
@@ -1511,6 +1527,40 @@ public class ElaraEntity extends PathAwareEntity {
 
     public String exportInventory() { return serializeInventory(); }
     public void importInventory(String data) { deserializeInventory(data); }
+
+    public String exportAccessories() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < accessoryInventory.size(); i++) {
+            ItemStack s = accessoryInventory.getStack(i);
+            if (s.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(';');
+            sb.append(i).append('=').append(Registries.ITEM.getId(s.getItem())).append(' ').append(s.getCount());
+        }
+        return sb.toString();
+    }
+
+    public void importAccessories(String data) {
+        accessoryInventory.clear();
+        if (data == null || data.isBlank()) return;
+        for (String part : data.split(";")) {
+            int eq = part.indexOf('=');
+            int slotIdx = -1;
+            String itemPart = part.trim();
+            if (eq > 0) {
+                try { slotIdx = Integer.parseInt(part.substring(0, eq).trim()); } catch (NumberFormatException ignored) {}
+                itemPart = part.substring(eq + 1).trim();
+            }
+            String[] kv = itemPart.split(" ");
+            if (kv.length != 2) continue;
+            Item item = Registries.ITEM.get(Identifier.tryParse(kv[0]));
+            if (item == Items.AIR) continue;
+            try {
+                ItemStack st = new ItemStack(item, Math.max(1, Integer.parseInt(kv[1])));
+                if (slotIdx >= 0 && slotIdx < ACCESSORY_SIZE) accessoryInventory.setStack(slotIdx, st);
+                else accessoryInventory.addStack(st);
+            } catch (NumberFormatException ignored) {}
+        }
+    }
 
     private String serializeInventory() {
         StringBuilder sb = new StringBuilder();

@@ -11,12 +11,14 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import xyz.apollodorus.elara.item.ModItems;
+import xyz.apollodorus.elara.modpack.AccessoryBridge;
 
 /**
- * Expanded 54-Slot ({@code 9x6}) Companion ScreenHandler (`200 x 244` compact layout):
+ * Expanded Companion ScreenHandler (`222 x 244`):
  * <ul>
  *   <li>Left vertical equipment column ({@code x=8, y=28}): Head, Chest, Legs, Feet, Mainhand, Offhand</li>
- *   <li>Right {@code 9x6} 54-slot backpack ({@code x=30, y=28..136})</li>
+ *   <li>Center {@code 9x6} 54-slot backpack ({@code x=30, y=28..136})</li>
+ *   <li>Right vertical 6-slot Accessory / Artifact / Trinket column ({@code x=198, y=28..136})!</li>
  *   <li>Player {@code 9x3} inventory ({@code x=30, y=142..196}) + {@code 9x1} hotbar ({@code x=30, y=200})</li>
  *   <li>Waystone dispenser slot at ({@code x=8, y=142})</li>
  * </ul>
@@ -41,9 +43,10 @@ public class CompanionScreenHandler extends ScreenHandler {
         this.companion = companion;
         this.data = data;
 
-        int bp = CompanionInventory.BACKPACK; // 54
+        int bp = CompanionInventory.BACKPACK;   // 54
+        int acc = CompanionInventory.GEAR_END;  // 60
 
-        // Left vertical equipment column (x=8, y=28 + i*18): Head, Chest, Legs, Feet, Mainhand, Offhand
+        // Slots 0..5: Left vertical equipment column (x=8, y=28 + i*18): Head, Chest, Legs, Feet, Mainhand, Offhand
         addSlot(new ArmorSlot(companion, bp,     8, 28,      EquipmentSlot.HEAD));
         addSlot(new ArmorSlot(companion, bp + 1, 8, 28 + 18, EquipmentSlot.CHEST));
         addSlot(new ArmorSlot(companion, bp + 2, 8, 28 + 36, EquipmentSlot.LEGS));
@@ -51,26 +54,31 @@ public class CompanionScreenHandler extends ScreenHandler {
         addSlot(new Slot(companion,      bp + 5, 8, 28 + 72)); // Mainhand
         addSlot(new Slot(companion,      bp + 4, 8, 28 + 90)); // Offhand
 
-        // Her expanded 9x6 (54-slot) backpack (x=30, y=28)
+        // Slots 6..11: Right vertical 6 dedicated Accessory / Artifact / Trinket slots (x=198, y=28 + i*18)
+        for (int i = 0; i < CompanionInventory.ACCESSORIES; i++) {
+            addSlot(new AccessorySlot(companion, acc + i, 198, 28 + i * 18));
+        }
+
+        // Slots 12..65: Expanded 9x6 (54-slot) backpack (x=30, y=28)
         for (int row = 0; row < 6; row++) {
             for (int col = 0; col < 9; col++) {
                 addSlot(new Slot(companion, row * 9 + col, 30 + col * 18, 28 + row * 18));
             }
         }
 
-        // Player inventory, 9x3 (x=30, y=142)
+        // Slots 66..92: Player inventory, 9x3 (x=30, y=142)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 addSlot(new Slot(playerInv, 9 + row * 9 + col, 30 + col * 18, 142 + row * 18));
             }
         }
 
-        // Player hotbar, 9x1 (x=30, y=200)
+        // Slots 93..101: Player hotbar, 9x1 (x=30, y=200)
         for (int col = 0; col < 9; col++) {
             addSlot(new Slot(playerInv, col, 30 + col * 18, 200));
         }
 
-        // Infinite Waystone slot (x=8, y=142)
+        // Slot 102: Infinite Waystone slot (x=8, y=142)
         addSlot(new BeaconSlot(beaconSource, 0, 8, 142));
     }
 
@@ -86,7 +94,7 @@ public class CompanionScreenHandler extends ScreenHandler {
         Slot slot = this.slots.get(index);
         if (slot == null || !slot.hasStack()) return ItemStack.EMPTY;
 
-        int companionEnd = CompanionInventory.SIZE; // 60 (6 gear + 54 backpack)
+        int companionEnd = CompanionInventory.SIZE; // 66 (6 gear + 6 accessories + 54 backpack)
         int playerEnd = companionEnd + 36;
 
         if (slot instanceof BeaconSlot) {
@@ -100,8 +108,10 @@ public class CompanionScreenHandler extends ScreenHandler {
         if (index < companionEnd) {
             if (!insertItem(stack, companionEnd, playerEnd, true)) return ItemStack.EMPTY;
         } else {
-            // Try armor slots (0..3) first, then 54-slot backpack (6..59)
-            if (!insertItem(stack, 0, 4, false) && !insertItem(stack, 6, companionEnd, false)) {
+            // Try armor slots (0..3), then dedicated accessory slots (6..11), then 54-slot backpack (12..65)!
+            if (!insertItem(stack, 0, 4, false)
+                    && !insertItem(stack, 6, 12, false)
+                    && !insertItem(stack, 12, companionEnd, false)) {
                 return ItemStack.EMPTY;
             }
         }
@@ -109,6 +119,23 @@ public class CompanionScreenHandler extends ScreenHandler {
         if (stack.isEmpty()) slot.setStack(ItemStack.EMPTY);
         else slot.markDirty();
         return original;
+    }
+
+    /** Dedicated accessory/artifact/trinket slot on Elara's right panel column! */
+    public static class AccessorySlot extends Slot {
+        public AccessorySlot(Inventory inv, int index, int x, int y) {
+            super(inv, index, x, y);
+        }
+
+        @Override
+        public boolean canInsert(ItemStack stack) {
+            return AccessoryBridge.isAccessory(stack);
+        }
+
+        @Override
+        public int getMaxItemCount() {
+            return 1;
+        }
     }
 
     private static class ArmorSlot extends Slot {

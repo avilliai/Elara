@@ -14,31 +14,36 @@ import xyz.apollodorus.elara.screen.CompanionScreenHandler;
 import xyz.apollodorus.elara.screen.ModScreens;
 
 /**
- * Expanded 54-Slot Companion Panel (`200 x 244`):
- * Left equipment column + {@code 9x6} Double-Chest backpack + player inventory + quick-action buttons.
+ * Expanded Companion Panel (`222 x 244`):
+ * Left equipment column + center {@code 9x6} Double-Chest backpack + right 6-slot Sakura-Gold Accessory column
+ * + player inventory + quick-action buttons.
  */
 public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
-    private static final int PANEL    = 0xF0141420;
-    private static final int SLOT_BG  = 0xFF252638;
-    private static final int SLOT_HL  = 0xFF464A6A;
-    private static final int TEXT     = 0xFFEDF2FA;
-    private static final int TEXT_DIM = 0xFFAAB4CA;
-    private static final int HEART    = 0xFFE86A9A;
-    private static final int BAR_BG   = 0xFF34364E;
-    private static final int HP_GOOD  = 0xFF7FE07F;
-    private static final int HP_WARN  = 0xFFE8C24A;
-    private static final int HP_LOW   = 0xFFE05A5A;
+    private static final int PANEL      = 0xF0141420;
+    private static final int SLOT_BG    = 0xFF252638;
+    private static final int SLOT_HL    = 0xFF464A6A;
+    private static final int ACC_BG     = 0xFF2C1D35;
+    private static final int ACC_HL     = 0xFFBF749B;
+    private static final int ACC_STAR   = 0x66FFB7D5;
+    private static final int TEXT       = 0xFFEDF2FA;
+    private static final int TEXT_DIM   = 0xFFAAB4CA;
+    private static final int SAKURA     = 0xFFFFB7D5;
+    private static final int HEART      = 0xFFE86A9A;
+    private static final int BAR_BG     = 0xFF34364E;
+    private static final int HP_GOOD    = 0xFF7FE07F;
+    private static final int HP_WARN    = 0xFFE8C24A;
+    private static final int HP_LOW     = 0xFFE05A5A;
 
     public CompanionScreen(CompanionScreenHandler handler, PlayerInventory inv, Text title) {
         super(handler, inv, title);
-        this.backgroundWidth = 200;
+        this.backgroundWidth = 222;
         this.backgroundHeight = 244;
     }
 
     @Override
     protected void init() {
         super.init();
-        int bw = 44, bh = 16, gap = 3;
+        int bw = 48, bh = 16, gap = 4;
         int bx = this.x + (this.backgroundWidth - (bw * 4 + gap * 3)) / 2;
         int by = this.y + 222;
         int eid = this.handler.data() != null ? this.handler.data().entityId() : -1;
@@ -63,8 +68,12 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
 
         for (Slot slot : this.handler.slots) {
             int sx = px + slot.x, sy = py + slot.y;
-            ctx.fill(sx - 1, sy - 1, sx + 17, sy + 17, SLOT_HL);
-            ctx.fill(sx, sy, sx + 16, sy + 16, SLOT_BG);
+            boolean isAcc = slot instanceof CompanionScreenHandler.AccessorySlot;
+            ctx.fill(sx - 1, sy - 1, sx + 17, sy + 17, isAcc ? ACC_HL : SLOT_HL);
+            ctx.fill(sx, sy, sx + 16, sy + 16, isAcc ? ACC_BG : SLOT_BG);
+            if (isAcc && !slot.hasStack()) {
+                ctx.drawText(this.textRenderer, Text.literal("✦"), sx + 5, sy + 4, ACC_STAR, false);
+            }
         }
 
         CompanionScreenData d = this.handler.data();
@@ -83,7 +92,7 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
         }
 
         int barX = px + 8, barY = py + 15, barH = 3;
-        int affW = 54, ultW = 60, sklW = 60, gapW = 5;
+        int affW = 60, ultW = 68, sklW = 68, gapW = 5;
         // Affection bar (pink)
         ctx.fill(barX, barY, barX + affW, barY + barH, BAR_BG);
         ctx.fill(barX, barY, barX + MathHelper.clamp(aff * affW / 100, 0, affW), barY + barH, HEART);
@@ -110,11 +119,8 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
         if (d != null && d.activity() != null && !d.activity().isBlank()) info += " · " + d.activity();
         ctx.drawText(this.textRenderer, Text.literal(info), barX, py + 19, TEXT_DIM, false);
 
-        if (d != null && d.accessorySummary() != null && !d.accessorySummary().isBlank()) {
-            String badge = "✦饰品";
-            int bw = this.textRenderer.getWidth(badge);
-            ctx.drawText(this.textRenderer, Text.literal(badge), px + this.backgroundWidth - 8 - bw, py + 19, 0xFFFFB7D5, false);
-        }
+        // Label right above the 6 dedicated Accessory slots (x=198)
+        ctx.drawText(this.textRenderer, Text.literal("饰品"), px + 195, py + 19, SAKURA, false);
     }
 
     @Override
@@ -125,12 +131,13 @@ public class CompanionScreen extends HandledScreen<CompanionScreenHandler> {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         this.drawMouseoverTooltip(ctx, mouseX, mouseY);
-        CompanionScreenData d = this.handler.data();
-        if (d != null && d.accessorySummary() != null && !d.accessorySummary().isBlank()) {
-            if (mouseX >= this.x + this.backgroundWidth - 46 && mouseX <= this.x + this.backgroundWidth - 6
-                    && mouseY >= this.y + 17 && mouseY <= this.y + 28) {
-                ctx.drawTooltip(this.textRenderer, Text.literal(d.accessorySummary()), mouseX, mouseY);
-            }
+        if (mouseX >= this.x + 193 && mouseX <= this.x + 218
+                && mouseY >= this.y + 17 && mouseY <= this.y + 27) {
+            CompanionScreenData d = this.handler.data();
+            String tip = (d != null && d.accessorySummary() != null && !d.accessorySummary().isBlank())
+                ? d.accessorySummary()
+                : "✦ 专属饰品栏 (6格)：可放入 Artifacts / Trinkets / 强化饰品，放入即刻生效";
+            ctx.drawTooltip(this.textRenderer, Text.literal(tip), mouseX, mouseY);
         }
     }
 

@@ -5,17 +5,21 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.modpack.AccessoryBridge;
 
 /**
  * Inventory view over Elara for the companion panel:
  * <ul>
  *   <li>Slots {@code 0..53}: 54-slot large backpack ({@code 9x6} Double Chest capacity!)</li>
  *   <li>Slots {@code 54..59}: live equipment ({@code head, chest, legs, feet, offhand, mainhand})</li>
+ *   <li>Slots {@code 60..65}: 6 dedicated Accessory / Trinket / Artifact slots!</li>
  * </ul>
  */
 public class CompanionInventory implements Inventory {
-    public static final int BACKPACK = ElaraEntity.BACKPACK_SIZE; // 54
-    public static final int SIZE = BACKPACK + 6;                  // 60
+    public static final int BACKPACK = ElaraEntity.BACKPACK_SIZE;         // 54
+    public static final int GEAR_END = BACKPACK + 6;                      // 60
+    public static final int ACCESSORIES = ElaraEntity.ACCESSORY_SIZE;     // 6
+    public static final int SIZE = GEAR_END + ACCESSORIES;                // 66
 
     private static final EquipmentSlot[] GEAR = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
@@ -26,7 +30,8 @@ public class CompanionInventory implements Inventory {
 
     public CompanionInventory(ElaraEntity elara) { this.elara = elara; }
 
-    private static boolean isGear(int slot) { return slot >= BACKPACK && slot < SIZE; }
+    private static boolean isGear(int slot) { return slot >= BACKPACK && slot < GEAR_END; }
+    private static boolean isAccessory(int slot) { return slot >= GEAR_END && slot < SIZE; }
     private static EquipmentSlot gearSlot(int slot) { return GEAR[slot - BACKPACK]; }
 
     @Override
@@ -40,38 +45,64 @@ public class CompanionInventory implements Inventory {
 
     @Override
     public ItemStack getStack(int slot) {
-        return isGear(slot) ? elara.getEquippedStack(gearSlot(slot)) : elara.getInventory().getStack(slot);
+        if (isGear(slot)) return elara.getEquippedStack(gearSlot(slot));
+        if (isAccessory(slot)) return elara.getAccessoryInventory().getStack(slot - GEAR_END);
+        return elara.getInventory().getStack(slot);
     }
 
     @Override
     public ItemStack removeStack(int slot, int amount) {
-        if (!isGear(slot)) return elara.getInventory().removeStack(slot, amount);
-        ItemStack cur = getStack(slot).copy();
-        if (cur.isEmpty() || amount <= 0) return ItemStack.EMPTY;
-        ItemStack taken = cur.split(amount);
-        setStack(slot, cur.isEmpty() ? ItemStack.EMPTY : cur);
-        return taken;
+        ItemStack out;
+        if (isGear(slot)) {
+            ItemStack cur = getStack(slot).copy();
+            if (cur.isEmpty() || amount <= 0) return ItemStack.EMPTY;
+            out = cur.split(amount);
+            setStack(slot, cur.isEmpty() ? ItemStack.EMPTY : cur);
+        } else if (isAccessory(slot)) {
+            out = elara.getAccessoryInventory().removeStack(slot - GEAR_END, amount);
+            syncAccessoriesNow();
+        } else {
+            out = elara.getInventory().removeStack(slot, amount);
+            syncAccessoriesNow();
+        }
+        return out;
     }
 
     @Override
     public ItemStack removeStack(int slot) {
-        if (!isGear(slot)) return elara.getInventory().removeStack(slot);
-        ItemStack cur = getStack(slot).copy();
-        setStack(slot, ItemStack.EMPTY);
-        return cur;
+        ItemStack out;
+        if (isGear(slot)) {
+            ItemStack cur = getStack(slot).copy();
+            setStack(slot, ItemStack.EMPTY);
+            out = cur;
+        } else if (isAccessory(slot)) {
+            out = elara.getAccessoryInventory().removeStack(slot - GEAR_END);
+            syncAccessoriesNow();
+        } else {
+            out = elara.getInventory().removeStack(slot);
+            syncAccessoriesNow();
+        }
+        return out;
     }
 
     @Override
     public void setStack(int slot, ItemStack stack) {
         if (isGear(slot)) elara.equipStack(gearSlot(slot), stack);
+        else if (isAccessory(slot)) elara.getAccessoryInventory().setStack(slot - GEAR_END, stack);
         else elara.getInventory().setStack(slot, stack);
+        syncAccessoriesNow();
     }
 
     @Override
     public void markDirty() {
         elara.getInventory().markDirty();
+        elara.getAccessoryInventory().markDirty();
+        syncAccessoriesNow();
+    }
+
+    private void syncAccessoriesNow() {
         if (!elara.getEntityWorld().isClient()) {
-            xyz.apollodorus.elara.modpack.AccessoryBridge.syncAndTick(elara);
+            AccessoryBridge.syncAndTick(elara);
         }
     }
 

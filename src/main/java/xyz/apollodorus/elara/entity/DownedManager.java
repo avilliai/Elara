@@ -33,6 +33,7 @@ public final class DownedManager {
     /** Serialized state of a companion, enough to rebuild her (dead or captured-alive). */
     public static final class Snapshot {
         public String inventory = "";
+        public String accessories = "";
         public int affection;
         public int energy;
         public int skillEnergy;

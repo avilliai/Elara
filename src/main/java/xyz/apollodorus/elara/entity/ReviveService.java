@@ -117,6 +117,7 @@ public final class ReviveService {
             if (!worn.isEmpty()) snap.equipment.put(slot.getName(), Registries.ITEM.getId(worn.getItem()) + " " + worn.getCount());
         }
         snap.inventory = elara.exportInventory();
+        snap.accessories = elara.exportAccessories();
         snap.affection = elara.getAffection();
         snap.energy = elara.getEnergy();
         snap.skillEnergy = elara.getSkillEnergy();
@@ -137,6 +138,8 @@ public final class ReviveService {
         elara.setSkillEnergy(snap.skillEnergy);
         elara.setStarSigils(snap.starSigils);
         elara.importInventory(snap.inventory);
+        elara.importAccessories(snap.accessories);
+        xyz.apollodorus.elara.modpack.AccessoryBridge.syncAndTick(elara);
         elara.setAffection(snap.affection);
         if (snap.hasHome) elara.setHomePos(new BlockPos(snap.homeX, snap.homeY, snap.homeZ));
         if (restoreHealth && snap.health > 0.0) elara.setHealth((float) Math.min(snap.health, elara.getMaxHealth()));

@@ -401,14 +401,25 @@ public final class AccessoryBridge {
         List<ItemStack> out = new ArrayList<>();
         Set<Identifier> seenIds = new HashSet<>();
 
-        // Check offhand first (players often hand a charm/relic straight to offhand)
-        ItemStack off = elara.getEquippedStack(EquipmentSlot.OFFHAND);
-        if (isAccessory(off)) {
-            Identifier id = Registries.ITEM.getId(off.getItem());
-            if (seenIds.add(id)) out.add(off);
+        // 1. Dedicated 6-slot Accessory Column (highest priority!)
+        SimpleInventory accInv = elara.getAccessoryInventory();
+        for (int i = 0; i < accInv.size() && out.size() < MAX_ACTIVE_ACCESSORIES; i++) {
+            ItemStack s = accInv.getStack(i);
+            if (!isAccessory(s)) continue;
+            Identifier id = Registries.ITEM.getId(s.getItem());
+            if (seenIds.add(id)) out.add(s);
         }
 
-        // Scan 54-slot backpack for up to MAX_ACTIVE_ACCESSORIES distinct accessories
+        // 2. Offhand (if holding a charm/relic and slots remain)
+        if (out.size() < MAX_ACTIVE_ACCESSORIES) {
+            ItemStack off = elara.getEquippedStack(EquipmentSlot.OFFHAND);
+            if (isAccessory(off)) {
+                Identifier id = Registries.ITEM.getId(off.getItem());
+                if (seenIds.add(id)) out.add(off);
+            }
+        }
+
+        // 3. Fallback scan of 54-slot backpack for any remaining active accessory slots
         SimpleInventory inv = elara.getInventory();
         for (int i = 0; i < inv.size() && out.size() < MAX_ACTIVE_ACCESSORIES; i++) {
             ItemStack s = inv.getStack(i);
