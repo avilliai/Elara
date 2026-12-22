@@ -41,6 +41,7 @@ public class AutoStorageGoal extends Goal {
     public boolean canStart() {
         if (!(elara.getEntityWorld() instanceof ServerWorld)) return false;
         if (elara.getTarget() != null || elara.getTask() != null) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         if (!ConfigManager.get().behavior.autoStorage) return false;
         if (elara.getHomePos() == null) return false;
 
@@ -68,6 +69,7 @@ public class AutoStorageGoal extends Goal {
     @Override
     public boolean shouldContinue() {
         if (elara.getTarget() != null) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         if (targetChest == null) return false;
         return hasItemsToStore();
     }

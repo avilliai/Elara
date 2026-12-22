@@ -34,6 +34,7 @@ public class AutoLightGoal extends Goal {
         if (!(elara.getEntityWorld() instanceof ServerWorld)) return false;
         if (!ConfigManager.get().behavior.autoLight) return false;
         if (elara.isFormTwo()) return false; // 二形态专注输出，期间不放任何星辉晶块
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         // 水下/游泳时绝不放星辉晶块（否则会在海底乱刷方块且破坏水下探索氛围）
         if (elara.isTouchingWater() || elara.isSubmergedInWater() || elara.isFreeSwimming()) return false;
         if (!elara.getEntityWorld().getFluidState(elara.getBlockPos()).isEmpty()) return false;

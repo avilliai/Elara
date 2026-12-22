@@ -1576,7 +1576,13 @@ public final class CompanionImmersionManager {
         s.cozySettled = true;
         s.cozyWalkTicks = 0;
         s.cozyExitSpot = null;
+        s.cozyFacingYaw = elara.bodyYaw;
         elara.getNavigation().stop();
+        elara.setVelocity(0.0, elara.getVelocity().y, 0.0);
+        elara.setYaw(s.cozyFacingYaw);
+        elara.setBodyYaw(s.cozyFacingYaw);
+        elara.setHeadYaw(s.cozyFacingYaw);
+        elara.setPitch(24.0f);
         elara.playAnim(ElaraEntity.ANIM_IDLE_READ_TURN, s.sceneDuration);
         elara.setActivity("正安静地翻看魔导书");
         if (elara.getRandom().nextInt(100) < 55) {
@@ -1703,7 +1709,13 @@ public final class CompanionImmersionManager {
         }
 
         double distSq = elara.squaredDistanceTo(owner);
-        if (distSq <= 5.5 * 5.5 && !s.cozyReadingOnBed) {
+        if (s.cozyReadingOnBed) {
+            // Lock orientation squarely onto the floating book over her knees (never fight LookControl -> ZERO twitch!)
+            elara.setYaw(s.cozyFacingYaw);
+            elara.setBodyYaw(s.cozyFacingYaw);
+            elara.setHeadYaw(s.cozyFacingYaw);
+            elara.setPitch(30.0f);
+        } else if (distSq <= 5.5 * 5.5) {
             elara.getLookControl().lookAt(owner, 24f, 24f);
         }
         updateCozyPrompt(owner, elara, s, now, distSq <= 3.1 * 3.1,
@@ -1789,6 +1801,13 @@ public final class CompanionImmersionManager {
             return;
         }
         elara.getNavigation().stop();
+        elara.setVelocity(0.0, elara.getVelocity().y, 0.0);
+        // Lock body & head squarely toward the floating Grimoire straight ahead (never fight LookControl -> ZERO twitch!)
+        elara.setYaw(s.cozyFacingYaw);
+        elara.setBodyYaw(s.cozyFacingYaw);
+        elara.setHeadYaw(s.cozyFacingYaw);
+        elara.setPitch(28.0f);
+
         if (elara.getAnimId() == ElaraEntity.ANIM_NONE) {
             elara.playAnim(ElaraEntity.ANIM_IDLE_READ_TURN, (int) Math.max(40, s.sceneDuration - age));
         }
@@ -2103,13 +2122,13 @@ public final class CompanionImmersionManager {
             DynamicCompanionLines.speak(elara, "stargaze_moment", "晴朗的深夜满天繁星，你抬头指着星星和身旁的玩家轻声聊天");
         }
 
-        // E. Clean Natural Idle Cycle (ONLY natural Form 1 floating-book reading & lazy stretch — retired awkward hands-behind-back!)
+        // E. Clean Natural Idle Cycle (enters full guarded IDLE_READ_BOOK scene or lazy stretch — never plays unguarded reading anim!)
         if (elara.getAnimId() == ElaraEntity.ANIM_NONE && elara.getNavigation().isIdle()
                 && !elara.isTouchingWater() && distSq <= 12.0 * 12.0 && now - s.lastIdleMicroTick >= 220L) {
             if (elara.getRandom().nextInt(65) == 0) {
                 s.lastIdleMicroTick = now;
                 if ((s.idleCycleIndex++ & 1) == 0) {
-                    elara.playAnim(ElaraEntity.ANIM_IDLE_BOOK_READ, 75);
+                    beginIdleReadBook(sw, elara, s, now);
                 } else {
                     elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 42);
                 }

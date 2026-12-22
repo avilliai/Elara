@@ -124,6 +124,9 @@ public class WorkGoal extends Goal {
                 || elara.getExpedition() != null) {
             return false;
         }
+        if (elara.getTask() == null && xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) {
+            return false;
+        }
         syncToolUpgradeEpoch();
         if (elara.getTask() != null) return true;
         if (pickActiveTask()) return true;
@@ -154,6 +157,9 @@ public class WorkGoal extends Goal {
         if (elara.getTarget() != null || elara.getActiveSmeltJob() != null
                 || elara.getActiveBuildJob() != null || elara.getStationDuty() != null
                 || elara.getExpedition() != null) {
+            return false;
+        }
+        if (elara.getTask() == null && xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) {
             return false;
         }
         if (elara.getTask() != null) return true;

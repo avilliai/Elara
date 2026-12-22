@@ -359,8 +359,26 @@ public class ElaraEntity extends PathAwareEntity {
         this.goalSelector.add(8, new FishingGoal(this));
         this.goalSelector.add(8, new TendFarmGoal(this));
         this.goalSelector.add(9, new WanderNearOwnerGoal(this));
-        this.goalSelector.add(10, new LookAtEntityGoal(this, PlayerEntity.class, 8.0f));
-        this.goalSelector.add(11, new LookAroundGoal(this));
+        this.goalSelector.add(10, new LookAtEntityGoal(this, PlayerEntity.class, 8.0f) {
+            @Override
+            public boolean canStart() {
+                return !CompanionImmersionManager.isImmersionBusy(ElaraEntity.this) && super.canStart();
+            }
+            @Override
+            public boolean shouldContinue() {
+                return !CompanionImmersionManager.isImmersionBusy(ElaraEntity.this) && super.shouldContinue();
+            }
+        });
+        this.goalSelector.add(11, new LookAroundGoal(this) {
+            @Override
+            public boolean canStart() {
+                return !CompanionImmersionManager.isImmersionBusy(ElaraEntity.this) && super.canStart();
+            }
+            @Override
+            public boolean shouldContinue() {
+                return !CompanionImmersionManager.isImmersionBusy(ElaraEntity.this) && super.shouldContinue();
+            }
+        });
         this.goalSelector.add(12, new QuietIdleGoal(this));
 
         this.targetSelector.add(1, new ProtectOwnerGoal(this));

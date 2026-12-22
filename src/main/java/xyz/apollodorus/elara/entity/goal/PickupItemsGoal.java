@@ -34,6 +34,7 @@ public class PickupItemsGoal extends Goal {
         if (!ConfigManager.get().behavior.autoPickup) return false;
         if (elara.getTarget() != null) return false;
         if (elara.isSleeping()) return false;          // 别为了捡东西把打盹中的她叫起来
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         this.target = findNearestDrop();
         return target != null;
     }
@@ -41,6 +42,7 @@ public class PickupItemsGoal extends Goal {
     @Override
     public boolean shouldContinue() {
         return ConfigManager.get().behavior.autoPickup
+            && !xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)
             && elara.getTarget() == null && target != null && target.isAlive();
     }
 

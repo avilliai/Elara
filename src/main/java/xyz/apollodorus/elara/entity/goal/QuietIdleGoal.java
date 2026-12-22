@@ -27,6 +27,7 @@ public class QuietIdleGoal extends Goal {
     public boolean canStart() {
         if (elara.getTarget() != null || elara.getTask() != null) return false;
         if (elara.isSleeping() || elara.isLeadingChest() || elara.isGuiding() || elara.isRushingToOwner()) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         if (elara.isSelfBusy()) return false;                       // 正忙别的自己的事就不打断它
         if (!elara.getNavigation().isIdle()) return false;
         if (elara.isFollowing() && !elara.isOwnerLoitering()) return false;
@@ -38,6 +39,7 @@ public class QuietIdleGoal extends Goal {
     public boolean shouldContinue() {
         if (restTimer <= 0) return false;
         if (elara.getTarget() != null || elara.getTask() != null) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         return !elara.isRushingToOwner() && !elara.isSleeping();
     }
 

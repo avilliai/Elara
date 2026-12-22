@@ -47,6 +47,44 @@ public class ElaraEntityRenderer
         state.swimSpeed = net.minecraft.util.math.MathHelper.lerp(tickDelta, entity.prevClientSwimSpeed, entity.clientSwimSpeed);
         state.skinF1 = entity.getSyncedSkinF1();
         state.skinF2 = entity.getSyncedSkinF2();
+
+        // Purely visual hands-free polish: tuck away pickaxes/crossbows/weapons during book reading, bed sitting,
+        // napping, lap cuddles, hugs, kisses & cozy home moments so tools never poke through her book or face!
+        if (!state.formTwo && (state.cuddleSleeping || state.lapSitting
+                || state.idlePosture != ElaraEntity.POSTURE_NONE
+                || isHandsFreeImmersionAnim(state.animId))) {
+            state.rightHandItemState.clear();
+            state.leftHandItemState.clear();
+            state.rightHandItem = ItemStack.EMPTY;
+            state.leftHandItem = ItemStack.EMPTY;
+            state.rightArmPose = BipedEntityModel.ArmPose.EMPTY;
+            state.leftArmPose = BipedEntityModel.ArmPose.EMPTY;
+        }
+    }
+
+    private static boolean isHandsFreeImmersionAnim(int anim) {
+        return anim == ElaraEntity.ANIM_IDLE_BOOK_READ
+            || anim == ElaraEntity.ANIM_IDLE_READ_TURN
+            || anim == ElaraEntity.ANIM_BED_DUCK_SIT
+            || anim == ElaraEntity.ANIM_BED_DUCK_SIT_READ
+            || anim == ElaraEntity.ANIM_BED_DUCK_SIT_POKE
+            || anim == ElaraEntity.ANIM_DAY_NAP_TUCK
+            || anim == ElaraEntity.ANIM_WARM_HANDS
+            || anim == ElaraEntity.ANIM_WINDOW_GAZE
+            || anim == ElaraEntity.ANIM_SMELL_FLOWER
+            || anim == ElaraEntity.ANIM_BENCH_SWING
+            || anim == ElaraEntity.ANIM_UNDERWATER_KISS
+            || anim == ElaraEntity.ANIM_GOODNIGHT_KISS
+            || anim == ElaraEntity.ANIM_SLEEP_CUDDLE
+            || anim == ElaraEntity.ANIM_LAP_NESTLE
+            || anim == ElaraEntity.ANIM_LAP_HEADPAT
+            || anim == ElaraEntity.ANIM_LAP_TICKLE
+            || anim == ElaraEntity.ANIM_GAZE_PULL_KISS
+            || anim == ElaraEntity.ANIM_GAZE_HUG
+            || anim == ElaraEntity.ANIM_GAZE_HEADPAT_ASK
+            || anim == ElaraEntity.ANIM_HEADPAT_HAPPY
+            || anim == ElaraEntity.ANIM_GAZE_WHISPER
+            || anim == ElaraEntity.ANIM_BEHIND_HUG_SHY;
     }
 
     @Override

@@ -360,11 +360,14 @@ public class ArcaneGrimoireEntity extends Entity {
         this.bookYawRad += yawErr * 0.24f;
         this.bookPitchDeg += (getLookPitchDeg() - this.bookPitchDeg) * 0.22f;
 
-        // Subtle dynamic velocity banking roll (makes spring-damper inertia immediately palpable!)
-        double dx = this.getX() - this.lastX;
-        double dz = this.getZ() - this.lastZ;
-        double lateral = -Math.sin(this.bookYawRad) * dx + Math.cos(this.bookYawRad) * dz;
-        float desiredBank = MathHelper.clamp((float) (lateral * 52.0), -22.0f, 22.0f);
+        // Subtle dynamic velocity banking roll (disabled during calm MODE_READING so the book never wobbles!)
+        float desiredBank = 0.0f;
+        if (getMode() != MODE_READING) {
+            double dx = this.getX() - this.lastX;
+            double dz = this.getZ() - this.lastZ;
+            double lateral = -Math.sin(this.bookYawRad) * dx + Math.cos(this.bookYawRad) * dz;
+            desiredBank = MathHelper.clamp((float) (lateral * 52.0), -22.0f, 22.0f);
+        }
         this.bankRollDeg += (desiredBank - this.bankRollDeg) * 0.22f;
     }
 
@@ -491,6 +494,7 @@ public class ArcaneGrimoireEntity extends Entity {
         commandAnchor = null;
 
         // Reading leisure animation (both standing/bench casual reading AND duck-sitting on the bed reading!):
+        // Strictly anchored to owner.bodyYaw (NEVER jittering head yaw!) so the open pages stay dead-center in front of her eyes!
         int ownerAnim = owner.getAnimId();
         boolean isReadingNow = ownerAnim == ElaraEntity.ANIM_IDLE_BOOK_READ
             || ownerAnim == ElaraEntity.ANIM_IDLE_READ_TURN
@@ -498,20 +502,21 @@ public class ArcaneGrimoireEntity extends Entity {
         if (isReadingNow) {
             setMode(MODE_READING);
             setOpenTarget(1.04f);
-            setFlipSpeed(0.30f);
-            setFlurryIntensity(0.24f);
+            setFlipSpeed(0.20f);
+            setFlurryIntensity(0.14f);
             int posture = owner.getIdlePosture();
-            double fwdDist = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.62 : 0.70;
-            double yBase = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.68
-                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.80 : 1.15);
-            double eyeY = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 1.08
-                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 1.22 : owner.getStandingEyeHeight());
-            Vec3d fwd = Vec3d.fromPolar(0.0f, owner.getYaw()).normalize();
-            Vec3d readPos = owner.getEntityPos().add(fwd.multiply(fwdDist)).add(0.0, yBase + Math.sin(now * 0.09) * 0.032, 0.0);
-            stepSpringPhysics(readPos, 0.18, 0.72, 0.75);
+            double fwdDist = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.58
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.62 : 0.66);
+            double yBase = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.54
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.68 : 1.02);
+            double eyeY = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 1.12
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 1.22 : 1.60);
+            Vec3d fwd = Vec3d.fromPolar(0.0f, owner.bodyYaw).normalize();
+            Vec3d readPos = owner.getEntityPos().add(fwd.multiply(fwdDist)).add(0.0, yBase + Math.sin(now * 0.07) * 0.02, 0.0);
+            stepSpringPhysics(readPos, 0.24, 0.60, 0.45);
             aimBookAt(owner.getEntityPos().add(0.0, eyeY, 0.0));
-            if (now % 8 == 0) {
-                sw.spawnParticles(ParticleTypes.ENCHANT, getX(), getY() + 0.12, getZ(), 1, 0.16, 0.12, 0.16, 0.15);
+            if (now % 14 == 0) {
+                sw.spawnParticles(ParticleTypes.ENCHANT, getX(), getY() + 0.14, getZ(), 1, 0.14, 0.10, 0.14, 0.12);
             }
             return;
         }

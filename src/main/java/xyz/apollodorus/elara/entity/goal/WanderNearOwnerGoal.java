@@ -43,6 +43,7 @@ public class WanderNearOwnerGoal extends Goal {
     @Override
     public boolean canStart() {
         if (elara.getTask() != null || elara.getTarget() != null) return false;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
         if (elara.getExpedition() != null || elara.getActiveBuildJob() != null
                 || elara.getStationDuty() != null || elara.getActiveSmeltJob() != null) return false;
         if (!elara.getNavigation().isIdle()) return false;
@@ -109,7 +110,8 @@ public class WanderNearOwnerGoal extends Goal {
 
     @Override
     public boolean shouldContinue() {
-        return !elara.getNavigation().isIdle() && elara.getTask() == null && elara.getTarget() == null;
+        return !elara.getNavigation().isIdle() && elara.getTask() == null && elara.getTarget() == null
+            && !xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara);
     }
 
     @Override

@@ -736,13 +736,9 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.head.roll += (10f + wave * 3f) * DEG * env;
     }
 
-    /** Form 1 magical leisure: casually holds up her open Floating Grimoire &amp; flips pages with a delicate tap! */
+    /** Form 1 magical leisure: looks cleanly straight down onto her floating Grimoire &amp; gently turns pages! */
     private void animIdleBookRead(float t, float env, float age) {
-        float flip = MathHelper.sin(age * 0.22f);
-        blendLeftArm(-66f * DEG, 18f * DEG, -12f * DEG, env);
-        blendRightArm((-74f + Math.max(0f, flip) * 14f) * DEG, (22f - flip * 10f) * DEG, 8f * DEG, env);
-        this.head.pitch += 14f * DEG * env;
-        this.head.roll  += 5f * DEG * env;
+        animIdleReadTurn(env, age);
     }
 
     /** Curious natural forward glance when you open a crafting table, furnace, or chest (relaxed hands, zero forced pose!). */
@@ -1083,15 +1079,17 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
     /** W-sit (鸭子坐) on bed while reading her floating Grimoire hovered right above her knees! */
     private void animBedDuckSitRead(float env, float age) {
-        float breath = MathHelper.sin(age * 0.10f);
-        // Periodic delicate right-hand page-turn wave every ~3.2s
-        float phase = (age % 64f) / 64f;
+        float breath = MathHelper.sin(age * 0.08f);
+        // Smooth calm right-hand page turn once every ~4s (zero snappy jerk!)
+        float phase = (age % 80f) / 80f;
         float turnWave = (phase > 0.72f) ? MathHelper.sin(((phase - 0.72f) / 0.28f) * (float) Math.PI) : 0f;
-        blendLeftArm((-52f + breath * 2f) * DEG, 20f * DEG, -10f * DEG, env);
-        blendRightArm((-58f - turnWave * 16f) * DEG, (22f - turnWave * 24f) * DEG, (8f + turnWave * 10f) * DEG, env);
-        this.body.pitch += (8f + breath * 1.4f) * DEG * env;
-        this.head.pitch += (16f + breath * 1.5f) * DEG * env;
-        this.head.roll  += (5f - turnWave * 4f) * DEG * env;
+        blendLeftArm((-44f + breath * 1.5f) * DEG, 18f * DEG, -8f * DEG, env);
+        blendRightArm((-48f - turnWave * 14f) * DEG, (20f - turnWave * 22f) * DEG, (6f + turnWave * 8f) * DEG, env);
+        this.body.pitch += (7f + breath * 1.0f) * DEG * env;
+        // Override head yaw/pitch cleanly so eyes lock directly onto the open floating pages!
+        this.head.yaw   = MathHelper.lerp(env, this.head.yaw, 0.0f);
+        this.head.pitch = MathHelper.lerp(env, this.head.pitch, (30f + breath * 1.0f) * DEG);
+        this.head.roll  = MathHelper.lerp(env, this.head.roll, (MathHelper.sin(age * 0.05f) * 2.8f - turnWave * 2.0f) * DEG);
     }
 
     /** Adorable startled cheek-poke reaction while duck-sitting on the bed: clutches cheek &amp; pouts waving hand! */
@@ -1105,17 +1103,20 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.head.yaw   += wave * 7f * DEG * env;
     }
 
-    /** Casual standing Grimoire reading anywhere: focused warm gaze with graceful periodic mid-air page turns! */
+    /** Casual standing Grimoire reading anywhere: calm eyes locked straight onto the floating pages with smooth page turns! */
     private void animIdleReadTurn(float env, float age) {
-        float breath = MathHelper.sin(age * 0.09f);
-        float phase = (age % 58f) / 58f;
-        float turn = (phase > 0.70f) ? MathHelper.sin(((phase - 0.70f) / 0.30f) * (float) Math.PI) : 0f;
-        blendLeftArm((-64f + breath * 2.5f) * DEG, 20f * DEG, -12f * DEG, env);
-        blendRightArm((-70f - turn * 18f) * DEG, (24f - turn * 26f) * DEG, (8f + turn * 12f) * DEG, env);
-        this.body.pitch += (4f + breath * 1.2f) * DEG * env;
-        this.body.roll  += MathHelper.sin(age * 0.055f) * 2.2f * DEG * env;
-        this.head.pitch += (14f + breath * 1.5f) * DEG * env;
-        this.head.roll  += (6f - turn * 5f) * DEG * env;
+        float breath = MathHelper.sin(age * 0.075f);
+        float phase = (age % 78f) / 78f;
+        float turn = (phase > 0.72f) ? MathHelper.sin(((phase - 0.72f) / 0.28f) * (float) Math.PI) : 0f;
+        // Relaxed arms framed below eye-line so nothing blocks her face or clips the open book
+        blendLeftArm((-52f + breath * 1.6f) * DEG, 18f * DEG, -8f * DEG, env);
+        blendRightArm((-56f - turn * 15f) * DEG, (20f - turn * 24f) * DEG, (6f + turn * 9f) * DEG, env);
+        this.body.pitch += (3.5f + breath * 0.8f) * DEG * env;
+        this.body.roll  += MathHelper.sin(age * 0.045f) * 1.4f * DEG * env;
+        // Lock head gaze cleanly straight forward & gently down right onto the floating open book!
+        this.head.yaw   = MathHelper.lerp(env, this.head.yaw, 0.0f);
+        this.head.pitch = MathHelper.lerp(env, this.head.pitch, (28f + breath * 1.0f) * DEG);
+        this.head.roll  = MathHelper.lerp(env, this.head.roll, (MathHelper.sin(age * 0.05f) * 2.8f - turn * 2.0f) * DEG);
     }
 
     /** Cozy fireplace/furnace/campfire hand-warming: crouching gently rubbing both warm palms near the glow! */
