@@ -12,7 +12,7 @@ import xyz.apollodorus.elara.net.CinematicPayload;
 import xyz.apollodorus.elara.net.InteractPromptPayload;
 
 /**
- * Cyberpunk 2077-Style First-Person Cinematic Director &amp; Galgame Prompt Renderer:
+ * Cinematic First-Person Cinematic Director &amp; Galgame Prompt Renderer:
  * <ul>
  *   <li><b>Tier A (Focus Shots)</b>: 60/144fps nanosecond sub-tick interpolated first-person framing tracking Elara's face,
  *       outstretched hand, bedside sleeping silhouette, or lethal-rescue catch — layered with organic handheld breathing sway,
@@ -176,7 +176,7 @@ public final class ClientCinematicController {
         float desiredYaw = (float) (Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
         float desiredPitch = (float) -Math.toDegrees(Math.atan2(diff.y, Math.max(1e-4, horiz)));
 
-        // Organic Cyberpunk 2077 handheld breathing micro-sway (+ playful giggling bounce during Lap Tickle!)
+        // Organic cinematic handheld breathing micro-sway (+ playful giggling bounce during Lap Tickle!)
         double el = elapsedSec();
         float swayScale = (sceneId == CinematicPayload.SCENE_DEATH_REVIVE) ? 1.35f : 1.0f;
         float swayYaw = (float) (Math.cos(el * 1.45) * 0.42 * swayScale);
@@ -300,7 +300,7 @@ public final class ClientCinematicController {
         return targetFovDelta * w;
     }
 
-    /** Renders sleek 2077-style cinema letterbox bars with feathered edges, thematic rim glow, revive flash &amp; Galgame prompts! */
+    /** Renders sleek cinematic cinema letterbox bars with feathered edges, thematic rim glow, revive flash &amp; Galgame prompts! */
     public static void renderHudOverlay(DrawContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.player == null || mc.options.hudHidden) return;
@@ -368,7 +368,7 @@ public final class ClientCinematicController {
             ctx.fill(0, sh - 2, sw, sh, edgeColor);
         }
 
-        // Delicate Galgame / 2077-style interactive hand-hold prompt pill above hotbar
+        // Delicate delicate interactive hand-hold prompt pill above hotbar
         if (!promptText.isEmpty() && nowNs < promptExpireNs && mc.currentScreen == null) {
             double secLeft = (promptExpireNs - nowNs) / 1_000_000_000.0;
             float fade = (float) Math.min(1.0, secLeft / 0.45);

@@ -11,7 +11,7 @@ import xyz.apollodorus.elara.ElaraMod;
  * Server -> client: speech bubble + optional Breeze TTS synthesis text.
  * <ul>
  *   <li>{@code playTts=false} shows speech bubble only (e.g. bystanders in multiplayer).</li>
- *   <li>{@code important=true} marks critical events (direct chat replies, 2077 scenes, rescues, milestones)
+ *   <li>{@code important=true} marks critical events (direct chat replies, cinematic scenes, rescues, milestones)
  *       which ALWAYS synthesize voice &amp; can preempt slow casual lines; {@code important=false} uses random daily voice gating!</li>
  * </ul>
  */

@@ -207,7 +207,7 @@ public class ElaraConfig {
         public int maxQueueSize = 2;
         /**
          * Random trigger probability (0.0..1.0, default 0.30 = 30%) for routine daily/ambient TTS lines.
-         * Important events (direct player chat, 2077 intimate/interactive scenes, death rescue, Form 2, build complete)
+         * Important events (direct player chat, intimate/interactive scenes, death rescue, Form 2, build complete)
          * ALWAYS trigger voice (100%) whenever a valid voice endpoint is configured!
          */
         public double casualVoiceChance = 0.30;

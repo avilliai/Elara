@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       pops an instant 0ms AI-authored line from the per-event pool and asynchronously refills 6 brand-new varied lines
  *       in the background (strictly using primary roleplay model, NEVER {@code fastModel}, ZERO hardcoded keys!).</li>
  *   <li><b>Seamless Fallback ({@link OfflineLineBank})</b>: When AI is unconfigured, offline, busy, or slower than 2.2s,
- *       instantly draws from the 10,000+ natural pre-generated zero-chuunibyou offline line bank so 2077 cinematics
+ *       instantly draws from the 10,000+ natural pre-generated natural offline line bank so cinematic scenes
  *       NEVER run silent and NEVER repeat canned sentences!</li>
  * </ol>
  */
@@ -127,7 +127,7 @@ public final class DynamicCompanionLines {
         final String name = elara.getEffectiveDisplayName();
         final String personaHint = buildCompactPersona(name);
 
-        // Schedule a crisp 2.2s fallback on the server thread via a timer task so 2077 scenes NEVER stay silent!
+        // Schedule a crisp 2.2s fallback on the server thread via a timer task so cinematic scenes NEVER stay silent!
         POOL.submit(() -> {
             try {
                 Thread.sleep(2200L);
@@ -250,7 +250,7 @@ public final class DynamicCompanionLines {
                 s = s.substring(1, s.length() - 1).trim();
             }
             if (s.length() < 4 || s.length() > 75) continue;
-            // Strict zero-chuunibyou filter!
+            // Strict natural filter!
             if (s.contains("星辉") || s.contains("星穹") || s.contains("庇护") || s.contains("审判")) continue;
             out.add(s);
         }

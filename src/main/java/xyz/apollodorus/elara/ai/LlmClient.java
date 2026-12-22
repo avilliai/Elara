@@ -24,7 +24,7 @@ import java.util.Locale;
  *       roleplay quality to {@code fastModel}.</li>
  *   <li>{@link #completeFast} — lightweight decision model ({@code llm.fastModel} -> fallback {@code llm.model})
  *       for autonomous play-together decisions, Mem0 RAG fact extraction &amp; memory compression.</li>
- *   <li>Automatically detects degraded gateway fallback models (e.g. {@code ministral-3-3b}) in HTTP 200
+ *   <li>Automatically detects degraded gateway fallback models in HTTP 200
  *       responses and keeps retrying on the requested model until a valid model responds (default up to 20 retries),
  *       plus retries transient HTTP 5xx/429 responses.</li>
  * </ul>
@@ -83,7 +83,7 @@ public final class LlmClient {
     }
 
     /**
-     * Retries persistently whenever the gateway returns a rejected degraded model (e.g. {@code ministral-3-3b})
+     * Retries persistently whenever the gateway returns a rejected degraded model
      * until a valid primary model responds, and also retries transient HTTP 5xx/429 glitches (up to 3 times).
      */
     private JsonObject sendUntilValid(ElaraConfig.Llm cfg, String model, double temperature,

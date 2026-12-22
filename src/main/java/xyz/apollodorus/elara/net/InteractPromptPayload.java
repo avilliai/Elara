@@ -8,7 +8,7 @@ import net.minecraft.util.Identifier;
 import xyz.apollodorus.elara.ElaraMod;
 
 /**
- * Server -> client: displays a delicate Galgame/2077-style floating interactive prompt pill on HUD
+ * Server -> client: displays a delicate delicate floating interactive prompt pill on HUD
  * (e.g. when Elara extends her hand inviting you to hold hands to check a chest or go to sleep together).
  */
 public record InteractPromptPayload(int entityId, String promptText, int ttlTicks) implements CustomPayload {

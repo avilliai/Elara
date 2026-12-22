@@ -1,0 +1,41 @@
+plugins {
+    id 'dev.architectury.loom'
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-neoforge-${rootProject.minecraft_version}"
+}
+
+loom {
+    silentMojangMappingsLicense()
+    neoForge {}
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir '../common/src/main/java'
+            srcDir '../common/src/client/java'
+        }
+        resources {
+            srcDir '../common/src/main/resources'
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.layered {
+        mappings "net.fabricmc:yarn:${rootProject.yarn_mappings}:v2"
+        mappings "dev.architectury:yarn-mappings-patch-neoforge:1.21+build.6"
+    }
+    neoForge "net.neoforged:neoforge:${rootProject.neoforge_version}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand 'version': project.version
+    }
+}

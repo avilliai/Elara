@@ -55,7 +55,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Cyberpunk 2077-Style First-Person Immersion &amp; Galgame Companion Interaction Director (always active, zero combat interference!):
+ * Cinematic First-Person Immersion &amp; Galgame Companion Interaction Director (always active, zero combat interference!):
  * <ul>
  *   <li><b>Dynamic AI + 5,900+ Offline Line Bank</b>: every daily &amp; intimate interaction uses {@link DynamicCompanionLines}
  *       so she never repeats canned lines!</li>
@@ -66,10 +66,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *       lowers your first-person camera into a cozy seated view with her curled in your lap; Right-Click to pat her head
  *       ({@code ANIM_LAP_HEADPAT}), Left-Click (zero damage!) to tickle &amp; tease her ({@code ANIM_LAP_TICKLE})!</li>
  *   <li><b>Behind-the-Back Tease ({@code BEHIND_TEASE})</b>: walking quietly behind her offers Left-Click Shoulder Poke
- *       Startle (2077 turnaround close-up!) &amp; Right-Click Hug From Behind!</li>
+ *       Startle (turnaround close-up) &amp; Right-Click Hug From Behind!</li>
  *   <li><b>7 Mutual Eye-Contact Galgame Reactions</b> (strictly requires player inside Elara's facing FOV + 24s CD + look-away reset,
  *       with zero early forced no-camera poses!): Pull-Hand Kiss, Pout Scold, Warm Hug, Headpat Ask, Shy Peek, Dust Brush, Ear Whisper!</li>
- *   <li><b>Living Daily 2077 Moments</b>: Rain Shelter shake-off, Midnight/Campfire Stargaze, Hunger Care meal handoff,
+ *   <li><b>Living Daily Moments</b>: Rain Shelter shake-off, Midnight/Campfire Stargaze, Hunger Care meal handoff,
  *       Sunset Watch, Thunderstorm Lean-in, Reunion Wave, and Form 1 Floating Grimoire reading!</li>
  * </ul>
  */
@@ -117,6 +117,8 @@ public final class CompanionImmersionManager {
     private static final long BEHIND_TEASE_COOLDOWN_TICKS = 320L;
     /** Built-in cooldown after finishing a cozy home/idle living scene (12s). */
     private static final long COZY_IDLE_COOLDOWN_TICKS = 240L;
+    /** Built-in cooldown between reunion catch-up waves so sprinting around never spams greetings (90s). */
+    private static final long REUNION_WAVE_COOLDOWN_TICKS = 1800L;
     /** Temporary smooth 1-block auto-step modifier while Elara leads the player hand-in-hand (hands-free walking!). */
     private static final Identifier HAND_HOLD_STEP_ID = Identifier.of(ElaraMod.MOD_ID, "hand_hold_step");
 
@@ -162,6 +164,7 @@ public final class CompanionImmersionManager {
         long lastRainShelterTick = Long.MIN_VALUE / 2;
         long lastStargazeTick = Long.MIN_VALUE / 2;
         long lastHungerFeedTick = Long.MIN_VALUE / 2;
+        long lastReunionWaveTick = Long.MIN_VALUE / 2;
         long lastPeekTick = Long.MIN_VALUE / 2;
         long lastBehindPromptTick = 0L;
         int ownerStareTicks = 0;
@@ -225,7 +228,7 @@ public final class CompanionImmersionManager {
      * <ul>
      *   <li>During {@code LAP_CUDDLE}: <b>Tickles her playfully in your lap</b> ({@code ANIM_LAP_TICKLE} + giggling bounce)!</li>
      *   <li>When standing/walking behind her back (&le;2.5m, out of combat): <b>Pokes her shoulder to startle her</b>
-     *       ({@code BEHIND_POKE_STARTLE} + 2077 turnaround pouting close-up)!</li>
+     *       ({@code BEHIND_POKE_STARTLE} + turnaround close-up)!</li>
      * </ul>
      */
     public static boolean tryHandleOwnerLeftClickTease(ServerPlayerEntity owner, ElaraEntity elara) {
@@ -654,7 +657,7 @@ public final class CompanionImmersionManager {
             }
         }
 
-        // 7. Daily Interactive 2077 Moments (Mutual Gaze, Behind-Tease Prompt, Rain Shelter, Stargaze, Hunger Feed!)
+        // 7. Daily Interactive Moments (Mutual Gaze, Behind-Tease Prompt, Rain Shelter, Stargaze, Hunger Feed!)
         if (!inDanger && !sleepingNow && !hasWorkJob && !elara.isSleeping()) {
             tickDailyGalgameMoments(sw, elara, owner, s, now);
         }
@@ -907,7 +910,7 @@ public final class CompanionImmersionManager {
         elara.playAnim(ElaraEntity.ANIM_LAP_NESTLE, 260);
         elara.setActivity("窝在你怀里休息");
 
-        // 2077 Seated First-Person Camera Drop (-0.44m!) looking warmly down at her curled in your lap!
+        // Seated first-person Camera Drop (-0.44m!) looking warmly down at her curled in your lap!
         ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
             elara.getId(), CinematicPayload.SCENE_LAP_CUDDLE, 260, 0.90f, -7.8f, 1.8f, true));
         ElaraPlatform.sendToPlayer(owner, new InteractPromptPayload(
@@ -1165,7 +1168,7 @@ public final class CompanionImmersionManager {
         return elaraBodyFwd.dotProduct(elaraToOwner.normalize()) < -0.20;
     }
 
-    /** 7 curated 2077-framed mutual-gaze scenes (zero early forced/no-camera poses!), shuffled without consecutive repeats! */
+    /** 7 curated cinematic mutual-gaze scenes, shuffled without consecutive repeats! */
     private static Scene nextShuffledGazeScene(ElaraEntity elara, State s) {
         if (s.gazeDeck.isEmpty()) {
             s.gazeDeck.add(Scene.GAZE_PULL_KISS);
@@ -2081,7 +2084,7 @@ public final class CompanionImmersionManager {
         return best;
     }
 
-    // ==================== DAILY 2077 COMPANION MOMENTS (ZERO EARLY FORCED POSES!) ====================
+    // ==================== DAILY COMPANION MOMENTS ====================
 
     private static void tickDailyGalgameMoments(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
         double distSq = elara.squaredDistanceTo(owner);
@@ -2102,33 +2105,31 @@ public final class CompanionImmersionManager {
             ElaraPlatform.sendToPlayer(owner, InteractPromptPayload.clear());
         }
 
-        // A. Reunion Cheerful Wave when catching up after being >18 blocks apart!
+        // A. Reunion Cheerful Wave when catching up after being >18 blocks apart (90s CD, out of combat, NO cinema bars!)
         if (distSq > 18.0 * 18.0) {
             s.wasFarApart = true;
         } else if (s.wasFarApart && distSq < 5.5 * 5.5) {
             s.wasFarApart = false;
-            if (elara.getAnimId() == ElaraEntity.ANIM_NONE) {
+            if (elara.getAnimId() == ElaraEntity.ANIM_NONE && elara.getTarget() == null
+                    && now - s.lastReunionWaveTick >= REUNION_WAVE_COOLDOWN_TICKS) {
+                s.lastReunionWaveTick = now;
                 facePoint(elara, owner.getEyePos());
                 elara.playAnim(ElaraEntity.ANIM_IDLE_WAVE, 32);
-                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                    elara.getId(), CinematicPayload.SCENE_REUNION_WAVE, 36, 1.46f, -2.0f, 0.0f, true));
                 DynamicCompanionLines.speak(elara, "reunion_wave", "隔了一段距离终于重新追上玩家汇合，开心地挥手打招呼");
             }
         }
 
-        // B. Thunderstorm Startle & Lean-In (with storm-blue 2077 cinema bars!)
+        // B. Thunderstorm Startle & Lean-In (keep cute animation & line, NO disruptive cinema bars in storms/boss lightning!)
         boolean thunderNow = sw.isThundering() && sw.isSkyVisible(elara.getBlockPos());
         if (thunderNow && !s.wasThundering && distSq <= 14.0 * 14.0 && now - s.lastThunderStartleTick > 1800L) {
             s.lastThunderStartleTick = now;
             elara.playAnim(ElaraEntity.ANIM_THUNDER_STARTLE, 38);
             elara.getNavigation().startMovingTo(owner, ConfigManager.get().behavior.moveSpeed * 1.15);
-            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_THUNDER_CLING, 48, 1.44f, -2.2f, 0.0f, true));
             DynamicCompanionLines.speak(elara, "thunder_cling", "天上突然打雷，你吓得捂耳朵往玩家身边靠");
         }
         s.wasThundering = thunderNow;
 
-        // B2. Rain Shelter Cozy Shake-Off: stepped under a roof/porch/cave together while it's raining outside!
+        // B2. Rain Shelter Cozy Shake-Off (keep cute animation & splash, NO sudden cinema bars!)
         boolean rainingWorld = sw.isRaining();
         boolean exposedRain = rainingWorld && sw.isSkyVisible(elara.getBlockPos());
         if (exposedRain) {
@@ -2139,15 +2140,13 @@ public final class CompanionImmersionManager {
             s.lastRainShelterTick = now;
             facePoint(elara, owner.getEyePos());
             elara.playAnim(ElaraEntity.ANIM_RAIN_SHAKE, 40);
-            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_RAIN_SHELTER, 66, 1.44f, -2.4f, 0.0f, true));
             sw.spawnParticles(ParticleTypes.SPLASH, elara.getX(), elara.getY() + 1.1, elara.getZ(), 10, 0.35, 0.35, 0.35, 0.05);
             DynamicCompanionLines.speak(elara, "rain_shelter", "外面下着大雨，你们刚一起躲进屋檐或山洞避雨，你甩掉袖子上的水珠往他身边凑");
         } else if (!rainingWorld) {
             s.wasInRain = false;
         }
 
-        // B3. Caring Meal Handoff when player is hungry (<= 10) out of combat and Elara has food in backpack!
+        // B3. Caring Meal Handoff when player is hungry (<= 10) out of combat (NO sudden camera/letterbox interrupt!)
         if (!owner.isCreative() && owner.getHungerManager().getFoodLevel() <= 10 && distSq <= 5.5 * 5.5
                 && now - s.lastHungerFeedTick > 2400L && elara.getAnimId() == ElaraEntity.ANIM_NONE) {
             ItemStack meal = takeBestFoodFromBackpack(elara);
@@ -2160,8 +2159,6 @@ public final class CompanionImmersionManager {
                 elara.getNavigation().stop();
                 facePoint(elara, owner.getEyePos());
                 elara.playAnim(ElaraEntity.ANIM_FEED_CARE, 34);
-                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                    elara.getId(), CinematicPayload.SCENE_FEED_CARE, 34, 1.44f, -5.8f, 1.5f, true));
                 sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.82, elara.getZ(), 4, 0.3, 0.18, 0.3, 0.02);
                 ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.2, elara.getZ(),
                     SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.55f);
@@ -2170,7 +2167,7 @@ public final class CompanionImmersionManager {
             }
         }
 
-        // C. Mutual Eye-Contact Galgame Reactions (7 varied 2077-framed scenes, strict mutual FOV, 24s CD + look-away anti-loop!)
+        // C. Mutual Eye-Contact Galgame Reactions (7 varied cinematic scenes, strict mutual FOV, 24s CD + look-away anti-loop!)
         if (distSq <= 5.5 * 5.5 && elara.getNavigation().isIdle() && !elara.isFreeSwimming()) {
             if (hasMutualEyeContact(elara, owner)) {
                 s.lookAwayTicks = 0;
@@ -2196,7 +2193,7 @@ public final class CompanionImmersionManager {
             }
         }
 
-        // D. Golden-Hour Sunset Side-by-Side Moment (natural serene posture + warm amber 2077 cinema bars!)
+        // D. Golden-Hour Sunset Side-by-Side Moment (natural serene posture + warm amber cinema bars!)
         long tod = sw.getTimeOfDay() % 24000L;
         if (tod >= 12050L && tod <= 12850L && distSq <= 7.0 * 7.0 && elara.isOwnerStationary()
                 && sw.isSkyVisible(elara.getBlockPos()) && now - s.lastSunsetTick > 18000L) {
@@ -2207,7 +2204,7 @@ public final class CompanionImmersionManager {
             DynamicCompanionLines.speak(elara, "sunset_watch", "傍晚晚霞染红天空，你和玩家并肩站着安静看夕阳");
         }
 
-        // D2. Midnight / Campfire Stargaze Moment (serene indigo 2077 free-look cinema bars!)
+        // D2. Midnight / Campfire Stargaze Moment (serene indigo free-look cinema bars!)
         boolean clearStarryNight = tod >= 14500L && tod <= 21500L && !sw.isRaining() && sw.isSkyVisible(elara.getBlockPos());
         if (clearStarryNight && distSq <= 6.5 * 6.5 && elara.isOwnerStationary()
                 && now - s.lastStargazeTick > 18000L && elara.getAnimId() == ElaraEntity.ANIM_NONE) {

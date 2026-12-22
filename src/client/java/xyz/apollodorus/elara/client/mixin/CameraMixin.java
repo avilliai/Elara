@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.apollodorus.elara.client.ClientCinematicController;
 
-/** Smoothly applies 60/144fps sub-tick interpolated 2077-style first-person camera tracking, seated height drop &amp; gentle roll. */
+/** Smoothly applies 60/144fps sub-tick interpolated cinematic first-person camera tracking, seated height drop &amp; gentle roll. */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
     @Shadow @Final private Quaternionf rotation;

@@ -7,7 +7,7 @@ import net.minecraft.util.Identifier;
 import xyz.apollodorus.elara.ElaraMod;
 
 /**
- * Server -> client: triggers a smooth Cyberpunk 2077-style 60/144fps sub-tick interpolated first-person camera scene
+ * Server -> client: triggers a smooth cinematic 60/144fps sub-tick interpolated first-person camera scene
  * tracking Elara's face, outstretched hand, or bedside sleeping silhouette (with optional subtle FOV zoom, organic
  * handheld breathing sway, roll tilt, and soft letterbox framing).
  */

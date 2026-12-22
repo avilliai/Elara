@@ -397,7 +397,7 @@ public class ArcaneGrimoireEntity extends Entity {
             smoothedOwnerYawRad += wrapRadians(ownerYawRad - smoothedOwnerYawRad) * 0.10f;
         }
 
-        // Hide smoothly during intimate 2077 close-up scenes / sleeping so it never photobombs!
+        // Hide smoothly during intimate close-up scenes / sleeping so it never photobombs!
         if (!formTwo && shouldHideForIntimate(owner)) {
             setMode(MODE_HIDDEN);
             setOpenTarget(0.0f);

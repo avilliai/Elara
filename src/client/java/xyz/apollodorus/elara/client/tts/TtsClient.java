@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li><b>Valid-Endpoint Guard</b>: silently skips all work unless a valid {@code http(s)://host...} TTS URL is configured and enabled.</li>
  *   <li><b>Important vs. Casual Priority</b>:
  *     <ul>
- *       <li>{@code important = true} (direct player chat replies, 2077 intimate/interactive scenes, rescues, milestones):
+ *       <li>{@code important = true} (direct player chat replies, intimate/interactive scenes, rescues, milestones):
  *           ALWAYS synthesizes (100%) and immediately preempts any slow in-flight casual synthesis/playback!</li>
  *       <li>{@code important = false} (routine daily work/idle/ambient remarks): randomly triggered at
  *           {@code tts.casualVoiceChance} (default 30%, configurable 0%..100%) with spacing so she never feels noisy!</li>

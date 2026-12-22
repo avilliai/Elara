@@ -12,7 +12,7 @@ import xyz.apollodorus.elara.entity.ElaraEntity;
  * Elara's slim humanoid model (Alex 3px arms + full second-layer hat/jacket/sleeves/pants):
  * <ul>
  *   <li><b>Form 1 (优雅法师 · Dawnstar Mage)</b>: calm, poised anime spellcaster choreography — graceful staff sweeps,
- *       delicate left-hand Zero-G levitation &amp; gravity-pull weaving, and decisive vertical staff-plant repulsion (ZERO goofy spinning!);</li>
+ *       delicate left-hand Zero-G levitation &amp; gravity-pull weaving, and decisive vertical staff-plant repulsion;</li>
  *   <li><b>Form 2 (暴力输出 · Astral Sovereign)</b>: sharp, dominant aerial combat poses — violent twin-beat cross-cuts,
  *       sky-slam meteor drops, orbital blade snaps, and the Form 2 exclusive wide-area Astral Waltz!</li>
  *   <li>Exact 3D rigid-body ZYX hip/shoulder welding ({@link #syncJointsToBody}) so limbs NEVER detach during aerial leans or combos!</li>
@@ -171,7 +171,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_GAZE_SHY_PEEK -> animGazeShyPeek(t, env);
                     case ElaraEntity.ANIM_GAZE_TWIRL_POSE -> { animGazeTwirlPose(t, env); if (t < 0.48f) fullSpinActive = true; }
                     case ElaraEntity.ANIM_GAZE_DUST_BRUSH -> animGazeDustBrush(t, env);
-                    // ---- Interactive Lap Cuddle, Behind Tease & 2077 Daily Immersion ----
+                    // ---- Interactive Lap Cuddle, Behind Tease & Daily Immersion ----
                     case ElaraEntity.ANIM_LAP_NESTLE -> animLapNestle(t, env, age);
                     case ElaraEntity.ANIM_LAP_HEADPAT -> animLapHeadpat(t, env, age);
                     case ElaraEntity.ANIM_LAP_TICKLE -> animLapTickle(t, env, age);
@@ -249,7 +249,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         limb.originZ = this.body.originZ + z3;
     }
 
-    // ==================== FORM 1: ELEGANT CELESTIAL MAGE (优雅法师 · 零转圈) ====================
+    // ==================== FORM 1: ELEGANT CELESTIAL MAGE (优雅法师) ====================
 
     /** 1A (星页轻引): Graceful open-palm mage gesture conducting her floating Grimoire to fire twin Starlight Bolts! */
     private void animF1MageFlick(float t, float env) {
@@ -530,7 +530,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         blendLeftArm(32f * DEG,   12f * DEG, -28f * DEG, env * peak);
     }
 
-    /** Form 2 Flank Counter (星影瞬闪反击): Fast lethal diagonal counter-slash (crisp, zero goofy spin!). */
+    /** Form 2 Flank Counter (星影瞬闪反击): Fast lethal diagonal counter-slash. */
     private void animF2FlankCounter(float t, float env) {
         float s = easeOutBack(MathHelper.clamp(t / 0.72f, 0f, 1f));
         blendRightArm(MathHelper.lerp(s, -142f, -24f) * DEG, MathHelper.lerp(s, -36f, 52f) * DEG, MathHelper.lerp(s, 36f, -16f) * DEG, env);
@@ -939,7 +939,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.head.roll  += (9f + brush * 3f) * DEG * env;
     }
 
-    // ==================== INTERACTIVE LAP CUDDLE, BEHIND TEASE & 2077 DAILY ANIMATIONS ====================
+    // ==================== INTERACTIVE LAP CUDDLE, BEHIND TEASE & DAILY ANIMATIONS ====================
 
     /** Curled warmly sitting in the player's lap: soft breathing, hands resting gently on lap/chest, looking affectionately up! */
     private void animLapNestle(float t, float env, float age) {

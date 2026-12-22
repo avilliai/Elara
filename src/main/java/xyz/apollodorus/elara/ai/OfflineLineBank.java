@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * High-Variety Pre-Generated Offline Companion Dialogue Bank ({@code assets/elara/dialogue/offline_lines_zh.json}):
  * <ul>
  *   <li>Contains 28 curated event categories with hand-crafted direct lines PLUS event-matched natural
- *       opener/core/closer conversational matrices (&gt;10,000 unique natural, zero-chuunibyou Chinese lines!).</li>
+ *       opener/core/closer conversational matrices (&gt;10,000 unique natural, natural Chinese lines!).</li>
  *   <li>Maintains a per-entity non-repeating recent memory window so players never hear repetitive canned loops
  *       even when playing completely offline without an LLM API key.</li>
  * </ul>

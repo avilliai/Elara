@@ -1,0 +1,56 @@
+plugins {
+    id 'dev.architectury.loom' version "${architectury_loom_version}" apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    version = "${rootProject.mod_version}"
+    group = rootProject.maven_group
+
+    repositories {
+        maven {
+            name = 'NeoForged'
+            url = 'https://maven.neoforged.net/releases/'
+            content {
+                includeGroupByRegex 'net\\.neoforged.*'
+                excludeGroupByRegex 'net\\.neoforged\\.fancymodloader\\.[0-9a-f]{16,}'
+                includeGroupByRegex 'cpw\\.mods.*'
+                includeGroup 'net.minecraftforge'
+                includeGroup 'io.github.llamalad7'
+                includeGroup 'net.jodah'
+                includeGroup 'net.minecrell'
+            }
+        }
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+            content {
+                includeGroup 'net.fabricmc'
+                includeGroup 'net.fabricmc.fabric-api'
+            }
+        }
+        maven {
+            name = 'Architectury'
+            url = 'https://maven.architectury.dev/'
+            content {
+                includeGroupByRegex 'dev\\.architectury.*'
+                includeGroupByRegex 'me\\.shedaniel.*'
+            }
+        }
+        mavenCentral()
+    }
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(21)
+        }
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 21
+    }
+}

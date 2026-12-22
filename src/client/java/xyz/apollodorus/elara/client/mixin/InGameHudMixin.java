@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.apollodorus.elara.client.ClientCinematicController;
 
-/** Draws subtle 2077-style letterbox framing &amp; Galgame interactive hand-hold prompt pills on the HUD. */
+/** Draws subtle cinematic letterbox framing &amp; Galgame interactive hand-hold prompt pills on the HUD. */
 @Mixin(InGameHud.class)
 public class InGameHudMixin {
     @Inject(method = "render", at = @At("TAIL"))

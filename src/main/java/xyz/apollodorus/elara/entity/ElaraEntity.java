@@ -174,7 +174,7 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_GAZE_SHY_PEEK    = 44;
     public static final int ANIM_GAZE_TWIRL_POSE  = 45;
     public static final int ANIM_GAZE_DUST_BRUSH  = 46;
-    // Interactive Lap Cuddle, Behind Tease & Daily 2077 Immersion Animations
+    // Interactive Lap Cuddle, Behind Tease & Daily Immersion Animations
     public static final int ANIM_LAP_NESTLE            = 47;
     public static final int ANIM_LAP_HEADPAT           = 48;
     public static final int ANIM_LAP_TICKLE            = 49;

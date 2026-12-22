@@ -67,17 +67,32 @@ public final class AccessoryBridge {
         "irons_jewelry", "rpg_series", "spell_power", "enigmaticlegacy", "enigmaticaddons",
         "l2hostility", "l2complements", "apotheosis", "apothic_attributes", "zenith",
         "majruszsaccessories", "bountifulbaubles", "charm", "baubles", "enhanced_accessories",
-        "tiered", "forged", "aether", "malum", "cataclysm", "simplyskills", "puffish_attributes"
+        "tiered", "forged", "aether", "malum", "simplyskills", "puffish_attributes",
+        "reliquary", "raccompat", "rarcompat", "relics_compat", "celestisynth", "irons_spellbooks"
+    );
+
+    private static final Set<String> CATACLYSM_CURIO_PATHS = Set.of(
+        "blazing_grips", "chitin_claw", "sticky_gloves", "sturdy_boots",
+        "unbreakable_skull", "sandstorm_in_a_bottle", "necklace_of_the_desert"
     );
 
     private static final String[] ACCESSORY_PATH_KEYWORDS = {
         "ring", "amulet", "necklace", "pendant", "charm", "talisman", "trinket", "accessory",
         "bracelet", "bangle", "earring", "brooch", "badge", "emblem", "medallion", "relic",
-        "artifact", "belt", "glove", "gauntlet", "cloak", "cape", "scarf", "anklet", "tiara",
-        "clover", "horseshoe", "scarab", "goggles", "snorkel", "flippers", "crystal_heart",
-        "running_shoes", "cloud_in_a_bottle", "obsidian_skull", "flame_pendant", "thorn_pendant",
-        "shock_pendant", "panic_necklace", "cross_necklace", "vampiric_glove", "power_glove",
-        "feral_claws", "fire_gauntlet", "pocket_piston", "digging_claws", "charm_of", "band_of"
+        "artifact", "belt", "glove", "gauntlet", "cloak", "cape", "mantle", "scarf", "anklet",
+        "tiara", "locket", "clover", "horseshoe", "scarab", "goggles", "snorkel", "flippers",
+        "crystal_heart", "running_shoes", "cloud_in_a_bottle", "sandstorm_in_a_bottle",
+        "obsidian_skull", "unbreakable_skull", "flame_pendant", "thorn_pendant", "shock_pendant",
+        "panic_necklace", "cross_necklace", "vampiric_glove", "power_glove", "rage_glove",
+        "feral_claws", "fire_gauntlet", "blazing_grips", "chitin_claw", "sticky_gloves",
+        "sturdy_boots", "pocket_piston", "digging_claws", "charm_of", "band_of", "ancient_scarab",
+        "scarab_talisman", "reflective_necklace", "reflection_necklace", "jellyfish_necklace",
+        "shield_of_retaliation", "clot_of_time", "sphere_of_self_sacrifice", "roller_skate",
+        "springy_boot", "cut_glass_boot", "amphibian_boot", "magma_walker", "aqua_walker",
+        "shadow_glaive", "soul_devourer", "stellar_catalyst", "delay_ring", "bastion_ring",
+        "slimy_heart", "phoenix_down", "angelic_feather", "kraken_shell", "salamander_eye",
+        "witherless_rose", "mercy_cross", "idol_of", "lucky_rock", "adventurer_kit",
+        "secret_ingredient", "golden_dice", "swimmer_guide", "miner_guide", "white_flag"
     };
 
     private static final Pattern PLUS_LEVEL_PATTERN = Pattern.compile("(?:\\+|Lv\\.?|Tier\\s*|阶|级|★)(\\d{1,2})", Pattern.CASE_INSENSITIVE);
@@ -159,6 +174,11 @@ public final class AccessoryBridge {
     private static Method trinketsApiGetTrinket;
     private static Class<?> accessoryInterface;
     private static Method accessoriesApiGetAccessory;
+    private static Class<?> curioItemInterface;
+    private static Class<?> curioSlotContextClass;
+    private static java.lang.reflect.Constructor<?> curioSlotContextCtor;
+    private static Class<?> relicItemInterface;
+    private static Class<?> wearableRelicClass;
 
     private AccessoryBridge() {}
 
@@ -176,6 +196,20 @@ public final class AccessoryBridge {
             accessoryInterface = Class.forName("io.wispforest.accessories.api.Accessory");
             accessoriesApiGetAccessory = api.getMethod("getAccessory", net.minecraft.item.Item.class);
             LOGGER.info("[elara/accessories] Detected Wispforest Accessories API — reflective accessory bridge active!");
+        } catch (Throwable ignored) {}
+        try {
+            curioItemInterface = Class.forName("top.theillusivec4.curios.api.type.capability.ICurioItem");
+            curioSlotContextClass = Class.forName("top.theillusivec4.curios.api.SlotContext");
+            curioSlotContextCtor = curioSlotContextClass.getConstructor(
+                String.class, LivingEntity.class, int.class, boolean.class, boolean.class);
+            LOGGER.info("[elara/accessories] Detected Curios API — reflective Curios bridge active!");
+        } catch (Throwable ignored) {}
+        try {
+            relicItemInterface = Class.forName("it.hurts.sskirillss.relics.api.relics.IRelicItem");
+            try {
+                wearableRelicClass = Class.forName("it.hurts.sskirillss.relics.items.relics.base.WearableRelicItem");
+            } catch (Throwable ignored2) {}
+            LOGGER.info("[elara/accessories] Detected Relics API — reflective Relics bridge active!");
         } catch (Throwable ignored) {}
     }
 
@@ -231,10 +265,13 @@ public final class AccessoryBridge {
         LearnedKnowledgeStore.SkillEntry learned = LearnedKnowledgeStore.get(id.toString());
         if (learned != null && "accessory".equals(learned.category)) return true;
 
-        // 2. Runtime Trinkets / Accessories API check
+        // 2. Runtime Trinkets / Wispforest Accessories / Curios / Relics API check
         ensureReflectionInit();
         if (trinketInterface != null && trinketInterface.isInstance(stack.getItem())) return true;
         if (accessoryInterface != null && accessoryInterface.isInstance(stack.getItem())) return true;
+        if (curioItemInterface != null && curioItemInterface.isInstance(stack.getItem())) return true;
+        if (relicItemInterface != null && relicItemInterface.isInstance(stack.getItem())) return true;
+        if ("cataclysm".equals(ns) && CATACLYSM_CURIO_PATHS.contains(path)) return true;
 
         // 3. Item Tags (trinkets / accessories / curios / common c:* jewelry tags)
         boolean tagMatch = stack.streamTags().anyMatch(t -> {
@@ -249,11 +286,13 @@ public final class AccessoryBridge {
         });
         if (tagMatch) return true;
 
-        // 4. Known accessory mod namespaces
+        // 4. Known accessory mod namespaces (excluding materials, food, spawn eggs, weapons, and utility bottles)
         if (ACCESSORY_NAMESPACES.contains(ns)) {
             return !path.contains("ingot") && !path.contains("nugget") && !path.contains("ore")
                 && !path.contains("shard") && !path.contains("dust") && !path.contains("essence")
-                && !path.contains("scroll") && !path.contains("book") && !path.contains("key");
+                && !path.contains("scroll") && !path.contains("book") && !path.contains("key")
+                && !path.contains("spawn_egg") && !path.contains("meatball") && !path.contains("experience_bottle")
+                && !path.contains("tooth") && !path.contains("bone") && !path.contains("flute");
         }
 
         // 5. Path keyword match (non-vanilla or custom-named enchanted jewelry/charms)
@@ -319,8 +358,14 @@ public final class AccessoryBridge {
                 }
             }
 
-            // Layer 2: Reflective Fabric Trinkets / Wispforest Accessories / Artifacts 14.x DataComponent hooks
+            // Layer 2: Reflective Fabric Trinkets / Wispforest Accessories / Artifacts 14.x / Curios / Relics hooks
             if (collectArtifactsDataComponents(elara, stack, slotIdx, desiredMods, stats)) {
+                hadExplicitAttr = true;
+            }
+            if (collectReflectiveRelics(elara, stack, slotIdx, desiredMods, stats)) {
+                hadExplicitAttr = true;
+            }
+            if (collectReflectiveCurios(elara, stack, slotIdx, desiredMods, stats)) {
                 hadExplicitAttr = true;
             }
             if (collectReflectiveTrinketOrAccessory(elara, stack, slotIdx, desiredMods, stats)) {
@@ -624,6 +669,164 @@ public final class AccessoryBridge {
         }
     }
 
+    /**
+     * Native Reflective Reader for <b>Relics</b> ({@code it.hurts.sskirillss.relics.api.relics.IRelicItem} /
+     * {@code WearableRelicItem#getRelicAttributeModifiers}): reads exact Relic attribute modifiers directly
+     * and scales passive relic bonuses with the item's live quality/level when available.
+     */
+    @SuppressWarnings("unchecked")
+    private static boolean collectReflectiveRelics(
+            ElaraEntity elara, ItemStack stack, int slotIdx,
+            Map<AppliedAttr, EntityAttributeModifier> desiredMods, AccessoryCombatStats stats) {
+        if (relicItemInterface == null || !relicItemInterface.isInstance(stack.getItem())) return false;
+        boolean foundAny = false;
+        Object item = stack.getItem();
+        try {
+            Method m = null;
+            for (Method cand : item.getClass().getMethods()) {
+                if ("getRelicAttributeModifiers".equals(cand.getName()) && cand.getParameterCount() == 2) {
+                    m = cand;
+                    break;
+                }
+            }
+            if (m != null) {
+                Object ram = m.invoke(item, elara, stack);
+                if (ram != null) {
+                    Object listObj = ram.getClass().getMethod("getAttributes").invoke(ram);
+                    if (listObj instanceof Collection<?> mods) {
+                        int idx = 0;
+                        for (Object modObj : mods) {
+                            if (modObj == null) continue;
+                            Object attrObj = modObj.getClass().getMethod("getAttribute").invoke(modObj);
+                            Object multObj = modObj.getClass().getMethod("getMultiplier").invoke(modObj);
+                            Object opObj = modObj.getClass().getMethod("getOperation").invoke(modObj);
+                            if (multObj instanceof Number n && opObj instanceof EntityAttributeModifier.Operation op) {
+                                RegistryEntry<EntityAttribute> attrEntry = resolveAttributeEntry(attrObj);
+                                if (attrEntry != null) {
+                                    applyOrMirrorAttribute(elara, slotIdx, "rel_" + (idx++),
+                                        attrEntry, n.doubleValue(), op, desiredMods, stats);
+                                    foundAny = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return foundAny;
+    }
+
+    /**
+     * Native Reflective Reader for <b>Curios API</b> ({@code top.theillusivec4.curios.api.type.capability.ICurioItem}):
+     * automatically detects the item's true Curios slot identifier from its {@code curios:*} tags (so slot-strict
+     * items like L_Ender's Cataclysm Curios, Enigmatic Legacy, Relics, Artifacts NeoForge, and Bountiful Baubles
+     * all return their real attribute modifiers!), supports both 1.21+ {@link Identifier} and 1.20.1 {@link UUID}
+     * overloads, and safely executes guarded {@code curioTick}.
+     */
+    private static boolean collectReflectiveCurios(
+            ElaraEntity elara, ItemStack stack, int slotIdx,
+            Map<AppliedAttr, EntityAttributeModifier> desiredMods, AccessoryCombatStats stats) {
+        if (curioItemInterface == null || curioSlotContextCtor == null) return false;
+        Object item = stack.getItem();
+        if (!curioItemInterface.isInstance(item)) return false;
+
+        boolean foundAny = false;
+        List<String> candidateSlots = inferCurioSlots(stack);
+        Identifier modId = Identifier.of(ElaraMod.MOD_ID, "curio_" + slotIdx);
+        UUID legacyUuid = UUID.nameUUIDFromBytes(("elara_curio_" + slotIdx + "_" + Registries.ITEM.getId(stack.getItem())).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        Object primarySlotCtx = null;
+        for (String slotName : candidateSlots) {
+            try {
+                Object slotCtx = curioSlotContextCtor.newInstance(slotName, elara, slotIdx, false, true);
+                if (primarySlotCtx == null) primarySlotCtx = slotCtx;
+
+                // 1.21+ Curios signature: getAttributeModifiers(SlotContext, ResourceLocation/Identifier, ItemStack)
+                for (Method m : item.getClass().getMethods()) {
+                    if (!"getAttributeModifiers".equals(m.getName()) || m.getParameterCount() != 3) continue;
+                    Class<?> p1 = m.getParameterTypes()[1];
+                    Object result = null;
+                    if (Identifier.class.isAssignableFrom(p1)) {
+                        result = m.invoke(item, slotCtx, modId, stack);
+                    } else if (UUID.class.isAssignableFrom(p1)) {
+                        result = m.invoke(item, slotCtx, legacyUuid, stack);
+                    }
+                    if (result != null && extractMultimapModifiers(elara, slotIdx, "cur", result, desiredMods, stats)) {
+                        foundAny = true;
+                        break;
+                    }
+                }
+                if (foundAny) break;
+            } catch (Throwable ignored) {}
+        }
+
+        // Guarded curioTick(SlotContext, ItemStack) for passive ticking curios
+        if (primarySlotCtx != null) {
+            try {
+                Method tickM = item.getClass().getMethod("curioTick", curioSlotContextClass, ItemStack.class);
+                tickM.invoke(item, primarySlotCtx, stack);
+            } catch (Throwable ignored) {}
+        }
+        return foundAny;
+    }
+
+    private static List<String> inferCurioSlots(ItemStack stack) {
+        LinkedHashSet<String> slots = new LinkedHashSet<>();
+        // 1. Exact Curios item tags (curios:hands, curios:necklace, curios:feet, curios:head, curios:ring, etc.)
+        stack.streamTags().forEach(tag -> {
+            if ("curios".equals(tag.id().getNamespace())) {
+                String p = tag.id().getPath();
+                int slash = p.lastIndexOf('/');
+                slots.add(slash >= 0 ? p.substring(slash + 1) : p);
+            }
+        });
+        // 2. Fallback read of Cataclysm-style `attributeSlot` field if present on item class
+        try {
+            Class<?> c = stack.getItem().getClass();
+            while (c != null && c != Object.class) {
+                try {
+                    java.lang.reflect.Field f = c.getDeclaredField("attributeSlot");
+                    f.setAccessible(true);
+                    Object v = f.get(stack.getItem());
+                    if (v instanceof String s && !s.isBlank()) slots.add(s);
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                    c = c.getSuperclass();
+                }
+            }
+        } catch (Throwable ignored) {}
+        // 3. Standard Curios slot fallbacks in priority order
+        String path = Registries.ITEM.getId(stack.getItem()).getPath().toLowerCase(Locale.ROOT);
+        if (path.contains("glove") || path.contains("grip") || path.contains("claw") || path.contains("gauntlet")) slots.add("hands");
+        if (path.contains("boot") || path.contains("shoe") || path.contains("skate") || path.contains("walker")) slots.add("feet");
+        if (path.contains("necklace") || path.contains("amulet") || path.contains("pendant") || path.contains("locket")) slots.add("necklace");
+        if (path.contains("ring")) slots.add("ring");
+        if (path.contains("belt")) slots.add("belt");
+        if (path.contains("head") || path.contains("hat") || path.contains("mask") || path.contains("skull") || path.contains("goggles")) slots.add("head");
+        if (path.contains("cloak") || path.contains("cape") || path.contains("mantle") || path.contains("back")) slots.add("back");
+        slots.add("charm");
+        slots.add("curio");
+        slots.add("hands");
+        slots.add("necklace");
+        slots.add("ring");
+        slots.add("feet");
+        slots.add("head");
+        slots.add("belt");
+        slots.add("body");
+        return new ArrayList<>(slots);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static RegistryEntry<EntityAttribute> resolveAttributeEntry(Object attrObj) {
+        if (attrObj instanceof RegistryEntry<?> re) {
+            return (RegistryEntry<EntityAttribute>) re;
+        }
+        if (attrObj instanceof EntityAttribute ea) {
+            return Registries.ATTRIBUTE.getEntry(ea);
+        }
+        return null;
+    }
+
     /** Safe reflection bridge for Fabric Trinkets & Wispforest Accessories dynamic modifiers. */
     private static boolean collectReflectiveTrinketOrAccessory(
             ElaraEntity elara, ItemStack stack, int slotIdx,
@@ -689,13 +892,15 @@ public final class AccessoryBridge {
                 if (!(entryObj instanceof Map.Entry<?, ?> entry)) continue;
                 Object k = entry.getKey();
                 Object v = entry.getValue();
-                if (k instanceof RegistryEntry<?> re && v instanceof EntityAttributeModifier mod) {
-                    try {
-                        RegistryEntry<EntityAttribute> attr = (RegistryEntry<EntityAttribute>) re;
-                        applyOrMirrorAttribute(elara, slotIdx, prefix + "_" + (idx++),
-                            attr, mod.value(), mod.operation(), desiredMods, stats);
-                        any = true;
-                    } catch (ClassCastException ignored) {}
+                if (v instanceof EntityAttributeModifier mod) {
+                    RegistryEntry<EntityAttribute> attr = resolveAttributeEntry(k);
+                    if (attr != null) {
+                        try {
+                            applyOrMirrorAttribute(elara, slotIdx, prefix + "_" + (idx++),
+                                attr, mod.value(), mod.operation(), desiredMods, stats);
+                            any = true;
+                        } catch (ClassCastException ignored) {}
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -953,8 +1158,237 @@ public final class AccessoryBridge {
         // Artifacts 14.x already exposes exact native DataComponents via collectArtifactsDataComponents() — avoid double-counting!
         if (alreadyHadStats && "artifacts".equals(id.getNamespace())) return;
 
-        String combined = (id.getPath() + " " + displayName).toLowerCase(Locale.ROOT);
+        String ns = id.getNamespace().toLowerCase(Locale.ROOT);
+        String path = id.getPath().toLowerCase(Locale.ROOT);
+        String combined = (path + " " + displayName).toLowerCase(Locale.ROOT);
         double scale = 1.0 + Math.min(15, enhanceLevel) * 0.14;
+
+        // === Relics (relics:*) & Majrusz's Accessories (majruszsaccessories:*) — including Scarab Talisman (圣甲虫护符) & Ancient Scarab (远古圣甲虫)! ===
+        if (combined.contains("scarab") || combined.contains("圣甲虫")) {
+            // Iconic Desert / Scarab Talisman & Ancient Scarab buffs (even stronger on sand / in desert!)
+            boolean desertBonus = false;
+            try {
+                var below = elara.getEntityWorld().getBlockState(elara.getBlockPos().down());
+                String bPath = Registries.BLOCK.getId(below.getBlock()).getPath();
+                desertBonus = bPath.contains("sand") || bPath.contains("terracotta")
+                    || elara.getEntityWorld().getBiome(elara.getBlockPos()).getIdAsString().contains("desert")
+                    || elara.getEntityWorld().getBiome(elara.getBlockPos()).getIdAsString().contains("badlands");
+            } catch (Throwable ignored) {}
+            double desertMult = desertBonus ? 1.35 : 1.0;
+            stats.damageReduction += 0.12 * scale * desertMult;
+            stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+            stats.passiveEffects.add(StatusEffects.SPEED);
+            if (!alreadyHadStats) {
+                applyOrMirrorAttribute(elara, slotIdx, "sc_arm", EntityAttributes.ARMOR, 4.0 * scale,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                applyOrMirrorAttribute(elara, slotIdx, "sc_kb", EntityAttributes.KNOCKBACK_RESISTANCE, 0.25,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                applyOrMirrorAttribute(elara, slotIdx, "sc_luck", EntityAttributes.LUCK, 1.5 * scale,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+            }
+        }
+
+        if ("relics".equals(ns) || "raccompat".equals(ns) || "rarcompat".equals(ns)) {
+            if (path.contains("seven_deadly_sins")) {
+                stats.damageMultiplier += 0.22 * scale;
+                stats.critChance += 0.15 * scale;
+                stats.lifestealRatio += 0.08 * scale;
+                stats.damageReduction += 0.10 * scale;
+                stats.thornsRatio += 0.15 * scale;
+            } else if (path.contains("reflective_necklace") || path.contains("reflection_necklace") || path.contains("shield_of_retaliation")) {
+                stats.thornsRatio += 0.28 * scale;
+                stats.damageReduction += 0.14 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_arm", EntityAttributes.ARMOR, 3.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("midnight_mantle") || path.contains("midnight_robe") || path.contains("ghostly_mantle") || path.contains("glitchy_mantle")) {
+                stats.dodgeBonus += 0.12 * scale;
+                stats.critChance += 0.10 * scale;
+                stats.passiveEffects.add(StatusEffects.SPEED);
+            } else if (path.contains("leafy_mantle")) {
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+                stats.damageReduction += 0.08 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_hp", EntityAttributes.MAX_HEALTH, 4.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("rage_glove")) {
+                stats.damageMultiplier += 0.15 * scale;
+                stats.critChance += 0.10 * scale;
+                stats.fireAttack = true;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_atk", EntityAttributes.ATTACK_DAMAGE, 3.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("holy_locket")) {
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+                stats.cureHarmfulEffects = true;
+                stats.damageMultiplier += 0.10 * scale;
+            } else if (path.contains("shadow_glaive")) {
+                stats.critChance += 0.14 * scale;
+                stats.critDamageBonus += 0.25 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_atk", EntityAttributes.ATTACK_DAMAGE, 3.5 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("bastion_ring") || path.contains("magma_walker") || path.contains("blazing_flask")) {
+                stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+                stats.damageReduction += 0.10 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_arm", EntityAttributes.ARMOR, 4.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("jellyfish_necklace") || path.contains("aqua_walker") || path.contains("amphibian_boot") || path.contains("drowned_belt")) {
+                stats.passiveEffects.add(StatusEffects.WATER_BREATHING);
+                stats.thornsRatio += 0.16 * scale;
+                stats.passiveEffects.add(StatusEffects.SPEED);
+            } else if (path.contains("kinetic_belt") || path.contains("roller_skate") || path.contains("springy_boot") || path.contains("cut_glass_boot")) {
+                stats.passiveEffects.add(StatusEffects.SPEED);
+                stats.passiveEffects.add(StatusEffects.JUMP_BOOST);
+                stats.dodgeBonus += 0.08 * scale;
+                applyOrMirrorAttribute(elara, slotIdx, "rel_fall", EntityAttributes.SAFE_FALL_DISTANCE, 6.0,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+            } else if (path.contains("hunting_belt")) {
+                stats.critChance += 0.08 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_atk", EntityAttributes.ATTACK_DAMAGE, 2.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_luck", EntityAttributes.LUCK, 2.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("clot_of_time") || path.contains("delay_ring")) {
+                stats.damageReduction += 0.14 * scale;
+                stats.skillEnergyRate += 0.22 * scale;
+            } else if (path.contains("sphere_of_self_sacrifice") || path.contains("soul_devourer")) {
+                stats.lifestealRatio += 0.12 * scale;
+                stats.damageMultiplier += 0.12 * scale;
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+            } else if (path.contains("stellar_catalyst")) {
+                stats.critChance += 0.12 * scale;
+                stats.skillEnergyRate += 0.20 * scale;
+            } else if (path.contains("slimy_heart")) {
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rel_hp", EntityAttributes.MAX_HEALTH, 6.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            }
+        }
+
+        // === L_Ender's Cataclysm Curios (cataclysm:*) ===
+        if ("cataclysm".equals(ns)) {
+            if (path.contains("blazing_grips")) {
+                stats.fireAttack = true;
+                stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+                stats.damageMultiplier += 0.10 * scale;
+            } else if (path.contains("chitin_claw")) {
+                stats.critChance += 0.12 * scale;
+                stats.critDamageBonus += 0.22 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "cat_atk", EntityAttributes.ATTACK_DAMAGE, 2.5 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("sticky_gloves")) {
+                stats.skillEnergyRate += 0.15 * scale;
+                stats.damageMultiplier += 0.08 * scale;
+            } else if (path.contains("sturdy_boots")) {
+                stats.damageReduction += 0.10 * scale;
+                applyOrMirrorAttribute(elara, slotIdx, "cat_fall", EntityAttributes.SAFE_FALL_DISTANCE, 5.0,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "cat_kb", EntityAttributes.KNOCKBACK_RESISTANCE, 0.4,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("unbreakable_skull")) {
+                stats.damageReduction += 0.16 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "cat_hp", EntityAttributes.MAX_HEALTH, 6.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                    applyOrMirrorAttribute(elara, slotIdx, "cat_tgh", EntityAttributes.ARMOR_TOUGHNESS, 3.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("sandstorm_in_a_bottle")) {
+                stats.dodgeBonus += 0.10 * scale;
+                stats.passiveEffects.add(StatusEffects.SPEED);
+                stats.passiveEffects.add(StatusEffects.JUMP_BOOST);
+                applyOrMirrorAttribute(elara, slotIdx, "cat_fall", EntityAttributes.SAFE_FALL_DISTANCE, 6.0,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+            } else if (path.contains("necklace_of_the_desert")) {
+                stats.damageReduction += 0.10 * scale;
+                stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "cat_arm", EntityAttributes.ARMOR, 4.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            }
+        }
+
+        // === Reliquary (reliquary:*) & Enigmatic Legacy (enigmaticlegacy:*) ===
+        if ("reliquary".equals(ns)) {
+            if (path.contains("phoenix_down")) {
+                stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+                stats.damageReduction += 0.15 * scale;
+            } else if (path.contains("angelic_feather")) {
+                stats.passiveEffects.add(StatusEffects.SPEED);
+                stats.passiveEffects.add(StatusEffects.JUMP_BOOST);
+                stats.dodgeBonus += 0.08 * scale;
+                applyOrMirrorAttribute(elara, slotIdx, "rq_fall", EntityAttributes.SAFE_FALL_DISTANCE, 12.0,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+            } else if (path.contains("kraken_shell")) {
+                stats.passiveEffects.add(StatusEffects.WATER_BREATHING);
+                stats.damageReduction += 0.10 * scale;
+                if (!alreadyHadStats) {
+                    applyOrMirrorAttribute(elara, slotIdx, "rq_arm", EntityAttributes.ARMOR, 4.0 * scale,
+                        EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                }
+            } else if (path.contains("salamander_eye")) {
+                stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+                stats.cureHarmfulEffects = true;
+            } else if (path.contains("witherless_rose")) {
+                stats.cureHarmfulEffects = true;
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+            } else if (path.contains("mercy_cross")) {
+                stats.damageMultiplier += 0.15 * scale;
+                stats.critChance += 0.10 * scale;
+            }
+        }
+        if ("enigmaticlegacy".equals(ns) || "enigmaticaddons".equals(ns)) {
+            if (path.contains("cursed_ring") || path.contains("berserk")) {
+                stats.damageMultiplier += 0.20 * scale;
+                stats.critChance += 0.12 * scale;
+                stats.lifestealRatio += 0.08 * scale;
+            } else if (path.contains("the_cube")) {
+                stats.damageReduction += 0.18 * scale;
+                stats.damageMultiplier += 0.15 * scale;
+                stats.cureHarmfulEffects = true;
+                stats.passiveEffects.add(StatusEffects.FIRE_RESISTANCE);
+            } else if (path.contains("monster_charm")) {
+                stats.damageMultiplier += 0.14 * scale;
+            } else if (path.contains("void_pearl")) {
+                stats.lifestealRatio += 0.10 * scale;
+                stats.passiveEffects.add(StatusEffects.WATER_BREATHING);
+                stats.cureHarmfulEffects = true;
+            }
+        }
+        if ("majruszsaccessories".equals(ns)) {
+            if (path.contains("idol_of_fertility") || path.contains("secret_ingredient")) {
+                stats.passiveEffects.add(StatusEffects.REGENERATION);
+                stats.skillEnergyRate += 0.12 * scale;
+            } else if (path.contains("adventurer_kit") || path.contains("lucky_rock") || path.contains("golden_dice")) {
+                applyOrMirrorAttribute(elara, slotIdx, "maj_luck", EntityAttributes.LUCK, 2.0 * scale,
+                    EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
+                stats.critChance += 0.08 * scale;
+            } else if (path.contains("swimmer_guide")) {
+                stats.passiveEffects.add(StatusEffects.WATER_BREATHING);
+                stats.passiveEffects.add(StatusEffects.SPEED);
+            } else if (path.contains("miner_guide")) {
+                stats.passiveEffects.add(StatusEffects.HASTE);
+            } else if (path.contains("white_flag")) {
+                stats.damageReduction += 0.10 * scale;
+            }
+        }
 
         if (combined.contains("vampir") || combined.contains("blood") || combined.contains("leech") || combined.contains("吸血")) {
             stats.lifestealRatio += 0.08 * scale;
@@ -976,7 +1410,7 @@ public final class AccessoryBridge {
                     EntityAttributeModifier.Operation.ADD_VALUE, desiredMods, stats);
             }
         }
-        if (combined.contains("cross_necklace") || combined.contains("scarab") || combined.contains("aegis") || combined.contains("fortif") || combined.contains("守护") || combined.contains("庇护")) {
+        if (combined.contains("cross_necklace") || combined.contains("aegis") || combined.contains("fortif") || combined.contains("守护") || combined.contains("庇护")) {
             stats.damageReduction += 0.10 * scale;
             if (!alreadyHadStats) {
                 applyOrMirrorAttribute(elara, slotIdx, "kw_arm", EntityAttributes.ARMOR, 3.0 * scale,
@@ -1028,6 +1462,29 @@ public final class AccessoryBridge {
 
     private static int detectEnhancementLevel(ItemStack stack, String displayName) {
         int lvl = 0;
+        // 1. Native Relics quality/level detection via DataComponents/IRelicItem
+        if (relicItemInterface != null && relicItemInterface.isInstance(stack.getItem())) {
+            try {
+                Method m = stack.getItem().getClass().getMethod("getRelicData", LivingEntity.class, ItemStack.class);
+                Object data = m.invoke(stack.getItem(), null, stack);
+                if (data != null) {
+                    try {
+                        Object lvlData = data.getClass().getMethod("getLevelingData").invoke(data);
+                        if (lvlData != null) {
+                            Object lvObj = lvlData.getClass().getMethod("getLevel").invoke(lvlData);
+                            if (lvObj instanceof Number n && n.intValue() > lvl) {
+                                lvl = Math.min(15, n.intValue());
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    try {
+                        Object flawless = data.getClass().getMethod("isFlawless").invoke(data);
+                        if (Boolean.TRUE.equals(flawless)) lvl = Math.max(lvl, 6);
+                    } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {}
+        }
+        // 2. Generic CUSTOM_DATA enhancement/tier/star fields
         NbtComponent custom = stack.get(DataComponentTypes.CUSTOM_DATA);
         if (custom != null && !custom.isEmpty()) {
             NbtCompound nbt = custom.copyNbt();
@@ -1036,6 +1493,7 @@ public final class AccessoryBridge {
                 if (v > lvl && v <= 30) lvl = v;
             }
         }
+        // 3. Display name fallback (+1..+20, Lv.X, ★X)
         if (lvl == 0 && displayName != null) {
             Matcher m = PLUS_LEVEL_PATTERN.matcher(displayName);
             if (m.find()) {

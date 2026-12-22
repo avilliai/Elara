@@ -131,6 +131,7 @@ public class ElaraMod implements ModInitializer {
 
         ServerTickEvents.END_SERVER_TICK.register(MoodManager::onServerTick);
         ServerTickEvents.END_SERVER_TICK.register(AbilityManager::onServerTick);
+        ServerTickEvents.END_SERVER_TICK.register(xyz.apollodorus.elara.combat.BossBenchmarkRunner::onServerTick);
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient()) return ActionResult.PASS;

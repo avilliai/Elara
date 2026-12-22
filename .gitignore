@@ -8,9 +8,12 @@ dist/
 .jdks/
 # Generator scratch
 tools/out/
+test-mods/
+versions/*/common/
 # IDE
 .idea/
 *.iml
 
 *.class
 .claude/
+.agents/

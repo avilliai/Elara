@@ -51,6 +51,20 @@ public final class ElaraCombatEngine {
     private static final Map<UUID, Long> ASCENSION_GRACE_UNTIL = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> TELEPORT_WINDUP_UNTIL = new ConcurrentHashMap<>();
 
+    /** Optional per-entity combat telemetry listener used by {@link BossBenchmarkRunner} (zero overhead when idle). */
+    public interface CombatTelemetry {
+        void onHit(double rawDamage, double actualDamage, boolean isCrit);
+        void onDodge();
+        void onSkillCast();
+    }
+    private static final Map<UUID, CombatTelemetry> TELEMETRY = new ConcurrentHashMap<>();
+
+    public static void setTelemetry(UUID entityId, CombatTelemetry telemetry) {
+        if (entityId == null) return;
+        if (telemetry == null) TELEMETRY.remove(entityId);
+        else TELEMETRY.put(entityId, telemetry);
+    }
+
     public static void markFormTwoAscensionGrace(ElaraEntity elara, long now, long durationTicks) {
         if (elara != null) ASCENSION_GRACE_UNTIL.put(elara.getUuid(), now + Math.max(10L, durationTicks));
     }
@@ -125,6 +139,8 @@ public final class ElaraCombatEngine {
         if (dest == null) return false;
 
         LAST_DODGE.put(elara.getUuid(), now);
+        CombatTelemetry tel = TELEMETRY.get(elara.getUuid());
+        if (tel != null) tel.onDodge();
         elara.gainSkillEnergy((int) Math.round(b.skillEnergyPerDodge * accStats.skillEnergyRate));
         elara.playAnim(formTwo ? ElaraEntity.ANIM_F2_COUNTER : ElaraEntity.ANIM_DODGE_DASH, formTwo ? 13 : 10);
 
@@ -322,6 +338,8 @@ public final class ElaraCombatEngine {
         if (now - LAST_SKILL.getOrDefault(elara.getUuid(), 0L) < 40L) return false;
         if (!elara.consumeSkillEnergy()) return false;
         LAST_SKILL.put(elara.getUuid(), now);
+        CombatTelemetry tel = TELEMETRY.get(elara.getUuid());
+        if (tel != null) tel.onSkillCast();
 
         int rot = SKILL_ROTATION.merge(elara.getUuid(), 1, Integer::sum);
         int closeAroundSelf = sw.getOtherEntities(elara, elara.getBoundingBox().expand(4.8),
@@ -456,8 +474,14 @@ public final class ElaraCombatEngine {
         float enchantedDmg = !weapon.isEmpty()
             ? EnchantmentHelper.getDamage(sw, weapon, target, src, rawDmg)
             : rawDmg;
+        float hpBefore = target.getHealth();
         boolean hit = target.damage(sw, src, enchantedDmg);
         if (hit) {
+            CombatTelemetry tel = TELEMETRY.get(elara.getUuid());
+            if (tel != null) {
+                float actualDmg = Math.max(0.0f, hpBefore - Math.max(0.0f, target.getHealth()));
+                tel.onHit(enchantedDmg, actualDmg, isCrit);
+            }
             if (!weapon.isEmpty()) {
                 EnchantmentHelper.onTargetDamaged(sw, target, src, weapon);
             }

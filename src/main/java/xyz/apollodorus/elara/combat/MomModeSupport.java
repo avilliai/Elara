@@ -45,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li><b>In-Place Monster-Death Rescue</b> ({@code 180s} CD): cancels lethal monster damage in {@code ALLOW_DEATH} BEFORE drops/respawn,
  *       keeping 100% of items with ZERO conflict with {@code keepInventory} ON or OFF!</li>
  * </ol>
- * All spoken lines use natural, warm, zero-chuunibyou daily companion dialogue.
+ * All spoken lines use natural, warm, natural daily companion dialogue.
  */
 public final class MomModeSupport {
     private MomModeSupport() {}
@@ -136,14 +136,16 @@ public final class MomModeSupport {
             speakThrottled(elara, st, now, "mom_fall", "玩家从高处坠落，你瞬间给他套上缓降托住他");
         }
 
-        // 2. Sprint Assist — Speed + Jump Boost after ~1s of real sprinting (independent 30s CD)
+        // 2. Sprint Assist — Speed + Jump Boost after ~1s of real sprinting (duration slightly exceeds CD for seamless zero-bounce FOV!)
         if (owner.isSprinting() && !owner.isSubmergedInWater()) {
             st.continuousSprintTicks++;
             if (st.continuousSprintTicks >= 20 && now >= st.sprintReadyTick) {
-                st.sprintReadyTick = now + Math.max(3, b.momSprintBuffCooldownSeconds) * 20L;
+                int cdTicks = Math.max(3, b.momSprintBuffCooldownSeconds) * 20;
+                int durTicks = Math.max(240, cdTicks + 40);
+                st.sprintReadyTick = now + cdTicks;
                 st.continuousSprintTicks = 0;
-                owner.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 240, 0, false, false, true));
-                owner.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 240, 0, false, false, true));
+                owner.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, durTicks, 0, false, false, true));
+                owner.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, durTicks, 0, false, false, true));
                 sw.spawnParticles(ParticleTypes.CLOUD, owner.getX(), owner.getY() + 0.2, owner.getZ(), 6, 0.35, 0.1, 0.35, 0.03);
                 ElaraCombatEngine.playSfx(sw, owner.getX(), owner.getY(), owner.getZ(),
                     SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.55f, 1.75f);
@@ -249,7 +251,7 @@ public final class MomModeSupport {
             e.velocityDirty = true;
         }
 
-        // Bring Elara cleanly right in front of the player's eyes so the 2077 Rescue Cinema Shot frames her catching you!
+        // Bring Elara cleanly right in front of the player's eyes so the cinematic rescue shot frames her catching you!
         Vec3d look = player.getRotationVector().multiply(1.0, 0.0, 1.0);
         if (look.lengthSquared() < 1e-4) look = new Vec3d(0, 0, 1);
         look = look.normalize();
@@ -263,7 +265,7 @@ public final class MomModeSupport {
         ElaraCombatEngine.facePoint(savior, player.getEyePos());
         savior.playAnim(ElaraEntity.ANIM_RESCUE_CATCH, 34);
 
-        // Dramatic Golden-Starlight 2077 Cinema Letterbox Rescue Shot (1.7s, full resistance & knockback shield active!)
+        // Dramatic Golden-Starlight Cinematic Letterbox Rescue Shot (1.7s, full resistance & knockback shield active!)
         xyz.apollodorus.elara.platform.ElaraPlatform.sendToPlayer(player, new xyz.apollodorus.elara.net.CinematicPayload(
             savior.getId(), xyz.apollodorus.elara.net.CinematicPayload.SCENE_DEATH_REVIVE, 34, 1.46f, -9.5f, 2.4f, true));
 

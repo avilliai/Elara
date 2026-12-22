@@ -133,7 +133,17 @@ public final class ElaraCommands {
                         .executes(ElaraCommands::say)))
                 .then(CommandManager.literal("chat")
                     .then(CommandManager.argument("text", StringArgumentType.greedyString())
-                        .executes(ElaraCommands::chatCmd))));
+                        .executes(ElaraCommands::chatCmd)))
+                .then(CommandManager.literal("bench_boss")
+                    .then(CommandManager.literal("stop").executes(ElaraCommands::benchStop))
+                    .then(CommandManager.argument("boss", StringArgumentType.string())
+                        .executes(ctx -> benchBoss(ctx, 60, "relics"))
+                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(15, 240))
+                            .executes(ctx -> benchBoss(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), "relics"))
+                            .then(CommandManager.argument("tier", StringArgumentType.string())
+                                .executes(ctx -> benchBoss(ctx,
+                                    IntegerArgumentType.getInteger(ctx, "seconds"),
+                                    StringArgumentType.getString(ctx, "tier"))))))));
     }
 
     private static int defCount() { return ConfigManager.get().behavior.defaultGatherCount; }
@@ -521,6 +531,28 @@ public final class ElaraCommands {
             comp.removeGatherBlacklist(target);
             ctx.getSource().sendFeedback(() -> Text.literal("已移出采集黑名单：" + WorkUtil.displayName(target)), false);
         }
+        return 1;
+    }
+
+    private static int benchBoss(CommandContext<ServerCommandSource> ctx, int seconds, String tier) {
+        ServerPlayerEntity p = ctx.getSource().getPlayer();
+        if (p != null && !xyz.apollodorus.elara.ElaraMod.canEditServerConfig(p)) {
+            ctx.getSource().sendError(Text.literal("仅服主/OP 可运行 Boss 战斗压测。"));
+            return 0;
+        }
+        String bossId = StringArgumentType.getString(ctx, "boss");
+        String res = xyz.apollodorus.elara.combat.BossBenchmarkRunner.enqueue(
+            ctx.getSource().getServer(), bossId, seconds, tier,
+            msg -> ctx.getSource().sendFeedback(() -> Text.literal(msg), false));
+        ctx.getSource().sendFeedback(() -> Text.literal(res), false);
+        return 1;
+    }
+
+    private static int benchStop(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity p = ctx.getSource().getPlayer();
+        if (p != null && !xyz.apollodorus.elara.ElaraMod.canEditServerConfig(p)) return 0;
+        xyz.apollodorus.elara.combat.BossBenchmarkRunner.stopAll();
+        ctx.getSource().sendFeedback(() -> Text.literal("[ELARA-BENCH] 已停止所有压测任务。"), false);
         return 1;
     }
 
