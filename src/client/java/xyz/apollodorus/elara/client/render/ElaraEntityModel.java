@@ -64,10 +64,10 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             float toeWiggle = MathHelper.sin(age * 0.11f) * 2.5f * DEG;
             this.rightLeg.pitch = 78f * DEG + toeWiggle;
             this.leftLeg.pitch  = 78f * DEG - toeWiggle;
-            this.rightLeg.yaw   = -38f * DEG;
-            this.leftLeg.yaw    = 38f * DEG;
-            this.rightLeg.roll  = 14f * DEG;
-            this.leftLeg.roll   = -14f * DEG;
+            this.rightLeg.yaw   = -28f * DEG;
+            this.leftLeg.yaw    = 28f * DEG;
+            this.rightLeg.roll  = 12f * DEG;
+            this.leftLeg.roll   = -12f * DEG;
         } else if (state.idlePosture == ElaraEntity.POSTURE_BENCH_SIT && !state.formTwo) {
             // Cute sitting pose on wooden stairs / bench swinging both legs playfully back and forth!
             float swing = MathHelper.sin(age * 0.15f) * 14f * DEG;
@@ -584,21 +584,21 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
     private void applyCuddleSleepPose(float age, int cuddleSide) {
         float dir = cuddleSide >= 0 ? 1.0f : -1.0f;
         float breath = MathHelper.sin(age * 0.08f);
-        this.head.pitch = 8f * DEG + breath * 1.5f * DEG;
+        this.head.pitch = 6f * DEG + breath * 1.5f * DEG;
         this.head.yaw   = -dir * 18f * DEG;
         this.head.roll  = dir * 14f * DEG;
-        this.body.pitch = 5f * DEG + breath * 1.2f * DEG;
-        this.body.roll  = dir * 5f * DEG;
-        // Hands tucked softly near cheek/pillow in cozy curled posture
+        this.body.pitch = breath * 1.0f * DEG;
+        this.body.roll  = dir * 4f * DEG;
+        // Hands tucked softly near cheek/pillow in cozy curled posture (negative pitch = forward/up above mattress!)
         this.rightArm.pitch = -78f * DEG + breath * 2.0f * DEG;
         this.rightArm.yaw   = 26f * DEG;
         this.rightArm.roll  = 14f * DEG;
         this.leftArm.pitch  = -48f * DEG - breath * 1.5f * DEG;
         this.leftArm.yaw    = -22f * DEG;
         this.leftArm.roll   = -12f * DEG;
-        // Relaxed softly curled legs
-        this.rightLeg.pitch = 22f * DEG;
-        this.leftLeg.pitch  = 36f * DEG;
+        // Relaxed softly curled legs (negative pitch curls knees gently upward ON TOP of the quilt — ZERO poking through mattress or footboard!)
+        this.rightLeg.pitch = -38f * DEG;
+        this.leftLeg.pitch  = -50f * DEG;
         this.rightLeg.roll  = 5f * DEG;
         this.leftLeg.roll   = -3f * DEG;
     }

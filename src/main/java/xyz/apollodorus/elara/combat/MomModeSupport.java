@@ -127,7 +127,7 @@ public final class MomModeSupport {
                 && owner.fallDistance >= 4.0f && owner.getVelocity().y < -0.42
                 && !owner.hasStatusEffect(StatusEffects.SLOW_FALLING)
                 && now >= st.slowFallReadyTick) {
-            st.slowFallReadyTick = now + Math.max(5, b.momSlowFallCooldownSeconds) * 20L;
+            st.slowFallReadyTick = now + Math.max(3, b.momSlowFallCooldownSeconds) * 20L;
             owner.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 140, 0, false, false, true));
             sw.spawnParticles(ParticleTypes.CLOUD, owner.getX(), owner.getY() + 0.1, owner.getZ(), 10, 0.45, 0.1, 0.45, 0.04);
             sw.spawnParticles(ParticleTypes.END_ROD, owner.getX(), owner.getY() + 0.3, owner.getZ(), 6, 0.4, 0.15, 0.4, 0.02);
@@ -140,7 +140,7 @@ public final class MomModeSupport {
         if (owner.isSprinting() && !owner.isSubmergedInWater()) {
             st.continuousSprintTicks++;
             if (st.continuousSprintTicks >= 20 && now >= st.sprintReadyTick) {
-                st.sprintReadyTick = now + Math.max(5, b.momSprintBuffCooldownSeconds) * 20L;
+                st.sprintReadyTick = now + Math.max(3, b.momSprintBuffCooldownSeconds) * 20L;
                 st.continuousSprintTicks = 0;
                 owner.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 240, 0, false, false, true));
                 owner.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 240, 0, false, false, true));

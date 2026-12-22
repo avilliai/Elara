@@ -102,7 +102,8 @@ public class SleepAtHomeGoal extends Goal {
         if (elara.squaredDistanceTo(center) <= ARRIVE_SQ) {
             elara.getNavigation().stop();
             BlockPos headPos = resolveBedHead(elara.getEntityWorld(), bed);
-            if (headPos == null) {
+            if (headPos == null || !(elara.getEntityWorld() instanceof ServerWorld sw)
+                    || !xyz.apollodorus.elara.entity.CompanionImmersionManager.isHomeBedFreeForElara(sw, headPos, elara)) {
                 bed = null;
                 return;
             }
@@ -144,8 +145,7 @@ public class SleepAtHomeGoal extends Goal {
     }
 
     private BlockPos findBed(ServerWorld sw, BlockPos home) {
-        return xyz.apollodorus.elara.entity.work.WorkUtil.findNearestBlock(
-            sw, home, BED_SEARCH, IS_BED, Collections.emptySet());
+        return xyz.apollodorus.elara.entity.CompanionImmersionManager.findUnoccupiedHomeBed(sw, home, elara, BED_SEARCH);
     }
 
     private static boolean isNight(World w) {

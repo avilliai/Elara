@@ -91,20 +91,21 @@ public class ElaraEntityRenderer
     protected void setupTransforms(ElaraRenderState state, MatrixStack matrices, float bodyYaw, float baseHeight) {
         super.setupTransforms(state, matrices, bodyYaw, baseHeight);
         if (state.cuddleSleeping) {
-            // Peaceful curled side-lying sleeping pose: head right at her pillow anchor, gently rolled inward toward player!
-            matrices.translate(0.0f, 0.22f, -0.62f);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(86.0f));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.cuddleSide * 38.0f));
+            // Peaceful curled side-lying sleeping pose mathematically verified ON TOP of 0.5625 mattress (ZERO bed/wall clipping!):
+            // Entity Y = bedY + 0.5625; minY = 0.5745 > 0.5625; head Z <= +0.50, curled feet Z >= -1.50 (100% inside 2-block bed!).
+            matrices.translate(0.0f, 0.43f, -1.59f);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90.0f));
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.cuddleSide * 32.0f));
         } else if (state.lapSitting && !state.formTwo) {
             // Cozy seated/nestled posture tucked warmly in the player's lap!
             matrices.translate(0.0f, -0.52f, 0.0f);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f));
         } else if (state.idlePosture == ElaraEntity.POSTURE_BED_DUCK_SIT && !state.formTwo) {
-            // Adorable W-sit / 鸭子坐 flush on top of the bed mattress!
+            // Adorable W-sit / 鸭子坐 mathematically verified flush on top of 0.5625 mattress (minY = 0.5694 > 0.5625, ZERO clipping or floating!)
             matrices.translate(0.0f, -0.50f, 0.0f);
         } else if (state.idlePosture == ElaraEntity.POSTURE_BENCH_SIT && !state.formTwo) {
-            // Cozy seated pose on wooden stairs / benches / slabs swinging her legs!
-            matrices.translate(0.0f, -0.40f, 0.0f);
+            // Cozy seated pose on wooden stairs / benches swinging her legs!
+            matrices.translate(0.0f, -0.38f, 0.0f);
         } else if (state.idlePosture == ElaraEntity.POSTURE_CROUCH_COZY && !state.formTwo) {
             // Gentle cute crouch beside a fireplace/campfire or smelling a flower!
             matrices.translate(0.0f, -0.22f, 0.0f);

@@ -39,7 +39,7 @@ public final class ConfigManager {
         .create();
 
     private static volatile ElaraConfig config = new ElaraConfig();
-    public static final int CURRENT_CONFIG_VERSION = 6;
+    public static final int CURRENT_CONFIG_VERSION = 7;
 
     private ConfigManager() {}
 
@@ -73,6 +73,10 @@ public final class ConfigManager {
                 if (loaded.configVersion < 6 && loaded.behavior != null) {
                     if (loaded.behavior.domainRadius <= 15) loaded.behavior.domainRadius = 30;
                     loaded.behavior.momMode = true;
+                }
+                if (loaded.configVersion < 7 && loaded.behavior != null) {
+                    if (loaded.behavior.momSlowFallCooldownSeconds >= 20) loaded.behavior.momSlowFallCooldownSeconds = 10;
+                    if (loaded.behavior.momSprintBuffCooldownSeconds >= 24) loaded.behavior.momSprintBuffCooldownSeconds = 14;
                 }
                 loaded.configVersion = CURRENT_CONFIG_VERSION;
                 save(loaded);
@@ -152,8 +156,8 @@ public final class ConfigManager {
         if (c.behavior.domainRadius < 6) c.behavior.domainRadius = 30;
         if (c.behavior.momHealCooldownSeconds < 10) c.behavior.momHealCooldownSeconds = 150;
         if (c.behavior.momPurifyCooldownSeconds < 5) c.behavior.momPurifyCooldownSeconds = 35;
-        if (c.behavior.momSlowFallCooldownSeconds < 5) c.behavior.momSlowFallCooldownSeconds = 25;
-        if (c.behavior.momSprintBuffCooldownSeconds < 5) c.behavior.momSprintBuffCooldownSeconds = 30;
+        if (c.behavior.momSlowFallCooldownSeconds < 3) c.behavior.momSlowFallCooldownSeconds = 10;
+        if (c.behavior.momSprintBuffCooldownSeconds < 3) c.behavior.momSprintBuffCooldownSeconds = 14;
         if (c.behavior.momReviveCooldownSeconds < 15) c.behavior.momReviveCooldownSeconds = 180;
 
         if (c.multiplayer.chatTriggerMode == null || c.multiplayer.chatTriggerMode.isBlank()) {

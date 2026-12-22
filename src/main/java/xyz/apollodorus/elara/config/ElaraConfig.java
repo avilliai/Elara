@@ -323,10 +323,10 @@ public class ElaraConfig {
         public int momHealCooldownSeconds = 150;
         /** Negative-effect Purify + Extinguish + 3s immunity cooldown in seconds (default 35s). */
         public int momPurifyCooldownSeconds = 35;
-        /** Fall-protection Slow Falling cooldown in seconds (default 25s). */
-        public int momSlowFallCooldownSeconds = 25;
-        /** Sprint Speed + Jump Boost cooldown in seconds (default 30s). */
-        public int momSprintBuffCooldownSeconds = 30;
+        /** Fall-protection Slow Falling cooldown in seconds (default 10s). */
+        public int momSlowFallCooldownSeconds = 10;
+        /** Sprint Speed + Jump Boost cooldown in seconds (default 14s). */
+        public int momSprintBuffCooldownSeconds = 14;
         /** In-place mob-death rescue (zero item loss, keepInventory-safe) cooldown in seconds (default 180s). */
         public int momReviveCooldownSeconds = 180;
 
