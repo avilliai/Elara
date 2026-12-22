@@ -200,6 +200,17 @@ public class ElaraConfig {
         public double volume = 1.0;
         /** Optional emotion/style instruction passed to Breeze TTS. */
         public String instruction = "";
+        /**
+         * Max pending TTS queue size (1..6, default 2). When synthesis lags behind speech and the queue fills,
+         * older/stale entries are automatically cancelled (at 1, slow in-flight requests yield to the latest line!).
+         */
+        public int maxQueueSize = 2;
+        /**
+         * Random trigger probability (0.0..1.0, default 0.30 = 30%) for routine daily/ambient TTS lines.
+         * Important events (direct player chat, 2077 intimate/interactive scenes, death rescue, Form 2, build complete)
+         * ALWAYS trigger voice (100%) whenever a valid voice endpoint is configured!
+         */
+        public double casualVoiceChance = 0.30;
         public int requestTimeoutSeconds = 40;
         public Map<String, String> extraParams = new LinkedHashMap<>();
     }

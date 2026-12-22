@@ -124,7 +124,7 @@ public final class ChatBrain {
                 String text = r.finalReply() != null ? r.finalReply() : "唔，我这边接口还没配好呢";
                 recordSpoken(elara.getUuid(), text);
                 RagMemoryEngine.recordTurn(sessionKey, senderName, message, text);
-                server.execute(() -> SpeechBus.speak(elara, text));
+                server.execute(() -> SpeechBus.speakImportant(elara, text));
                 if (onReply != null) onReply.accept(text);
             } catch (Exception e) {
                 LOGGER.warn("[elara] external chat error: {}", e.toString());
@@ -270,7 +270,7 @@ public final class ChatBrain {
             getString(reply.userMsg(), "content"), reply.finalReply());
         server.execute(() -> {
             elara.addAffection(1);
-            SpeechBus.speak(elara, reply.finalReply());
+            SpeechBus.speakImportant(elara, reply.finalReply());
         });
         maybeCompact(player.getUuid(), session, cfg);
     }

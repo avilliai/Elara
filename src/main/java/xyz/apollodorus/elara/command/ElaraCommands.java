@@ -476,7 +476,7 @@ public final class ElaraCommands {
     private static int say(CommandContext<ServerCommandSource> ctx) {
         ElaraEntity comp = require(ctx);
         if (comp == null) return 0;
-        SpeechBus.speak(comp, StringArgumentType.getString(ctx, "text"));
+        SpeechBus.speakImportant(comp, StringArgumentType.getString(ctx, "text"));
         return 1;
     }
 

@@ -7,8 +7,15 @@ import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.util.Identifier;
 import xyz.apollodorus.elara.ElaraMod;
 
-/** Server -> client: speech bubble + optional Breeze TTS synthesis text (playTts=false shows bubble only in multiplayer). */
-public record SpeechPayload(int entityId, String text, boolean playTts) implements CustomPayload {
+/**
+ * Server -> client: speech bubble + optional Breeze TTS synthesis text.
+ * <ul>
+ *   <li>{@code playTts=false} shows speech bubble only (e.g. bystanders in multiplayer).</li>
+ *   <li>{@code important=true} marks critical events (direct chat replies, 2077 scenes, rescues, milestones)
+ *       which ALWAYS synthesize voice &amp; can preempt slow casual lines; {@code important=false} uses random daily voice gating!</li>
+ * </ul>
+ */
+public record SpeechPayload(int entityId, String text, boolean playTts, boolean important) implements CustomPayload {
     public static final CustomPayload.Id<SpeechPayload> ID =
         new CustomPayload.Id<>(Identifier.of(ElaraMod.MOD_ID, "speech"));
 
@@ -16,6 +23,7 @@ public record SpeechPayload(int entityId, String text, boolean playTts) implemen
         PacketCodecs.VAR_INT, SpeechPayload::entityId,
         PacketCodecs.STRING, SpeechPayload::text,
         PacketCodecs.BOOLEAN, SpeechPayload::playTts,
+        PacketCodecs.BOOLEAN, SpeechPayload::important,
         SpeechPayload::new
     );
 

@@ -28,7 +28,17 @@ public final class SpeechBus {
         new java.util.concurrent.ConcurrentHashMap<>();
     private static final long DEDUP_WINDOW_MS = 35_000L;
 
+    /** Speaks a routine/daily line (chat &amp; bubble always shown; TTS uses random daily voice chance). */
     public static void speak(ElaraEntity elara, String text) {
+        speak(elara, text, false);
+    }
+
+    /** Speaks an important/special line (guaranteed 100% TTS trigger when valid voice API is configured!). */
+    public static void speakImportant(ElaraEntity elara, String text) {
+        speak(elara, text, true);
+    }
+
+    public static void speak(ElaraEntity elara, String text, boolean important) {
         if (elara == null || text == null || text.isBlank()) return;
         MinecraftServer server = elara.getEntityWorld().getServer();
         if (server == null) return;
@@ -78,7 +88,7 @@ public final class SpeechBus {
 
             boolean playTts = isOwner || !multi || !cfg.multiplayer.ownerOnlyTts;
             if (isOwner || p.squaredDistanceTo(elara) <= r2) {
-                ElaraPlatform.sendToPlayer(p, new SpeechPayload(elara.getId(), text, playTts));
+                ElaraPlatform.sendToPlayer(p, new SpeechPayload(elara.getId(), text, playTts, important));
             }
         }
     }

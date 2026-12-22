@@ -270,7 +270,7 @@ public final class EridanusBridge {
             srv.execute(() -> {
                 ElaraEntity companion = findPrimaryCompanion();
                 if (companion != null) {
-                    SpeechBus.speak(companion, text);
+                    SpeechBus.speakImportant(companion, text);
                 } else {
                     String name = ConfigManager.get().persona.displayName;
                     srv.getPlayerManager().broadcast(
@@ -462,7 +462,7 @@ public final class EridanusBridge {
         if ("say".equals(tool)) {
             String text = args.has("text") ? args.get("text").getAsString() : "";
             if (text.isBlank()) return errorJson("missing_text");
-            srv.execute(() -> SpeechBus.speak(comp, text));
+            srv.execute(() -> SpeechBus.speakImportant(comp, text));
             JsonObject o = new JsonObject();
             o.addProperty("ok", true);
             o.addProperty("result", "spoken");

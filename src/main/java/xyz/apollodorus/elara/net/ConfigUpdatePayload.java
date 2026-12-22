@@ -17,6 +17,7 @@ public record ConfigUpdatePayload(
         String llmBaseURL, String llmApiKey, String llmModel, String llmFastModel,
         String ttsUrl, String ttsSpeaker, String ttsSpeakerForm2, String ttsInstruction,
         float ttsVolume, float sfxVolume,
+        int ttsMaxQueueSize, float ttsCasualVoiceChance,
         boolean ragEnabled, String ragProvider,
         String ragOpenaiBaseUrl, String ragOpenaiApiKey, String ragOpenaiModel,
         String ragCfAccountId, String ragCfApiToken, String ragCfModel,
@@ -46,6 +47,8 @@ public record ConfigUpdatePayload(
         buf.writeString(safe(ttsInstruction));
         buf.writeFloat(ttsVolume);
         buf.writeFloat(sfxVolume);
+        buf.writeVarInt(Math.max(1, Math.min(6, ttsMaxQueueSize)));
+        buf.writeFloat(Math.max(0.0f, Math.min(1.0f, ttsCasualVoiceChance)));
         buf.writeString(safe(ragProvider));
         buf.writeString(safe(ragOpenaiBaseUrl));
         buf.writeString(safe(ragOpenaiApiKey));
@@ -70,6 +73,8 @@ public record ConfigUpdatePayload(
         String ttsInstruction = buf.readString();
         float ttsVolume = buf.readFloat();
         float sfxVolume = buf.readFloat();
+        int ttsMaxQueueSize = Math.max(1, Math.min(6, buf.readVarInt()));
+        float ttsCasualVoiceChance = Math.max(0.0f, Math.min(1.0f, buf.readFloat()));
         String ragProvider = buf.readString();
         String ragOpenaiBaseUrl = buf.readString();
         String ragOpenaiApiKey = buf.readString();
@@ -83,6 +88,7 @@ public record ConfigUpdatePayload(
             llmBaseURL, llmApiKey, llmModel, llmFastModel,
             ttsUrl, ttsSpeaker, ttsSpeakerForm2, ttsInstruction,
             ttsVolume, sfxVolume,
+            ttsMaxQueueSize, ttsCasualVoiceChance,
             (flags & 512) != 0, ragProvider,
             ragOpenaiBaseUrl, ragOpenaiApiKey, ragOpenaiModel,
             ragCfAccountId, ragCfApiToken, ragCfModel,
@@ -99,6 +105,7 @@ public record ConfigUpdatePayload(
             safe(cfg.llm.baseURL), safe(cfg.llm.apiKey), safe(cfg.llm.model), safe(cfg.llm.fastModel),
             safe(cfg.tts.url), safe(cfg.tts.speaker), safe(cfg.tts.speakerForm2), safe(cfg.tts.instruction),
             (float) cfg.tts.volume, (float) cfg.behavior.sfxVolume,
+            Math.max(1, Math.min(6, cfg.tts.maxQueueSize)), (float) Math.max(0.0, Math.min(1.0, cfg.tts.casualVoiceChance)),
             cfg.rag.enabled, safe(cfg.rag.provider),
             safe(cfg.rag.openaiBaseUrl), safe(cfg.rag.openaiApiKey), safe(cfg.rag.openaiModel),
             safe(cfg.rag.cloudflareAccountId), safe(cfg.rag.cloudflareApiToken), safe(cfg.rag.cloudflareModel),

@@ -1486,7 +1486,7 @@ public class ElaraEntity extends PathAwareEntity {
                 && owner instanceof ServerPlayerEntity sp && !hasAstralLocket(sp)) {
                 sp.giveItemStack(new ItemStack(ModItems.ASTRAL_LOCKET));
             }
-            SpeechBus.speak(this, DEATH_LINES[getRandom().nextInt(DEATH_LINES.length)]);
+            SpeechBus.speakImportant(this, DEATH_LINES[getRandom().nextInt(DEATH_LINES.length)]);
             EridanusBridge.notifyEvent("companion_downed", owner, "Elara 倒下了，等待用同行怀表唤回");
         }
         super.onDeath(source);

@@ -303,6 +303,8 @@ public class ElaraMod implements ModInitializer {
         if (!dedicated || !payload.ttsSpeakerForm2().trim().isBlank()) cfg.tts.speakerForm2 = payload.ttsSpeakerForm2().trim();
         if (!dedicated || !payload.ttsInstruction().trim().isBlank()) cfg.tts.instruction = payload.ttsInstruction().trim();
         cfg.tts.volume = Math.max(0.0, Math.min(2.0, payload.ttsVolume()));
+        cfg.tts.maxQueueSize = Math.max(1, Math.min(6, payload.ttsMaxQueueSize()));
+        cfg.tts.casualVoiceChance = Math.max(0.0, Math.min(1.0, payload.ttsCasualVoiceChance()));
         cfg.behavior.sfxVolume = Math.max(0.0, Math.min(2.0, payload.sfxVolume()));
 
         cfg.rag.enabled = payload.ragEnabled();

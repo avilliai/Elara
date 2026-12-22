@@ -35,7 +35,8 @@ public class CompanionConfigScreen extends Screen {
     private String vName, vSkin1, vSkin2;
     private String vLlmUrl, vLlmKey, vLlmModel, vLlmFastModel;
     private String vTtsUrl, vTtsSpeaker, vTtsSpeakerF2, vTtsInstruction;
-    private double vTtsVolume, vSfxVolume;
+    private double vTtsVolume, vSfxVolume, vTtsCasualChance;
+    private int vTtsMaxQueue;
     private boolean vTtsEnabled, vFastDecisionEnabled, vMomMode;
     private boolean vWoodEnabled, vPickupEnabled, vCropsEnabled, vStorageEnabled, vLightEnabled, vFishEnabled, vFarmEnabled;
 
@@ -72,6 +73,8 @@ public class CompanionConfigScreen extends Screen {
         vTtsInstruction = safe(cfg.tts.instruction);
         vTtsVolume = clampVol(cfg.tts.volume);
         vSfxVolume = clampVol(cfg.behavior.sfxVolume);
+        vTtsMaxQueue = Math.max(1, Math.min(6, cfg.tts.maxQueueSize));
+        vTtsCasualChance = Double.isNaN(cfg.tts.casualVoiceChance) ? 0.30 : Math.max(0.0, Math.min(1.0, cfg.tts.casualVoiceChance));
 
         vTtsEnabled = cfg.tts.enabled;
         vFastDecisionEnabled = cfg.llm.fastDecisionEnabled;
@@ -168,8 +171,8 @@ public class CompanionConfigScreen extends Screen {
     }
 
     private void initMainTab(int x, int rightX, int w, int half) {
-        int rowH = 21;
-        int y = 46;
+        int rowH = 20;
+        int y = 43;
 
         // Rows 1-5: Left = Persona & LLM, Right = Skins & Breeze TTS (custom speaker)
         nameField           = field(x,      y, half, vName);
@@ -184,28 +187,33 @@ public class CompanionConfigScreen extends Screen {
         ttsInstructionField = field(rightX, y, half, vTtsInstruction); y += rowH - 2;
 
         // Independent Voice (TTS) & SFX Volume Sliders (0% .. 200%)
-        addDrawableChild(new VolumeSlider(x, y, half, 16, "语音音量", vTtsVolume, val -> vTtsVolume = val));
-        addDrawableChild(new VolumeSlider(rightX, y, half, 16, "技能音效", vSfxVolume, val -> vSfxVolume = val));
-        y += 19;
+        addDrawableChild(new VolumeSlider(x, y, half, 15, "语音音量", vTtsVolume, val -> vTtsVolume = val));
+        addDrawableChild(new VolumeSlider(rightX, y, half, 15, "技能音效", vSfxVolume, val -> vSfxVolume = val));
+        y += 17;
+
+        // TTS Smart Queue Limit (1..6, auto-cancel stale) & Daily Casual Voice Trigger Rate (0%..100%; Important = Always 100%!)
+        addDrawableChild(new QueueSizeSlider(x, y, half, 15, vTtsMaxQueue, val -> vTtsMaxQueue = val));
+        addDrawableChild(new ChanceSlider(rightX, y, half, 15, vTtsCasualChance, val -> vTtsCasualChance = val));
+        y += 17;
 
         // Row 1: Prominent Mom Mode + Breeze Voice + Autonomous Co-op
         int third = (w - 8) / 3;
         int c1 = x, c2 = x + third + 4, c3 = x + (third + 4) * 2;
-        toggle(c1, y, third, () -> Text.literal("妈妈模式:" + onOff(vMomMode)), () -> vMomMode = !vMomMode);
-        toggle(c2, y, third, () -> Text.literal("Breeze语音:" + onOff(vTtsEnabled)), () -> vTtsEnabled = !vTtsEnabled);
-        toggle(c3, y, third, () -> Text.literal("自主陪玩:" + onOff(vFastDecisionEnabled)), () -> vFastDecisionEnabled = !vFastDecisionEnabled); y += 18;
+        toggleH(c1, y, third, 15, () -> Text.literal("妈妈模式:" + onOff(vMomMode)), () -> vMomMode = !vMomMode);
+        toggleH(c2, y, third, 15, () -> Text.literal("Breeze语音:" + onOff(vTtsEnabled)), () -> vTtsEnabled = !vTtsEnabled);
+        toggleH(c3, y, third, 15, () -> Text.literal("自主陪玩:" + onOff(vFastDecisionEnabled)), () -> vFastDecisionEnabled = !vFastDecisionEnabled); y += 16;
 
         // Row 2: 4 compact utility toggles
         int q = (w - 12) / 4;
-        toggle(x,               y, q, () -> Text.literal("自动撸树:" + onOff(vWoodEnabled)), () -> vWoodEnabled = !vWoodEnabled);
-        toggle(x + (q + 4),     y, q, () -> Text.literal("自动拾取:" + onOff(vPickupEnabled)), () -> vPickupEnabled = !vPickupEnabled);
-        toggle(x + (q + 4) * 2, y, q, () -> Text.literal("自动收菜:" + onOff(vCropsEnabled)), () -> vCropsEnabled = !vCropsEnabled);
-        toggle(x + (q + 4) * 3, y, q, () -> Text.literal("自动存储:" + onOff(vStorageEnabled)), () -> vStorageEnabled = !vStorageEnabled); y += 18;
+        toggleH(x,               y, q, 15, () -> Text.literal("自动撸树:" + onOff(vWoodEnabled)), () -> vWoodEnabled = !vWoodEnabled);
+        toggleH(x + (q + 4),     y, q, 15, () -> Text.literal("自动拾取:" + onOff(vPickupEnabled)), () -> vPickupEnabled = !vPickupEnabled);
+        toggleH(x + (q + 4) * 2, y, q, 15, () -> Text.literal("自动收菜:" + onOff(vCropsEnabled)), () -> vCropsEnabled = !vCropsEnabled);
+        toggleH(x + (q + 4) * 3, y, q, 15, () -> Text.literal("自动存储:" + onOff(vStorageEnabled)), () -> vStorageEnabled = !vStorageEnabled); y += 16;
 
         // Row 3: 3 life toggles
-        toggle(c1, y, third, () -> Text.literal("自动照明:" + onOff(vLightEnabled)), () -> vLightEnabled = !vLightEnabled);
-        toggle(c2, y, third, () -> Text.literal("自动钓鱼:" + onOff(vFishEnabled)), () -> vFishEnabled = !vFishEnabled);
-        toggle(c3, y, third, () -> Text.literal("打理菜地:" + onOff(vFarmEnabled)), () -> vFarmEnabled = !vFarmEnabled);
+        toggleH(c1, y, third, 15, () -> Text.literal("自动照明:" + onOff(vLightEnabled)), () -> vLightEnabled = !vLightEnabled);
+        toggleH(c2, y, third, 15, () -> Text.literal("自动钓鱼:" + onOff(vFishEnabled)), () -> vFishEnabled = !vFishEnabled);
+        toggleH(c3, y, third, 15, () -> Text.literal("打理菜地:" + onOff(vFarmEnabled)), () -> vFarmEnabled = !vFarmEnabled);
     }
 
     private void initRagTab(int x, int rightX, int w, int half) {
@@ -242,9 +250,13 @@ public class CompanionConfigScreen extends Screen {
     private static double clampVol(double v) { return Double.isNaN(v) ? 1.0 : Math.max(0.0, Math.min(2.0, v)); }
 
     private ButtonWidget toggle(int x, int y, int w, java.util.function.Supplier<Text> label, Runnable onToggle) {
+        return toggleH(x, y, w, 17, label, onToggle);
+    }
+
+    private ButtonWidget toggleH(int x, int y, int w, int h, java.util.function.Supplier<Text> label, Runnable onToggle) {
         ButtonWidget[] ref = new ButtonWidget[1];
         ref[0] = ButtonWidget.builder(label.get(), b -> { onToggle.run(); ref[0].setMessage(label.get()); })
-            .dimensions(x, y, w, 17).build();
+            .dimensions(x, y, w, h).build();
         addDrawableChild(ref[0]);
         return ref[0];
     }
@@ -271,8 +283,13 @@ public class CompanionConfigScreen extends Screen {
         cfg.tts.speakerForm2 = vTtsSpeakerF2;
         cfg.tts.instruction = vTtsInstruction;
         cfg.tts.volume = clampVol(vTtsVolume);
+        cfg.tts.maxQueueSize = Math.max(1, Math.min(6, vTtsMaxQueue));
+        cfg.tts.casualVoiceChance = Math.max(0.0, Math.min(1.0, vTtsCasualChance));
         cfg.behavior.sfxVolume = clampVol(vSfxVolume);
         cfg.behavior.momMode = vMomMode;
+        if (!cfg.tts.enabled || cfg.tts.volume <= 0.001) {
+            xyz.apollodorus.elara.client.tts.TtsClient.cancelAll();
+        }
         ElaraClient.reloadSkins();
         // When connected to a dedicated multiplayer server, persist client-local TTS/volume/skin preferences locally too!
         if (this.client != null && !this.client.isIntegratedServerRunning()) {
@@ -286,6 +303,7 @@ public class CompanionConfigScreen extends Screen {
             vLlmUrl, vLlmKey, vLlmModel, vLlmFastModel,
             vTtsUrl, vTtsSpeaker, vTtsSpeakerF2, vTtsInstruction,
             (float) clampVol(vTtsVolume), (float) clampVol(vSfxVolume),
+            Math.max(1, Math.min(6, vTtsMaxQueue)), (float) Math.max(0.0, Math.min(1.0, vTtsCasualChance)),
             vRagEnabled, vRagProvider,
             vRagOpenaiUrl, vRagOpenaiKey, vRagOpenaiModel,
             vRagCfAccountId, vRagCfApiToken, vRagCfModel,
@@ -371,6 +389,58 @@ public class CompanionConfigScreen extends Screen {
         @Override
         protected void applyValue() {
             onChanged.accept(volume());
+        }
+    }
+
+    /** TTS bounded auto-cancel queue limit slider (1 .. 6 items). */
+    private static final class QueueSizeSlider extends SliderWidget {
+        private final java.util.function.IntConsumer onChanged;
+
+        QueueSizeSlider(int x, int y, int width, int height, int initialQueue, java.util.function.IntConsumer onChanged) {
+            super(x, y, width, height, Text.empty(), Math.max(0.0, Math.min(1.0, (Math.max(1, Math.min(6, initialQueue)) - 1) / 5.0)));
+            this.onChanged = onChanged;
+            updateMessage();
+        }
+
+        private int queueSize() {
+            return Math.max(1, Math.min(6, 1 + (int) Math.round(this.value * 5.0)));
+        }
+
+        @Override
+        protected void updateMessage() {
+            int q = queueSize();
+            setMessage(Text.literal(q == 1 ? "语音队列: 1条 (仅最新·自动取消)" : "语音队列: " + q + "条 (超限自动取消)"));
+        }
+
+        @Override
+        protected void applyValue() {
+            onChanged.accept(queueSize());
+        }
+    }
+
+    /** Daily casual TTS trigger chance slider (0% = important events only .. 100% = every line). */
+    private static final class ChanceSlider extends SliderWidget {
+        private final java.util.function.DoubleConsumer onChanged;
+
+        ChanceSlider(int x, int y, int width, int height, double initialChance, java.util.function.DoubleConsumer onChanged) {
+            super(x, y, width, height, Text.empty(), Math.max(0.0, Math.min(1.0, initialChance)));
+            this.onChanged = onChanged;
+            updateMessage();
+        }
+
+        private double chance() {
+            return Math.round(this.value * 20.0) / 20.0; // clean 5% steps (0% .. 100%)
+        }
+
+        @Override
+        protected void updateMessage() {
+            int pct = (int) Math.round(chance() * 100.0);
+            setMessage(Text.literal(pct == 0 ? "日常语音: 仅重要事件" : "日常语音概率: " + pct + "%"));
+        }
+
+        @Override
+        protected void applyValue() {
+            onChanged.accept(chance());
         }
     }
 }

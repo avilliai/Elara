@@ -46,6 +46,27 @@ public final class DynamicCompanionLines {
     private static final Map<String, Long> LAST_REFILL_FAIL_MS = new ConcurrentHashMap<>();
     private static final long FAIL_BACKOFF_MS = 45_000L;
 
+    /**
+     * Special / important companion events that ALWAYS synthesize TTS voice (100%) when a valid voice API is configured.
+     * All other daily ambient/idle/work events speak casually with configurable random TTS probability so she never feels noisy!
+     */
+    private static final Set<String> IMPORTANT_EVENTS = Set.of(
+        "underwater_kiss", "goodnight_kiss", "morning_breakfast", "night_bed_invite",
+        "lap_cuddle_start", "lap_headpat", "lap_tickle",
+        "behind_poke_startle", "behind_back_hug",
+        "gaze_pull_kiss", "gaze_pout_scold", "gaze_hug", "gaze_headpat_ask",
+        "gaze_headpat_happy", "gaze_shy_peek", "gaze_dust_brush", "gaze_whisper_ear",
+        "bed_duck_sit_pat", "bed_duck_sit_poke", "day_nap_tuck", "day_nap_wake_tease",
+        "idle_read_share", "idle_read_tease", "home_cozy_pat", "home_cozy_poke",
+        "chest_offer", "hand_walk_start_chest", "hand_walk_start_bed",
+        "hand_arrive_chest", "hand_arrive_bed",
+        "mom_revive", "mom_heal", "build_done"
+    );
+
+    public static boolean isImportantEvent(String eventKey) {
+        return eventKey != null && IMPORTANT_EVENTS.contains(eventKey);
+    }
+
     private DynamicCompanionLines() {}
 
     /** Speaks a fresh dynamic line for {@code eventKey} (AI-first with instant buffer + massive offline bank fallback). */
@@ -62,6 +83,7 @@ public final class DynamicCompanionLines {
 
         boolean hasVars = vars != null && !vars.isEmpty();
         boolean aiAvailable = isAiReady();
+        boolean important = isImportantEvent(eventKey);
 
         // 1. Instant 0ms AI-cache hit for non-templated events!
         if (aiAvailable && !hasVars) {
@@ -73,32 +95,33 @@ public final class DynamicCompanionLines {
                 remaining = q.size();
             }
             if (cached != null && !cached.isBlank()) {
-                SpeechBus.speak(elara, cached);
+                SpeechBus.speak(elara, cached, important);
                 if (remaining < 2) {
                     scheduleBackgroundRefill(elara, eventKey, scenePromptHint);
                 }
                 return;
             }
             // Cache empty -> race live AI batch generation against 2.2s beat timeout so animation is never silent!
-            raceLiveAiOrOffline(server, elara, eventKey, scenePromptHint, vars, emergencyFallback);
+            raceLiveAiOrOffline(server, elara, eventKey, scenePromptHint, vars, emergencyFallback, important);
             return;
         }
 
         // 2. Templated events (e.g. specific meal name or building name): live AI if configured & not backed off, else instant offline bank!
         if (aiAvailable && hasVars && !isBackedOff(eventKey)) {
-            raceLiveAiOrOffline(server, elara, eventKey, scenePromptHint, vars, emergencyFallback);
+            raceLiveAiOrOffline(server, elara, eventKey, scenePromptHint, vars, emergencyFallback, important);
             return;
         }
 
         // 3. Offline / AI unconfigured: instant rich OfflineLineBank!
         String line = OfflineLineBank.pick(elara, eventKey, vars, emergencyFallback);
         if (line != null && !line.isBlank()) {
-            SpeechBus.speak(elara, line);
+            SpeechBus.speak(elara, line, important);
         }
     }
 
     private static void raceLiveAiOrOffline(MinecraftServer server, ElaraEntity elara, String eventKey,
-                                            String scenePromptHint, Map<String, String> vars, String emergencyFallback) {
+                                            String scenePromptHint, Map<String, String> vars, String emergencyFallback,
+                                            boolean important) {
         final UUID entityUuid = elara.getUuid();
         final AtomicBoolean delivered = new AtomicBoolean(false);
         final String name = elara.getEffectiveDisplayName();
@@ -116,7 +139,7 @@ public final class DynamicCompanionLines {
                 server.execute(() -> {
                     if (elara.isAlive() && !elara.isRemoved() && elara.getUuid().equals(entityUuid)) {
                         String line = OfflineLineBank.pick(elara, eventKey, vars, emergencyFallback);
-                        if (line != null && !line.isBlank()) SpeechBus.speak(elara, line);
+                        if (line != null && !line.isBlank()) SpeechBus.speak(elara, line, important);
                     }
                 });
             }
@@ -135,7 +158,7 @@ public final class DynamicCompanionLines {
                         server.execute(() -> {
                             if (elara.isAlive() && !elara.isRemoved()) {
                                 String line = OfflineLineBank.pick(elara, eventKey, vars, emergencyFallback);
-                                if (line != null && !line.isBlank()) SpeechBus.speak(elara, line);
+                                if (line != null && !line.isBlank()) SpeechBus.speak(elara, line, important);
                             }
                         });
                     }
@@ -154,7 +177,7 @@ public final class DynamicCompanionLines {
                 if (delivered.compareAndSet(false, true)) {
                     server.execute(() -> {
                         if (elara.isAlive() && !elara.isRemoved()) {
-                            SpeechBus.speak(elara, first);
+                            SpeechBus.speak(elara, first, important);
                         }
                     });
                 } else if (!hasVars) {

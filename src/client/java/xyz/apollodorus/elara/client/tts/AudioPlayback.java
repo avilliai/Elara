@@ -9,18 +9,19 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
 import javax.sound.sampled.FloatControl;
 import java.io.ByteArrayInputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Shared WAV playback through Java Sound, used by the GPT-SoVITS {@link TtsClient}, the bundled
- * {@link VoiceClips}, and the positional combat {@link ClipSounds}. Blocks until the clip finishes
- * (run it on a worker thread). Any failure degrades silently so the game never stalls.
+ * Shared WAV playback through Java Sound, used by the Breeze {@link TtsClient}.
+ * Supports instant clean cancellation ({@link #playInterruptible} / {@link #stopActive}) so
+ * higher-priority / fresher voice lines can cleanly interrupt stale playback without audio overlap.
  *
  * <p>Whatever the source WAV encoding (32-bit float, 24-bit PCM, …), it is transcoded to 16-bit signed
- * PCM before opening the {@link Clip} — a {@code Clip} cannot open float/24-bit lines directly, which is
- * why such files played silently before.
+ * PCM before opening the {@link Clip} — a {@code Clip} cannot open float/24-bit lines directly.
  */
 public final class AudioPlayback {
     private static final Logger LOGGER = LoggerFactory.getLogger("elara/audio");
+    private static volatile Clip activeClip = null;
 
     private AudioPlayback() {}
 
@@ -28,27 +29,61 @@ public final class AudioPlayback {
         play(wav, 1.0f, 0.0f);
     }
 
-    /**
-     * Play a WAV with a {@code 0..2} linear {@code gain} (0 = mute, 1 = 100%, 2 = 200% / +6 dB) and
-     * a -1..1 stereo {@code pan} (negative = left). The gain/pan controls degrade silently if the
-     * audio line doesn't support them.
-     */
     public static void play(byte[] wav, float gain, float pan) {
+        playInterruptible(wav, gain, pan, null);
+    }
+
+    /** Immediately stops any currently playing TTS clip cleanly. */
+    public static void stopActive() {
+        Clip c = activeClip;
+        if (c != null) {
+            try { c.stop(); } catch (Exception ignored) {}
+            try { c.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Play a WAV with {@code 0..2} linear {@code gain} and {@code -1..1} stereo {@code pan}, polling
+     * {@code cancelled} every 30ms so stale or preempted speech terminates immediately without hanging.
+     */
+    public static void playInterruptible(byte[] wav, float gain, float pan, AtomicBoolean cancelled) {
         if (wav == null || wav.length == 0 || gain <= 0.001f) return;
+        if (cancelled != null && cancelled.get()) return;
         AudioInputStream in = null;
+        Clip clip = null;
         try {
             in = toPcm16(AudioSystem.getAudioInputStream(new ByteArrayInputStream(wav)));
-            Clip clip = AudioSystem.getClip();
+            clip = AudioSystem.getClip();
             clip.open(in);
             applyGain(clip, gain);
             applyPan(clip, pan);
+            if (cancelled != null && cancelled.get()) {
+                clip.close();
+                return;
+            }
+            activeClip = clip;
             clip.start();
-            long ms = clip.getMicrosecondLength() / 1000L;
-            Thread.sleep(ms + 200L);
-            clip.close();
+            long deadlineMs = System.currentTimeMillis() + (clip.getMicrosecondLength() / 1000L) + 350L;
+            // Brief spin until clip starts reporting running
+            Thread.sleep(25L);
+            while (System.currentTimeMillis() < deadlineMs) {
+                if (cancelled != null && cancelled.get()) {
+                    clip.stop();
+                    break;
+                }
+                if (!clip.isRunning() && clip.getMicrosecondPosition() > 0L) {
+                    break;
+                }
+                Thread.sleep(30L);
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            if (clip != null) try { clip.stop(); } catch (Exception ignored) {}
         } catch (Exception e) {
             LOGGER.warn("[elara] audio playback failed: {}", e.toString());
         } finally {
+            if (activeClip == clip) activeClip = null;
+            if (clip != null) try { clip.close(); } catch (Exception ignored) {}
             if (in != null) try { in.close(); } catch (Exception ignored) {}
         }
     }

@@ -64,7 +64,7 @@ public class ElaraClient implements ClientModInitializer {
                 boolean formTwo = context.client().world != null
                     && context.client().world.getEntityById(payload.entityId()) instanceof ElaraEntity comp
                     && comp.isFormTwo();
-                TtsClient.speak(SpeechPayload.stripBars(payload.text()), formTwo);
+                TtsClient.speak(SpeechPayload.stripBars(payload.text()), formTwo, payload.important());
             }));
 
         ClientPlayNetworking.registerGlobalReceiver(TaskQueueSyncPayload.ID, (payload, context) ->

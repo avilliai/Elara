@@ -136,6 +136,11 @@ public final class ConfigManager {
         if (c.tts.apiKey == null) c.tts.apiKey = "";
         if (c.tts.speaker == null) c.tts.speaker = "";
         if (c.tts.speakerForm2 == null) c.tts.speakerForm2 = "";
+        if (c.tts.maxQueueSize < 1) c.tts.maxQueueSize = 2;
+        if (c.tts.maxQueueSize > 6) c.tts.maxQueueSize = 6;
+        if (Double.isNaN(c.tts.casualVoiceChance)) c.tts.casualVoiceChance = 0.30;
+        if (c.tts.casualVoiceChance < 0.0) c.tts.casualVoiceChance = 0.0;
+        if (c.tts.casualVoiceChance > 1.0) c.tts.casualVoiceChance = 1.0;
 
         if (c.behavior.skillEnergyCost <= 0) c.behavior.skillEnergyCost = 100;
         if (c.behavior.skillEnergyPerHit <= 0) c.behavior.skillEnergyPerHit = 18;
