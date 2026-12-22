@@ -1,0 +1,46 @@
+---
+title: 6 格饰品栏与跨模组兼容
+description: 专属 6 格饰品槽位，原生与反射兼容 Artifacts、Relics、圣甲虫护符、Curios API、灾变 Curios 与 Trinkets，并附灾变 Boss 实机性能测试数据。
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+打开 Elara 背包（`Shift + 右键`）即可看到下方 **6 格专属「饰品」槽位**。将支持的模组饰品放入槽位（支持 `Shift + 左键` 快速入槽），Elara 就会实时获得对应属性、被动特效与战斗增益，且完整跨死亡/怀表收回持久化。
+
+## 已支持的饰品模组生态
+
+`AccessoryBridge` 同时结合了 **DataComponents 原生解析**、**Curios / Relics / Trinkets / Accessories 运行时反射桥接** 与 **通用属性扫描**，覆盖以下主流模组：
+
+| 模组 / API | 兼容方式 | 代表饰品与生效特性 |
+| --- | --- | --- |
+| **Artifacts 14.x（奇异饰品）** | 原生 DataComponents 读取 + 被动效果同步 | 生命水晶（最大生命）、吸血手套（攻击吸血）、强力手套（攻击加成）、狂野之爪（攻速）、烈焰/雷击/荆棘吊坠（真实反击与落雷）、凋零腕带、烈火手套、十字项链、恐惧项链、解毒容器、黑曜石头颅等 |
+| **Relics（0.8 – 0.12）** | 运行时反射 `IRelicItem` / `WearableRelicItem` + 等级/Flawless 缩放 | **圣甲虫护符（`scarab_talisman`，含沙漠/沙地移速护甲抗火加成）**、七宗罪指环、反射项链、午夜披风、时间凝块、反击盾、自我牺牲之球、幽灵披风、水母项链、动能腰带、狩猎腰带等 |
+| **Majrusz's Accessories** | 命名空间识别 + 被动属性同步 | **远古圣甲虫（`ancient_scarab`，沙漠/沙地强化）** 与系列探险饰品 |
+| **L_Ender's Cataclysm（灾变）Curios** | Curios 槽位反射 + 专属被动识别（自动排除灾变武器/材料） | 沙漠项链（`necklace_of_the_desert`）、烈焰之握（`blazing_grips`）、几丁质爪（`chitin_claw`）、坚固战靴（`sturdy_boots`）、不朽头骨（`unbreakable_skull`）、瓶中沙暴（`sandstorm_in_a_bottle`）、粘性手套等 |
+| **Curios API / Fabric Trinkets / Wispforest Accessories** | 运行时反射读取真实属性修饰符与 `curioTick` | 通用兼容任意注册到 Curios / Trinkets / Accessories 的第三方 RPG 饰品与附魔饰品 |
+| **Reliquary / Enigmatic Legacy** | 命名空间与词条识别 | 主流护符、指环、披风与生存加成类饰品 |
+
+输入 `/elara accessories` 即可在聊天栏实时查看当前生效的饰品清单与总面板加成（增伤、暴击、吸血、减伤、闪避、反伤、最大生命等）。
+
+## 灾变（L_Ender's Cataclysm 3.33）实机 Boss 测试表现
+
+在真实生产环境 **Minecraft 1.21.1 NeoForge** 中，使用内置压测指令 `/elara bench_boss` 挂载 `L_Ender's Cataclysm 3.33` + `Relics 0.12.14` + `Curios 9.6.1`，实测 Elara 面对全部 8 位灾变 Boss 的单挑表现如下：
+
+| 灾变 Boss | 最大血量 | 装备档位 | 战果 | 用时 | 有效 DPS | Elara 最低血量 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **紫水晶巨蟹** (`amethyst_crab`) | 200 | 纯下界合金（无饰品） | 胜 | 22.4s | 10.0 | 16.2 / 24 |
+| **紫水晶巨蟹** (`amethyst_crab`) | 200 | 下界合金 + 6 槽 Relics/灾变饰品 | **胜** | **12.3s** | **16.9** | **24.0 / 24** |
+| **末影守卫** (`ender_guardian`) | 333 | 纯下界合金（无饰品） | 阵亡 | 14.2s | 5.4 | 0 / 24 |
+| **末影守卫** (`ender_guardian`) | 333 | 下界合金 + 6 槽 Relics/灾变饰品 | **单杀胜** | **38.3s** | **8.6** | **19.0 / 24** |
+| **焰魔·伊格尼斯** (`ignis`) | 450 | 纯下界合金（无饰品） | 阵亡 | 15.3s | 8.4 | 0 / 24 |
+| **焰魔·伊格尼斯** (`ignis`) | 450 | 下界合金 + 6 槽 Relics/灾变饰品 | **单杀胜** | **67.5s** | **8.0** | **21.6 / 24** |
+| **下界合金巨兽** (`netherite_monstrosity`) | 600 | 纯下界合金（无饰品） | 阵亡 | 19.4s | 4.4 | 0 / 24 |
+| **下界合金巨兽** (`netherite_monstrosity`) | 600 | 下界合金 + 6 槽 Relics/灾变饰品 | **单杀胜** | **53.5s** | **11.2** | **22.6 / 24** |
+| **先驱者** (`the_harbinger`) | 390 | 下界合金 + 6 槽 Relics/灾变饰品 | **单杀胜** | **69.8s** | **7.3** | **21.6 / 24** |
+| **远古遗魂** (`ancient_remnant`) | 450 | 下界合金 + 6 槽 Relics/灾变饰品 | **单杀胜** | **55.3s** | **8.4** | **18.2 / 24** |
+| **咒翼灵骸** (`maledictus`) | 420 | 下界合金 + 6 槽 Relics/灾变饰品 | **单杀胜** | **56.5s** | **7.3** | **15.5 / 24** |
+| **斯库拉** (`scylla`) | 390 | 下界合金 + 6 槽 Relics/灾变饰品 | 90s 压至 22% 残血 | 90.0s | 3.4 | **16.3 / 24** |
+
+<Callout type="tip" title="合理的成长曲线">
+  无饰品纯下界合金无法单刷灾变终局 Boss，保持了整合包应有的挑战度；当你在冒险中为 Elara 收集并搭配好 Relics / 灾变饰品后，她就能成长为能正面压制终局 Boss 的强力战友。
+</Callout>

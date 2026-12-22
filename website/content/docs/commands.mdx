@@ -1,0 +1,60 @@
+---
+title: 完整命令速查手册
+description: Elara 全部游戏内 /elara 指令参数、权限与实用示例速查表。
+---
+
+所有命令均以 `/elara` 开头，支持游戏内 Tab 自动补全。
+
+## 召唤、跟随与状态管理
+
+| 命令 | 说明 |
+| --- | --- |
+| `/elara summon` | 召唤并绑定属于你的 Elara |
+| `/elara come` / `/elara follow` | 召回 Elara 并切回跟随状态 |
+| `/elara stop` | 停止当前任务并原地待命 |
+| `/elara store` / `/elara release` | 收进同行怀表 / 从怀表放出 |
+| `/elara revive` | 阵亡后原地唤回 Elara（经验消耗上限 10 级，保留全部装备、饰品与双能量） |
+| `/elara home` | 将当前位置设为家园坐标（解锁居家床边互动与午睡） |
+| `/elara garrison` | 让 Elara 驻守巡逻当前区域 |
+| `/elara boat` / `/elara dismount` | 让 Elara 上船 / 下船 |
+| `/elara status` | 查看生命值、双能量条、星印、任务队列、饰品加成、好感度与音量 |
+| `/elara accessories` | 查看当前已装备并生效的全部饰品及总战斗属性加成 |
+| `/elara reload` | 热重载 `config/elara.json`（多人服需 OP 权限） |
+
+## 战斗、辅助与实机 Boss 压测
+
+| 命令 | 说明 |
+| --- | --- |
+| `/elara guard on\|off` | 开启或关闭自动迎敌护卫 |
+| `/elara ult` | 手动觉醒二形态并展开星穹圣域 |
+| `/elara beacon` | 获取星引路标，投掷指定远距探索与清剿目标点 |
+| `/elara bench_boss "<boss_id>" [秒数] [base\|netherite\|relics]` | 在 `(0, 140, 0)` 生成独立石台竞技场，自动配装测试 Elara 与原版/模组 Boss（如 `"cataclysm:ignis"`、`"all_cataclysm"`）的实时 DPS、限伤与生存表现 |
+| `/elara bench_boss stop` | 立即终止当前压测并清理场地实体 |
+
+## 采集、合成、探索与建筑
+
+| 命令 | 说明 |
+| --- | --- |
+| `/elara gather on\|off` | 开启或关闭闲暇自主采集 |
+| `/elara mine [数量]` | 下达挖矿任务（默认使用配置采集数量，上限 256） |
+| `/elara chop [数量]` | 下达砍树任务 |
+| `/elara harvest` | 收割并补种附近成熟农作物 |
+| `/elara obtain <物品> [数量]` | 自动规划递归前置链（挖矿/烧炼/合成）获取指定物品 |
+| `/elara give <物品> [数量]` | 让 Elara 从背包递交指定物品给你 |
+| `/elara avoid <物品>` / `/elara allow <物品>` | 快速将特定矿物加入或移出采集排除黑名单 |
+| `/elara recipe <物品>` | 查询原版或整合包物品的完整递归合成配方 |
+| `/elara queue [list\|clear]` | 查看当前任务队列或一键清空 |
+| `/elara explore [roam\|scout\|raid] [距离 24~140]` | 自由漫步 / 分头探路汇报发现 / 主动清剿前方据点 |
+| `/elara build <蓝图> [尺寸 2~24]` | 按指定蓝图建造建筑（如 `modern_villa`、`cozy_cottage`、`japanese_house`、`greenhouse`、`cabin`、`watchtower`、`bridge`） |
+| `/elara learnbuild <名称> [半径 2~10]` | 扫描学习身旁的玩家建筑为可复用自定义蓝图 |
+| `/elara operate [方块名]` | 让 Elara 与附近原版或整合包方块机关交互 |
+
+## AI 对话、RAG 长期记忆与 QQ 桥接
+
+| 命令 | 说明 |
+| --- | --- |
+| `/elara chat <内容>` | 直接向 Elara 发起对话（适合多人服或脚本调用） |
+| `/elara say <内容>` | 让 Elara 直接说出指定台词 |
+| `/elara rag [status\|extract\|search <关键词>]` | 查看长期记忆状态、立即提炼记忆或测试向量语义检索 |
+| `/elara bind <QQ号>` / `/elara unbind` | 绑定或解绑当前玩家的 QQ 账号（供 Eridanus 跨端记忆使用） |
+| `/elara bridge` | 查看 Eridanus WebSocket / HTTP API 桥接状态 |

@@ -1,0 +1,63 @@
+---
+title: 快速安装与上手
+description: 下载对应 Minecraft 版本与加载器的 Elara 模组包，完成首次召唤并熟悉核心物品与界面。
+---
+
+import { Steps, Step } from 'fumadocs-ui/components/steps';
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
+
+## 下载与安装
+
+前往 [GitHub Releases](https://github.com/avilliai/Elara/releases) 下载对应 Minecraft 版本与加载器的 `.jar` 文件：
+
+<Tabs items={['1.21.11 Fabric', '1.21.1 Fabric / NeoForge', '1.20.1 Fabric / NeoForge']}>
+  <Tab value="1.21.11 Fabric">
+    - 文件：`elara-fabric-1.21.11-0.5.0.jar`
+    - 前置：Fabric Loader `>= 0.16` + 对应版本的 **Fabric API**
+    - Java 版本：Java 21
+  </Tab>
+  <Tab value="1.21.1 Fabric / NeoForge">
+    - Fabric 文件：`elara-fabric-1.21.1-0.5.0.jar`（需要 Fabric API）
+    - NeoForge 文件：`elara-neoforge-1.21.1-0.5.0.jar`（需要 NeoForge `21.1+`）
+    - Java 版本：Java 21
+  </Tab>
+  <Tab value="1.20.1 Fabric / NeoForge">
+    - Fabric 文件：`elara-fabric-1.20.1-0.5.0.jar`（需要 Fabric API）
+    - NeoForge 文件：`elara-neoforge-1.20.1-0.5.0.jar`（需要 NeoForge `1.20.1`）
+    - Java 版本：Java 17
+  </Tab>
+</Tabs>
+
+<Steps>
+  <Step>
+    ### 放入 mods 目录
+    将下载好的 `elara-*.jar` 放入客户端（或服务器）的 `.minecraft/mods/` 目录。如使用 HMCL、PCL2、Prism 等启动器，建议为不同版本开启「版本隔离」。
+  </Step>
+  <Step>
+    ### 启动游戏并召唤 Elara
+    进入存档后，可通过以下任意方式召唤并绑定属于你的 Elara：
+    - 输入命令 `/elara summon`
+    - 或在创造物品栏中取出「**同行怀表（Astral Locket）**」右键召唤
+  </Step>
+  <Step>
+    ### 打开背包与配置界面
+    对准 Elara 按 **`Shift + 右键`** 打开同伴界面：
+    - **左侧 6 格装备槽**：头盔 / 胸甲 / 护腿 / 鞋子 / 主手 / 副手（护甲享受完整属性与附魔，外观自动隐藏不遮挡皮肤）
+    - **右侧 54 格大箱子背包**：自由存放矿石、建材、食物与工具
+    - **下方 6 格专属饰品槽**：直接放入 Artifacts、Relics、Curios、灾变等饰品即可实时生效
+    - **底部功能按钮**：`换装`（皮肤选择器）、`配置`（AI / 语音 / 妈妈模式开关）、`矿滤`（矿物过滤）、`任务`（可视化任务队列）
+  </Step>
+</Steps>
+
+## 核心专属物品
+
+| 物品 | 英文 ID | 作用说明 |
+| --- | --- | --- |
+| **同行怀表** | `elara:astral_locket` | 右键随时将 Elara 收入怀表或重新放出；阵亡后右键可原地/就近唤回（消耗经验上限锁定 10 级），完整保留背包、饰品、好感与双能量条 |
+| **星引路标** | `elara:star_beacon` | 投掷指定远程目标点，让 Elara 沿途清理敌对生物并赶赴指定位置 |
+| **晨星法杖** | `elara:starbell_staff` | Elara 的专属基础武器，一形态下由悬浮魔导书协同施法 |
+
+<Callout type="tip" title="无 API Key 也能完整游玩">
+  Elara 内置 51 类共 **7,952 条**自然生活化中文离线台词库。即使完全不配置 LLM 或语音接口，所有战斗、陪伴演出、自主挖矿、建筑蓝图、饰品加成与妈妈模式辅助依然 100% 正常工作。
+</Callout>

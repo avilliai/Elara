@@ -1,0 +1,98 @@
+---
+title: AI 配置、Mem0 记忆与 Breeze TTS 语音
+description: 配置 OpenAI 兼容大语言模型、Mem0 长期语义记忆（Cloudflare Workers AI / OpenAI Embeddings）与有界队列 Breeze TTS 语音。
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
+
+Elara 内置完整的游戏内配置界面（打开背包点击 **`配置`**），也可直接编辑 `config/elara.json` 后执行 `/elara reload` 热重载。
+
+## 1. 双模型协同 AI 配置
+
+支持任意 **OpenAI 兼容接口**（OpenAI、DeepSeek、OpenRouter、SiliconFlow、本地 Ollama / vLLM 等）：
+
+- **主对话模型（`model`）**：负责自然聊天、情绪表达与角色扮演回复。
+- **轻量决策模型（`fastModel`）**：负责工具意图规划、场景判断与 Mem0 长期记忆事实提炼（留空则复用主模型）。
+- **离线自然台词库**：当未配置 API Key 或网络不可用时，无缝切换内置 **51 类 7,952 条**自然生活化中文台词库，保持鲜活陪伴不冷场。
+
+```json
+"llm": {
+  "baseURL": "https://api.openai.com/v1",
+  "apiKey": "",
+  "model": "gpt-4o-mini",
+  "fastModel": "",
+  "timeoutSeconds": 30
+}
+```
+
+## 2. Mem0 架构 RAG 长期语义记忆
+
+开启 RAG 后，Elara 会在你们日常聊天与冒险中定期提炼关键事实（你喜欢的建筑风格、约定的目标、一起打过的 Boss、珍藏地点等），并通过**余弦相似度 + BM25 + 时间衰减**混合检索注入后续对话，让她真正记住你们共同经历的故事。
+
+支持两种向量服务商，可在配置页面的 RAG 分区直接切换填写：
+
+<Tabs items={['Cloudflare Workers AI', 'OpenAI 标准 Embeddings']}>
+  <Tab value="Cloudflare Workers AI">
+    ```json
+    "rag": {
+      "enabled": true,
+      "provider": "cloudflare",
+      "cloudflareAccountId": "<你的 Cloudflare Account ID>",
+      "cloudflareApiToken": "<你的 Cloudflare API Token>",
+      "cloudflareModel": "@cf/baai/bge-m3",
+      "topK": 5,
+      "minScore": 0.34,
+      "extractEveryTurns": 2
+    }
+    ```
+  </Tab>
+  <Tab value="OpenAI 标准 Embeddings">
+    ```json
+    "rag": {
+      "enabled": true,
+      "provider": "openai",
+      "openaiBaseUrl": "https://api.openai.com/v1",
+      "openaiApiKey": "<你的 Embedding API Key，留空则复用 llm.apiKey>",
+      "openaiModel": "text-embedding-3-small",
+      "topK": 5,
+      "minScore": 0.34,
+      "extractEveryTurns": 2
+    }
+    ```
+  </Tab>
+</Tabs>
+
+常用调试指令：
+- `/elara rag status` — 查看当前已存储的长期记忆条数与向量状态
+- `/elara rag extract` — 手动立即触发一次记忆总结提炼
+- `/elara rag search <关键词>` — 测试语义检索召回结果
+
+## 3. Breeze TTS 语音与独立音量控制
+
+Elara 原生对接 **Breeze TTS**（`POST /tts` 返回 WAV，纯 Java 音频播放零额外客户端依赖）：
+
+- **自定义角色音色（`speaker` / `speakerForm2`）**：支持传入任意自定义 `speaker` 名称或 ID，并可为一/二形态分别指定不同音色。
+- **有界自动取消队列（`maxQueueSize`，默认 `2`，支持 `1–6` 调节）**：当语音合成速度落后于连续对话时，自动取消排队中陈旧的合成请求，杜绝「延迟半分钟还在念旧台词」的堆积问题。
+- **智能分级触发（`casualVoiceChance`，默认 `0.30`）**：
+  - **重要事件必定播报（100%）**：玩家直接聊天回复、亲密互动演出、濒死救命复活、二形态觉醒、建筑完成等；
+  - **日常闲聊按概率随机播报（0%–100% 可调）**：既保持自然有声陪伴，又避免刷屏吵闹；
+  - 未配置有效语音接口时自动完全静默，不产生报错或冗余请求。
+- **双独立音量滑块**：在配置页面可分别独立调节 **TTS 语音音量（`tts.volume`）** 与 **技能/战斗音效音量（`behavior.sfxVolume`）**。
+
+```json
+"tts": {
+  "enabled": true,
+  "url": "http://127.0.0.1:8000",
+  "apiKey": "",
+  "speaker": "elara_voice",
+  "speakerForm2": "",
+  "volume": 1.0,
+  "maxQueueSize": 2,
+  "casualVoiceChance": 0.30
+}
+```
+
+<Callout type="warn" title="安全提示">
+  请勿将包含个人 `apiKey`、`cloudflareApiToken` 或私人中转地址的 `config/elara.json` 上传至公开整合包或公共仓库；分享整合包前请先清空密钥字段。
+</Callout>

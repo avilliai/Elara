@@ -1,0 +1,20 @@
+{
+  "title": "Elara 文档",
+  "pages": [
+    "---开始使用---",
+    "index",
+    "getting-started",
+    "---核心玩法---",
+    "combat-and-forms",
+    "mom-mode",
+    "companionship",
+    "accessories",
+    "survival-and-building",
+    "---AI、语音与联机---",
+    "ai-and-memory",
+    "multiplayer-and-bridge",
+    "---参考手册---",
+    "commands",
+    "faq-and-build"
+  ]
+}

@@ -2,6 +2,8 @@
 
 一个独立、原创主题的 AI Minecraft 联机同伴模组：**Elara**（当前版本：`v0.5.0` · 同步支持 Minecraft `1.21.11 Fabric`、`1.21.1 Fabric / NeoForge`、`1.20.1 Fabric / NeoForge` · 单包自适应单人/多人服务器）。
 
+> **在线文档站**：[https://elara-docs.vercel.app](https://elara-docs.vercel.app) ｜ **下载地址**：[GitHub Releases](https://github.com/avilliai/Elara/releases)
+
 ## 核心特性
 
 1. **原创双形态外观、内置皮肤选择器与 6 格专属饰品栏**

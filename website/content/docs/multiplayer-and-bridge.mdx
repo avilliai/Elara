@@ -1,0 +1,76 @@
+---
+title: 多人服务器与 Eridanus QQ 桥接
+description: 单包无缝适配单人与多人联机服务器，支持多玩家隔离、@ 唤醒、服主安全保护与 Eridanus OneBot v11 / HTTP API 联动。
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## 单包自适应单人与多人服务器
+
+Elara 无需区分「单人版」与「服务器版」——同一个 `.jar` 安装到客户端与独立服务端即可自动识别当前在线人数并切换协作模式：
+
+| 机制 | 单人模式（1 名在线玩家） | 多人服务器（2+ 名在线玩家） |
+| --- | --- | --- |
+| **聊天唤醒方式** | 直接在公屏自然说话，无需任何前缀 | 自动切换为 `@` 前缀唤醒（例如 `@过来`、`@Elara 帮我挖矿`），防止玩家间聊天误触发全服同伴 |
+| **同伴归属区分** | 每位玩家绑定专属同伴 | 每位玩家独立拥有各自的 Elara、独立背包/饰品/记忆/好感度，对话显示 `<玩家名的Elara>` 归属标识 |
+| **语音播报范围** | 正常播放 | 默认仅向主人客户端播报 TTS 语音（`ownerOnlyTts = true`），周边玩家仍可见聊天气泡 |
+| **服主密钥与配置保护** | 本地可直接修改配置 | 非 OP 玩家无法读取或修改服务端 API Key、中转端点与全局倍率，仅 OP 可管理服务端全局配置 |
+| **并发保护** | — | 内置每人发言冷却与独立 LLM 并发线程池，防止多人同时发言拖慢服务器主线程 TPS |
+
+在 `config/elara.json` 的 `multiplayer` 段可按服务器需求调整策略：
+
+```json
+"multiplayer": {
+  "chatTriggerMode": "auto",
+  "mentionPrefix": "@",
+  "ownerOnlyTts": true,
+  "ownerOnlyChat": false,
+  "chatCooldownSeconds": 2,
+  "maxConcurrentLlmThreads": 8
+}
+```
+
+## Eridanus QQ 机器人联动桥接
+
+Elara 内置零额外依赖的 **Eridanus Bridge**，开启 `config/elara.json` 中的 `bridge` 配置即可实现 Minecraft 服务器与 QQ 群（OneBot v11）的双向实时联动：
+
+```json
+"bridge": {
+  "enabled": true,
+  "oneBotWsUrl": "ws://127.0.0.1:8080/ws/onebot",
+  "virtualGroupId": 333333,
+  "adapterSource": "minecraft",
+  "httpEnabled": true,
+  "httpHost": "127.0.0.1",
+  "httpPort": 25580,
+  "webhookUrl": "",
+  "sharedSecret": "your-random-bridge-secret",
+  "syncChatToEridanus": true,
+  "syncEridanusToMc": true,
+  "syncEventsToEridanus": true,
+  "useEridanusBrainForChat": false
+}
+```
+
+### 1. OneBot v11 WebSocket 双向互通
+- 玩家在游戏内执行 `/elara bind <QQ号>` 绑定账号（持久化在 `<world>/data/elara_qq_bindings.json`）。
+- 聊天消息会自动封装为标准 OneBot v11 `GroupMessageEvent` 推送至 Eridanus `MultiPlatformHub`，实现跨端记忆共享。
+
+### 2. 本地 HTTP API 接口
+开启 `httpEnabled = true` 后，外部插件携带 `Authorization: Bearer <sharedSecret>` 即可调用：
+
+| 接口 | 方法 | 说明 |
+| --- | --- | --- |
+| `/api/v1/health` | `GET` | 健康检查与 WebSocket 连接状态 |
+| `/api/v1/status` | `GET` | 在线玩家、QQ 绑定与 Elara 血量/形态/坐标/活动状态 |
+| `/api/v1/chat` | `POST` | 从 QQ 向游戏内 Elara 发消息并获取回复 |
+| `/api/v1/command` | `POST` | 安全触发 Elara 内置工具（如 `follow_player`、`mine_ore`、`unleash_astral_form`） |
+| `/api/v1/memory` | `GET` / `POST` | 查询或注入跨端情景记忆 |
+| `/api/v1/bindings` | `GET` / `POST` | 查询或写入玩家 ↔ QQ 绑定表 |
+
+### 3. Outbound Webhook 事件推送
+配置 `webhookUrl` 后，关键游戏事件（`player_join`、`player_death`、`player_chat`、`companion_reply`、`form_awakened`、`companion_downed`）会自动异步推送，方便群内播报战况。
+
+<Callout type="warn" title="多人服端口安全">
+  若只在本机对接机器人，请保持 `httpHost` 为 `127.0.0.1` 并设置高强度 `sharedSecret`，不要将管理 HTTP 端口裸露到公网。
+</Callout>
