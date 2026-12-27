@@ -2,7 +2,7 @@
 .gradle/
 build/
 run/
-lib/
+/lib/
 dist/
 # Bundled toolchain (downloaded locally, not committed)
 .jdks/
