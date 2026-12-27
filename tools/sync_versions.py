@@ -580,6 +580,9 @@ def transform_common_1_21_1(rel_path: str, code: str) -> str:
         resetAllPartTransforms();
         super.setAngles(entity, limbAngle, limbDistance, animationProgress, headYaw, headPitch);
         ElaraRenderState state = new ElaraRenderState();
+        state.entityId = entity.getId();
+        state.animStartAge = entity.getAnimStartAge();
+        state.bodyYawDeg = entity.bodyYaw;
         Boolean forced = xyz.apollodorus.elara.client.ElaraClient.FORCE_PREVIEW_FORM2;
         state.formTwo = forced != null ? forced : entity.isFormTwo();
         state.animId = entity.getAnimId();
@@ -608,6 +611,10 @@ def transform_common_1_21_1(rel_path: str, code: str) -> str:
             """            syncJointsToBody(state, false);
             syncOverlayParts();
             return;""",
+        )
+        code = code.replace(
+            "    private void onGhostPoseSynced() {}",
+            "    private void onGhostPoseSynced() { syncOverlayParts(); }",
         )
         code = code.replace(
             """        if (!state.isInSneakingPose) {

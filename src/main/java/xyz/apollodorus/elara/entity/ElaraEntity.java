@@ -194,6 +194,22 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_WINDOW_GAZE           = 62;
     public static final int ANIM_SMELL_FLOWER          = 63;
     public static final int ANIM_BENCH_SWING           = 64;
+    // Wuthering Waves-Inspired Combat Skills & Showpiece Idles
+    public static final int ANIM_INTRO_STARFALL        = 65;
+    public static final int ANIM_F1_PRISM_MIRROR       = 66;
+    public static final int ANIM_F1_BUTTERFLY_WALTZ    = 67;
+    public static final int ANIM_F1_HEAVY_FORTE        = 68;
+    public static final int ANIM_F2_DIMENSION_RIFT     = 69;
+    public static final int ANIM_F2_STAR_DOMAIN        = 70;
+    public static final int ANIM_F2_PLUNGE_BREAKER     = 71;
+    public static final int ANIM_IDLE_BUTTERFLY_PERCH  = 72;
+    public static final int ANIM_IDLE_ASTROLABE_WEAVE  = 73;
+    public static final int ANIM_IDLE_PIANO_AIR        = 74;
+    public static final int ANIM_IDLE_PRISM_PLAY       = 75;
+    public static final int ANIM_IDLE_STAR_CATCH       = 76;
+    public static final int ANIM_IDLE_HAIR_BREEZE      = 77;
+    public static final int ANIM_IDLE_HUM_SWAY         = 78;
+    public static final int ANIM_IDLE_F2_MEDITATE      = 79;
     public static final int MAX_STAR_SIGILS = 3;
 
     private UUID ownerUuid;

@@ -7,10 +7,12 @@ import xyz.apollodorus.elara.client.screen.CompanionTaskScreen;
 import xyz.apollodorus.elara.client.tts.TtsClient;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.client.vfx.ClientVfxDispatcher;
 import xyz.apollodorus.elara.net.CinematicPayload;
 import xyz.apollodorus.elara.net.InteractPromptPayload;
 import xyz.apollodorus.elara.net.SpeechPayload;
 import xyz.apollodorus.elara.net.TaskQueueSyncPayload;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 
 /** Loader-agnostic client core for Elara 1.20.1 (shared by Fabric &amp; NeoForge). */
 public final class ElaraClient {
@@ -50,6 +52,10 @@ public final class ElaraClient {
 
     public static void onInteractPromptPayload(InteractPromptPayload payload) {
         ClientCinematicController.handlePrompt(payload);
+    }
+
+    public static void onVfxEventPayload(VfxEventPayload payload) {
+        ClientVfxDispatcher.handle(payload);
     }
 
     public static void reloadSkins() {

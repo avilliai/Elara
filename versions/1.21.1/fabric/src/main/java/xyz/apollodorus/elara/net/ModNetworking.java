@@ -11,6 +11,7 @@ public final class ModNetworking {
         PayloadTypeRegistry.playS2C().register(TaskQueueSyncPayload.ID, TaskQueueSyncPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(CinematicPayload.ID, CinematicPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(InteractPromptPayload.ID, InteractPromptPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(VfxEventPayload.ID, VfxEventPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ConfigUpdatePayload.ID, ConfigUpdatePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(AppearanceUpdatePayload.ID, AppearanceUpdatePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(OreFilterPayload.ID, OreFilterPayload.CODEC);

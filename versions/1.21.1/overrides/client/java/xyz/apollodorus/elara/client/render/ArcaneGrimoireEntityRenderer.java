@@ -13,9 +13,11 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
+import net.minecraft.util.math.Vec3d;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import xyz.apollodorus.elara.ElaraMod;
+import xyz.apollodorus.elara.client.vfx.ElaraVfxEngine;
 import xyz.apollodorus.elara.entity.ArcaneGrimoireEntity;
 
 /** 1.21.1 renderer for Elara's independent spring-physics floating Grimoire with glowing runes and fluttering 3D pages. */
@@ -51,6 +53,15 @@ public class ArcaneGrimoireEntityRenderer extends EntityRenderer<ArcaneGrimoireE
         float pageAngle = MathHelper.lerp(tickDelta, entity.prevPageAngle, entity.pageAngle);
         float openness = MathHelper.lerp(tickDelta, entity.prevOpenness, entity.openness);
         float flurry = MathHelper.lerp(tickDelta, entity.prevFlurryVisual, entity.flurryVisual);
+        int ownerId = entity.getOwnerEntityId();
+        if (ownerId > 0 && scaleAnim > 0.25f && (formTwo || flurry > 0.22f)) {
+            Vec3d gp = entity.getLerpedPos(tickDelta);
+            int col = formTwo
+                ? ((slotIndex & 1) == 0 ? ElaraVfxEngine.STAR_GOLD : ElaraVfxEngine.CYAN_GLOW)
+                : ElaraVfxEngine.ICE_BLUE;
+            ElaraVfxEngine.recordTrailPoint(ownerId, 100 + slotIndex, gp.x, gp.y + 0.24, gp.z,
+                col, formTwo ? 0.24f : 0.18f, formTwo ? 0.34f : 0.26f);
+        }
 
         float dyaw = entity.bookYawRad - entity.prevBookYawRad;
         while (dyaw >= (float) Math.PI) dyaw -= (float) (Math.PI * 2.0);

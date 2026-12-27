@@ -1,6 +1,6 @@
 # Elara — Standalone AI Minecraft Companion (1.21.11 / 1.21.1 / 1.20.1 · Fabric & NeoForge)
 
-一个独立、原创主题的 AI Minecraft 联机同伴模组：**Elara**（当前版本：`v0.5.0` · 同步支持 Minecraft `1.21.11 Fabric`、`1.21.1 Fabric / NeoForge`、`1.20.1 Fabric / NeoForge` · 单包自适应单人/多人服务器）。
+一个独立、原创主题的 AI Minecraft 联机同伴模组：**Elara**（当前版本：`v0.6.0` · 同步支持 Minecraft `1.21.11 Fabric`、`1.21.1 Fabric / NeoForge`、`1.20.1 Fabric / NeoForge` · 单包自适应单人/多人服务器）。
 
 > **在线文档站**：[https://elara-docs.vercel.app](https://elara-docs.vercel.app) ｜ **下载地址**：[GitHub Releases](https://github.com/avilliai/Elara/releases)
 
@@ -12,10 +12,11 @@
    - **54 格大箱子背包 + 6 格装备槽 + 6 格专属「饰品」槽位**：支持 Shift+左键自动入槽、完整 NBT/DataComponent 持久化与死亡/怀表保留。
    - **跨模组饰品兼容桥接（`AccessoryBridge`）**：原生兼容 **Artifacts 14.x（奇异饰品）**，运行时反射桥接 **Curios API** 与 **Relics API**，完整支持 **圣甲虫护符（Relics / Majrusz's Accessories / 灾变沙漠项链）**、**Relics 0.8–0.12**、**L_Ender's Cataclysm（灾变）Curios**、**Reliquary**、**Enigmatic Legacy**、**Fabric Trinkets / Wispforest Accessories** 及 RPG 属性饰品。
 
-2. **一形态悬浮魔导书 · 二形态三书领域协同 · 妈妈模式辅助套件**
-   - **独立物理悬浮魔导书（`ArcaneGrimoireEntity`）**：带阻尼翻页与 3D 发光书页粒子特效；一形态由 1 本悬浮魔导书施法协同（空闲时可浮在身前翻阅），二形态召唤 **3 本** 独立浮游魔导书自主环绕攻击敌对目标。
-   - **一形态 · 晨星法师（Dawnstar Mage）**：优雅的远程与控场法术连段（`1A` → `2A` → `3A 失重浮空` → `4A 持续聚引` → `5A 终结齐奏`），20% 概率闪避反击。
-   - **二形态 · 星穹觉醒（Astral Sovereign）**：高机动浮空战斗形态，支持凝视瞬移、`1A`–`6A 陨晶坠爆` + `星穹华尔兹` + 30 格星穹领域增益，40% 概率侧后方瞬闪反击。
+2. **一形态悬浮魔导书 · 二形态三书领域协同 · 3D 体积特效与妈妈模式**
+   - **独立物理悬浮魔导书（`ArcaneGrimoireEntity`）**：带阻尼翻页、动态光带拖尾（AraTrail）与 3D 发光书页粒子特效；一形态由 1 本悬浮魔导书施法协同，二形态召唤 **3 本** 独立浮游魔导书自主环绕攻击敌对目标。
+   - **平滑动作插值与内置 3D 体积特效引擎**：内置骨骼姿态平滑过渡、二形态飞行过弯自然侧倾、重击微顿帧与距离衰减镜头震动反馈；无需前置即可全端原生渲染 3D 弧形刀光、螺旋体积激光、八角折光星盘、空间裂隙、立体振翅星蝶与发光骨骼残影，并在 NeoForge 1.21.1 下提供可选 **Photon2 + LDLib2** 运行时桥接。
+   - **一形态 · 晨星法师（Dawnstar Mage）**：优雅的远程与控场法术体系（`变奏登场`、`1A`–`5A`、`折光星镜` 1.6s 凝滞折射、`星蝶徊光` 3D 星蝶群攻与回复、`满回路·星枢裁决` 体积光柱、`星纱斥力`），20% 概率触发时停残影闪避反击。
+   - **二形态 · 星穹觉醒（Astral Sovereign）**：高机动浮空战斗形态，支持凝视瞬移残影、`1A`–`6A 陨晶坠爆` + `裂穹星斩`（三段闪现空间裂隙同步引爆）+ `陨星裂地斩`（垂直螺旋下劈）+ `星穹华尔兹` + `星海终末域`（巨型旋转星盘、立体轨道星枪与超新星），40% 概率侧后方瞬闪残影反击。
    - **「妈妈模式」辅助套件（默认开启，配置页独立开关，独立内置 CD）**：低血量持续再生与抗性提升（150s CD）、负面状态净化与灭火并附带 3 秒免疫（35s CD）、高空坠落缓降保护（10s CD）、疾跑速度与跳跃提升（14s CD 无缝衔接）、怪物致死原地无损复活（180s CD，兼容 `keepInventory` 开关），以及赶路途中主动清剿周边敌对生物。
    - **独立双能量条与持久化**：状态跨死亡/怀表收回完整保留，阵亡召回经验消耗上限 10 级。
 
@@ -25,7 +26,7 @@
      - **坐下入怀抱**：靠近面对她按住潜行 0.8s 进入坐姿互动视角，右键摸头、左键轻挠互动；
      - **背后互动**：走到她身后可左键轻戳肩膀或右键从背后抱住她；
      - **7 套双向对视互动**：基于双向视野与独立冷却（拉手亲吻、叉腰埋怨、拥抱、求摸头、害羞偷瞄、擦灰、耳边悄悄话）；
-     - **居家日常待机**：在自家空床附近可触发床上鸭子坐待机/看书与白天午睡（支持右键摸头/盖被子、左键叫醒），空闲时自动翻看悬浮魔导书，以及炉火烤手、窗边发呆、蹲下闻花、坐台阶晃腿等动作。
+     - **居家日常与丰富展示待机**：在自家空床附近可触发床上鸭子坐待机/看书与白天午睡（支持右键摸头/盖被子、左键叫醒），以及炉火烤手、窗边发呆、蹲下闻花、坐台阶晃腿；日常站立待机内置防重复洗牌轮换与翻书冷却控制，自然展现**指尖栖蝶、掌心星轨、星键轻奏、折光戏法、轻踏星辉、拂发听风、轻哼摇曳、伸懒腰**及二形态专属**星穹静浮**。
    - **动态 AI 与本地自然台词库**：接入 LLM 时实时生成鲜活口语对话，离线或无网络时自动无缝切换内置 51 类 7,952 条不重复自然生活台词库。
 
 4. **统一任务队列、高阶建筑蓝图与整合包生存科技树**
@@ -71,8 +72,8 @@ python tools/sync_versions.py --build
 ```
 
 全部 5 个发布包将自动输出至 `dist/`：
-- `dist/elara-fabric-1.21.11-0.5.0.jar`（Minecraft 1.21.11 Fabric）
-- `dist/elara-fabric-1.21.1-0.5.0.jar`（Minecraft 1.21.1 Fabric）
-- `dist/elara-neoforge-1.21.1-0.5.0.jar`（Minecraft 1.21.1 NeoForge）
-- `dist/elara-fabric-1.20.1-0.5.0.jar`（Minecraft 1.20.1 Fabric）
-- `dist/elara-neoforge-1.20.1-0.5.0.jar`（Minecraft 1.20.1 NeoForge）
+- `dist/elara-fabric-1.21.11-0.6.0.jar`（Minecraft 1.21.11 Fabric）
+- `dist/elara-fabric-1.21.1-0.6.0.jar`（Minecraft 1.21.1 Fabric）
+- `dist/elara-neoforge-1.21.1-0.6.0.jar`（Minecraft 1.21.1 NeoForge）
+- `dist/elara-fabric-1.20.1-0.6.0.jar`（Minecraft 1.20.1 Fabric）
+- `dist/elara-neoforge-1.20.1-0.6.0.jar`（Minecraft 1.20.1 NeoForge）

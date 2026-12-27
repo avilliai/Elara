@@ -21,6 +21,8 @@ public final class ModNetworking {
             ctx.enqueueWork(() -> ClientBridge.handleCinematic(payload)));
         reg.playToClient(InteractPromptPayload.ID, InteractPromptPayload.CODEC, (payload, ctx) ->
             ctx.enqueueWork(() -> ClientBridge.handleInteractPrompt(payload)));
+        reg.playToClient(VfxEventPayload.ID, VfxEventPayload.CODEC, (payload, ctx) ->
+            ctx.enqueueWork(() -> ClientBridge.handleVfxEvent(payload)));
 
         // C2S payloads
         reg.playToServer(ConfigUpdatePayload.ID, ConfigUpdatePayload.CODEC, (payload, ctx) ->
@@ -58,6 +60,9 @@ public final class ModNetworking {
         }
         static void handleInteractPrompt(InteractPromptPayload p) {
             xyz.apollodorus.elara.client.ElaraClient.onInteractPromptPayload(p);
+        }
+        static void handleVfxEvent(VfxEventPayload p) {
+            xyz.apollodorus.elara.client.ElaraClient.onVfxEventPayload(p);
         }
     }
 

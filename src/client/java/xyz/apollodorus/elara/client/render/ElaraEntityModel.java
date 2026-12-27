@@ -6,6 +6,8 @@ import net.minecraft.client.model.TexturedModelData;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.util.math.MathHelper;
+import xyz.apollodorus.elara.client.anim.ElaraCurves;
+import xyz.apollodorus.elara.client.anim.ElaraPoseBlender;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 
 /**
@@ -95,7 +97,8 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             float sway  = MathHelper.sin(age * 0.06f);
             float moveTilt = MathHelper.clamp((state.limbSwingAmplitude - 0.16f) * 0.20f, 0.0f, 0.11f);
             this.body.pitch = -0.015f + moveTilt + hover * 0.014f;
-            this.body.roll  = sway * 0.022f;
+            float dynBank = ElaraPoseBlender.updateAerialBankRoll(state.entityId, state.bodyYawDeg, true);
+            this.body.roll  = sway * 0.022f + dynBank;
 
             this.rightLeg.pitch = 0.05f + moveTilt * 0.6f + hover * 0.03f;
             this.rightLeg.roll  = 0.035f;
@@ -116,10 +119,13 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         }
 
         boolean fullSpinActive = false;
+        boolean combatAnimActive = false;
+        float effectiveElapsed = ElaraPoseBlender.effectiveElapsedTicks(state.entityId, state.animElapsedTicks);
         if (state.animId != ElaraEntity.ANIM_NONE && state.animDuration > 0.0f) {
-            float t = MathHelper.clamp(state.animElapsedTicks / state.animDuration, 0.0f, 1.0f);
+            float t = MathHelper.clamp(effectiveElapsed / state.animDuration, 0.0f, 1.0f);
             if (t < 1.0f) {
                 float env = envelope(t, 0.14f, 0.22f);
+                combatAnimActive = isCombatAnim(state.animId);
                 switch (state.animId) {
                     // ---- Form 1: Elegant Celestial Mage (ZERO spinning!) ----
                     case ElaraEntity.ANIM_F1_1A -> animF1MageFlick(t, env);
@@ -131,6 +137,10 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_F1_ZEROG -> animF1ZeroGLift(t, env);
                     case ElaraEntity.ANIM_F1_VORTEX -> animF1GravityPull(t, env);
                     case ElaraEntity.ANIM_F1_COUNTER_SLAM -> animF1RepulsePulse(t, env);
+                    case ElaraEntity.ANIM_INTRO_STARFALL -> animIntroStarfall(t, env);
+                    case ElaraEntity.ANIM_F1_PRISM_MIRROR -> animF1PrismMirror(t, env);
+                    case ElaraEntity.ANIM_F1_BUTTERFLY_WALTZ -> animF1ButterflyWaltz(t, env);
+                    case ElaraEntity.ANIM_F1_HEAVY_FORTE -> animF1HeavyForte(t, env);
                     // ---- Form 2: Violent Astral Sovereign ----
                     case ElaraEntity.ANIM_ULT_AWAKEN -> animAstralAscension(t, env);
                     case ElaraEntity.ANIM_F2_1A -> animF2DaggerFan(t, env);
@@ -142,9 +152,21 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_F2_METEOR_RAIN -> animF2MeteorRain(t, env);
                     case ElaraEntity.ANIM_F2_WALTZ -> { animF2ExclusiveWaltz(t, env); fullSpinActive = true; }
                     case ElaraEntity.ANIM_F2_SKILL -> animF2AstralJudgment(t, env);
+                    case ElaraEntity.ANIM_F2_DIMENSION_RIFT -> animF2DimensionRift(t, env);
+                    case ElaraEntity.ANIM_F2_STAR_DOMAIN -> animF2StarDomain(t, env);
+                    case ElaraEntity.ANIM_F2_PLUNGE_BREAKER -> animF2PlungeBreaker(t, env);
                     case ElaraEntity.ANIM_DODGE_DASH -> animCelestialBlink(t, env);
                     case ElaraEntity.ANIM_F2_COUNTER -> animF2FlankCounter(t, env);
                     case ElaraEntity.ANIM_F2_TELEPORT_CAST -> animF2TeleportCast(t, env);
+                    // ---- Wuthering Waves-Inspired Showpiece Idles ----
+                    case ElaraEntity.ANIM_IDLE_BUTTERFLY_PERCH -> animIdleButterflyPerch(t, env, age);
+                    case ElaraEntity.ANIM_IDLE_ASTROLABE_WEAVE -> animIdleAstrolabeWeave(t, env, age);
+                    case ElaraEntity.ANIM_IDLE_PIANO_AIR -> animIdlePianoAir(t, env, age);
+                    case ElaraEntity.ANIM_IDLE_PRISM_PLAY -> animIdlePrismPlay(t, env, age);
+                    case ElaraEntity.ANIM_IDLE_STAR_CATCH -> animIdleStarCatch(t, env, age);
+                    case ElaraEntity.ANIM_IDLE_HAIR_BREEZE -> animIdleHairBreeze(t, env);
+                    case ElaraEntity.ANIM_IDLE_HUM_SWAY -> animIdleHumSway(env, age);
+                    case ElaraEntity.ANIM_IDLE_F2_MEDITATE -> animIdleF2Meditate(env, age);
                     // ---- Galgame & Intimate Companion Immersion Animations ----
                     case ElaraEntity.ANIM_UNDERWATER_KISS -> animUnderwaterKiss(t, env, age);
                     case ElaraEntity.ANIM_GOODNIGHT_KISS -> animGoodnightKiss(t, env);
@@ -195,9 +217,66 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             }
         }
 
+        // Apply subtle tactile hitstop impact micro-tremor during freeze frames!
+        float tremor = ElaraPoseBlender.hitstopTremor(state.entityId);
+        if (Math.abs(tremor) > 1e-4f) {
+            this.body.roll += tremor * 0.55f;
+            this.rightArm.pitch += tremor;
+            this.leftArm.pitch -= tremor * 0.7f;
+        }
+
+        // EntityStudio-style AlphaBlend inertial cross-fading (skipped during 360° spins & GUI preview)
+        if (state.entityId > 0 && !fullSpinActive && !state.cuddleSleeping && !state.lapSitting
+                && state.idlePosture == ElaraEntity.POSTURE_NONE) {
+            ElaraPoseBlender.PoseSnapshot targetPose = captureCurrentPose();
+            ElaraPoseBlender.PoseSnapshot blendedPose = new ElaraPoseBlender.PoseSnapshot();
+            ElaraPoseBlender.applyInertialBlend(state.entityId, state.animId, state.animStartAge, combatAnimActive, targetPose, blendedPose);
+            applyPoseAngles(blendedPose);
+        }
+
         if (!state.isInSneakingPose) {
             syncJointsToBody(state, fullSpinActive);
         }
+    }
+
+    /** Applies a captured frozen skeletal pose snapshot for rendering luminous 3D Afterimage Ghosts! */
+    public void applyFrozenGhostPose(ElaraPoseBlender.PoseSnapshot snap) {
+        if (snap == null) return;
+        this.head.originX = 0f; this.head.originY = 0f; this.head.originZ = 0f;
+        this.body.originX = 0f; this.body.originY = 0f; this.body.originZ = 0f;
+        applyPoseAngles(snap);
+        attachLimbToBody(this.rightLeg, -1.9f, 12.0f);
+        attachLimbToBody(this.leftLeg,   1.9f, 12.0f);
+        attachLimbToBody(this.rightArm, -5.0f,  2.0f);
+        attachLimbToBody(this.leftArm,   5.0f,  2.0f);
+        onGhostPoseSynced();
+    }
+
+    private void onGhostPoseSynced() {}
+
+    private ElaraPoseBlender.PoseSnapshot captureCurrentPose() {
+        ElaraPoseBlender.PoseSnapshot s = new ElaraPoseBlender.PoseSnapshot();
+        s.headPitch = this.head.pitch; s.headYaw = this.head.yaw; s.headRoll = this.head.roll;
+        s.bodyPitch = this.body.pitch; s.bodyYaw = this.body.yaw; s.bodyRoll = this.body.roll;
+        s.rightArmPitch = this.rightArm.pitch; s.rightArmYaw = this.rightArm.yaw; s.rightArmRoll = this.rightArm.roll;
+        s.leftArmPitch  = this.leftArm.pitch;  s.leftArmYaw  = this.leftArm.yaw;  s.leftArmRoll  = this.leftArm.roll;
+        s.rightLegPitch = this.rightLeg.pitch; s.rightLegYaw = this.rightLeg.yaw; s.rightLegRoll = this.rightLeg.roll;
+        s.leftLegPitch  = this.leftLeg.pitch;  s.leftLegYaw  = this.leftLeg.yaw;  s.leftLegRoll  = this.leftLeg.roll;
+        return s;
+    }
+
+    private void applyPoseAngles(ElaraPoseBlender.PoseSnapshot s) {
+        this.head.pitch = s.headPitch; this.head.yaw = s.headYaw; this.head.roll = s.headRoll;
+        this.body.pitch = s.bodyPitch; this.body.yaw = s.bodyYaw; this.body.roll = s.bodyRoll;
+        this.rightArm.pitch = s.rightArmPitch; this.rightArm.yaw = s.rightArmYaw; this.rightArm.roll = s.rightArmRoll;
+        this.leftArm.pitch  = s.leftArmPitch;  this.leftArm.yaw  = s.leftArmYaw;  this.leftArm.roll  = s.leftArmRoll;
+        this.rightLeg.pitch = s.rightLegPitch; this.rightLeg.yaw = s.rightLegYaw; this.rightLeg.roll = s.rightLegRoll;
+        this.leftLeg.pitch  = s.leftLegPitch;  this.leftLeg.yaw  = s.leftLegYaw;  this.leftLeg.roll  = s.leftLegRoll;
+    }
+
+    private static boolean isCombatAnim(int id) {
+        return (id >= ElaraEntity.ANIM_F1_1A && id <= ElaraEntity.ANIM_F2_METEOR_RAIN)
+            || (id >= ElaraEntity.ANIM_INTRO_STARFALL && id <= ElaraEntity.ANIM_F2_PLUNGE_BREAKER);
     }
 
     private void syncJointsToBody(ElaraRenderState state, boolean fullSpinActive) {
@@ -1160,6 +1239,258 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.body.roll += sway * 4.2f * DEG * env;
         this.head.roll -= sway * 5.5f * DEG * env;
         this.head.yaw  += MathHelper.sin(age * 0.05f) * 14f * DEG * env;
+    }
+
+    // ==================== WUTHERING WAVES COMBAT SKILLS ====================
+
+    /** Intro Skill (变奏登场 ·「晨星变奏」): Poised sweeping arrival flourish with crisp wrist open &amp; slight lean! */
+    private void animIntroStarfall(float t, float env) {
+        float snap = ElaraCurves.eval(ElaraCurves.BlendOption.WHIP_SNAP, t);
+        blendRightArm(MathHelper.lerp(snap, -124f, -68f) * DEG, MathHelper.lerp(snap, 28f, -44f) * DEG, MathHelper.lerp(snap, 10f, 54f) * DEG, env);
+        blendLeftArm(MathHelper.lerp(snap, -42f, -58f) * DEG, MathHelper.lerp(snap, -10f, 26f) * DEG, MathHelper.lerp(snap, -16f, -32f) * DEG, env);
+        this.body.yaw   += MathHelper.lerp(snap, -22f, 18f) * DEG * env;
+        this.body.pitch += MathHelper.lerp(snap, 10f, -3f) * DEG * env;
+        this.head.roll  += 6f * MathHelper.sin(t * (float) Math.PI) * DEG * env;
+    }
+
+    /** Form 1 Skill 4 (折光星镜 — Phoebe): Draws an octagonal prism frame in front -> crisp twin-palm snap outward! */
+    private void animF1PrismMirror(float t, float env) {
+        if (t < 0.42f) {
+            float frame = easeOutCubic(t / 0.42f);
+            blendRightArm(MathHelper.lerp(frame, -44f, -94f) * DEG, MathHelper.lerp(frame, 10f, 24f) * DEG, MathHelper.lerp(frame, 8f, 26f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(frame, -44f, -94f) * DEG, MathHelper.lerp(frame, -10f, -24f) * DEG, MathHelper.lerp(frame, -8f, -26f) * DEG, env);
+            this.body.pitch -= 4f * frame * DEG * env;
+            this.head.roll  += 5f * frame * DEG * env;
+        } else {
+            float snap = ElaraCurves.eval(ElaraCurves.BlendOption.BACK_OUT, MathHelper.clamp((t - 0.42f) / 0.48f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(snap, -94f, -78f) * DEG, MathHelper.lerp(snap, 24f, -48f) * DEG, MathHelper.lerp(snap, 26f, 52f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(snap, -94f, -78f) * DEG, MathHelper.lerp(snap, -24f, 48f) * DEG, MathHelper.lerp(snap, -26f, -52f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(snap, -4f, 6f) * DEG * env;
+        }
+    }
+
+    /** Form 1 Skill 5 (星蝶徊光 — Shorekeeper): Graceful curved conductor arc releasing fluttering starlight butterflies! */
+    private void animF1ButterflyWaltz(float t, float env) {
+        float flow = ElaraCurves.eval(ElaraCurves.BlendOption.CUBIC_IN_OUT, t);
+        float arc = MathHelper.sin(t * (float) Math.PI);
+        blendRightArm(MathHelper.lerp(flow, -36f, -126f) * DEG, MathHelper.lerp(flow, 32f, -38f) * DEG, MathHelper.lerp(flow, 8f, 44f) * DEG, env);
+        blendLeftArm(MathHelper.lerp(flow, -68f, -44f) * DEG, MathHelper.lerp(flow, -18f, 22f) * DEG, MathHelper.lerp(flow, -18f, -42f) * DEG, env);
+        this.body.yaw   += MathHelper.lerp(flow, -18f, 20f) * DEG * env;
+        this.body.roll  += arc * 7f * DEG * env;
+        this.body.pitch -= arc * 5f * DEG * env;
+        this.head.roll  -= arc * 8f * DEG * env;
+    }
+
+    /** Form 1 Full-Forte (满回路·星枢裁决): Gathers starlight to heart -> decisive double-hand beam release! */
+    private void animF1HeavyForte(float t, float env) {
+        if (t < 0.36f) {
+            float gather = easeOutCubic(t / 0.36f);
+            blendRightArm(MathHelper.lerp(gather, -40f, -112f) * DEG, MathHelper.lerp(gather, 10f, 34f) * DEG, 12f * DEG, env);
+            blendLeftArm(MathHelper.lerp(gather, -40f, -112f) * DEG, MathHelper.lerp(gather, -10f, -34f) * DEG, -12f * DEG, env);
+            this.body.pitch -= 7f * gather * DEG * env;
+        } else {
+            float fire = ElaraCurves.eval(ElaraCurves.BlendOption.EXP_OUT, MathHelper.clamp((t - 0.36f) / 0.56f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(fire, -112f, -88f) * DEG, MathHelper.lerp(fire, 34f, -12f) * DEG, MathHelper.lerp(fire, 12f, 24f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(fire, -112f, -88f) * DEG, MathHelper.lerp(fire, -34f, 12f) * DEG, MathHelper.lerp(fire, -12f, -24f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(fire, -7f, 8f) * DEG * env;
+            blendLegs(-12f * fire * DEG, 16f * fire * DEG, env * 0.65f);
+        }
+    }
+
+    /** Form 2 Skill F (裂穹星斩 — Jinhsi × Cartethyia): Twin lightning cross-cuts -> poised sovereign finger-snap detonation! */
+    private void animF2DimensionRift(float t, float env) {
+        if (t < 0.32f) {
+            float s1 = ElaraCurves.eval(ElaraCurves.BlendOption.WHIP_SNAP, t / 0.32f);
+            blendRightArm(MathHelper.lerp(s1, -152f, -20f) * DEG, MathHelper.lerp(s1, -36f, 52f) * DEG, MathHelper.lerp(s1, 40f, -12f) * DEG, env);
+            blendLeftArm(-26f * DEG, 14f * DEG, -52f * DEG, env);
+            this.body.yaw  += MathHelper.lerp(s1, -32f, 30f) * DEG * env;
+            this.body.roll += 9f * MathHelper.sin((t / 0.32f) * (float) Math.PI) * DEG * env;
+        } else if (t < 0.64f) {
+            float s2 = ElaraCurves.eval(ElaraCurves.BlendOption.WHIP_SNAP, (t - 0.32f) / 0.32f);
+            blendRightArm(-36f * DEG, -24f * DEG, 56f * DEG, env);
+            blendLeftArm(MathHelper.lerp(s2, -148f, -18f) * DEG, MathHelper.lerp(s2, 36f, -52f) * DEG, MathHelper.lerp(s2, -40f, 14f) * DEG, env);
+            this.body.yaw  += MathHelper.lerp(s2, 30f, -30f) * DEG * env;
+            this.body.roll -= 9f * MathHelper.sin(((t - 0.32f) / 0.32f) * (float) Math.PI) * DEG * env;
+        } else {
+            // Poised sovereign snap detonating all 3 spatial rifts at once!
+            float snap = ElaraCurves.eval(ElaraCurves.BlendOption.BACK_OUT, MathHelper.clamp((t - 0.64f) / 0.30f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(snap, -36f, -118f) * DEG, MathHelper.lerp(snap, -24f, -12f) * DEG, MathHelper.lerp(snap, 56f, 22f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(snap, -18f, -30f) * DEG, 22f * DEG, -58f * DEG, env);
+            this.body.yaw   += MathHelper.lerp(snap, -30f, 12f) * DEG * env;
+            this.body.pitch -= 6f * snap * DEG * env;
+            this.head.roll  += 10f * snap * DEG * env;
+        }
+        blendLegs(10f * DEG, 34f * DEG, env * 0.85f);
+    }
+
+    /** Form 2 Resonance Liberation (星海终末域 — Shorekeeper × Jinhsi): Serene Zero-G ascension -> sweeping sovereign decree! */
+    private void animF2StarDomain(float t, float env) {
+        if (t < 0.44f) {
+            float rise = easeOutCubic(t / 0.44f);
+            blendRightArm(MathHelper.lerp(rise, -30f, -142f) * DEG, -26f * rise * DEG, MathHelper.lerp(rise, 24f, 64f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(rise, -30f, -138f) * DEG, 26f * rise * DEG, MathHelper.lerp(rise, -24f, -64f) * DEG, env);
+            this.body.pitch -= 12f * rise * DEG * env;
+            this.head.pitch -= 16f * rise * DEG * env;
+            blendLegs(6f * rise * DEG, 38f * rise * DEG, env * 0.9f);
+        } else {
+            float decree = ElaraCurves.eval(ElaraCurves.BlendOption.WHIP_SNAP, MathHelper.clamp((t - 0.44f) / 0.50f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(decree, -142f, -48f) * DEG, MathHelper.lerp(decree, -26f, 26f) * DEG, MathHelper.lerp(decree, 64f, 22f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(decree, -138f, -72f) * DEG, MathHelper.lerp(decree, 26f, -32f) * DEG, MathHelper.lerp(decree, -64f, -52f) * DEG, env);
+            this.body.yaw   += MathHelper.lerp(decree, -18f, 24f) * DEG * env;
+            this.body.pitch += MathHelper.lerp(decree, -12f, 12f) * DEG * env;
+            blendLegs(-8f * decree * DEG, 24f * decree * DEG, env * 0.8f);
+        }
+    }
+
+    /** Form 2 Skill G (陨星裂地斩): High aerial tuck -> ferocious vertical plunge strike slamming the earth! */
+    private void animF2PlungeBreaker(float t, float env) {
+        if (t < 0.30f) {
+            float tuck = easeOutCubic(t / 0.30f);
+            blendRightArm(MathHelper.lerp(tuck, -40f, -168f) * DEG, 12f * tuck * DEG, 22f * tuck * DEG, env);
+            blendLeftArm(MathHelper.lerp(tuck, -40f, -164f) * DEG, -12f * tuck * DEG, -22f * tuck * DEG, env);
+            this.body.pitch -= 12f * tuck * DEG * env;
+            blendLegs(-28f * tuck * DEG, 24f * tuck * DEG, env * 0.85f);
+        } else {
+            float dive = ElaraCurves.eval(ElaraCurves.BlendOption.BACK_OUT, MathHelper.clamp((t - 0.30f) / 0.45f, 0f, 1f));
+            blendRightArm(MathHelper.lerp(dive, -168f, -18f) * DEG, MathHelper.lerp(dive, 12f, 24f) * DEG, MathHelper.lerp(dive, 22f, 34f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(dive, -164f, -18f) * DEG, MathHelper.lerp(dive, -12f, -24f) * DEG, MathHelper.lerp(dive, -22f, -34f) * DEG, env);
+            this.body.pitch += MathHelper.lerp(dive, -12f, 18f) * DEG * env;
+            blendLegs(-18f * dive * DEG, 22f * dive * DEG, env * 0.85f);
+        }
+    }
+
+    // ==================== WUTHERING WAVES SHOWPIECE IDLE ANIMATIONS ====================
+
+    /** Idle 1 (指尖栖蝶 — Shorekeeper): Gently lifts palm to let a 3D Starlight Butterfly perch &amp; follows it with her eyes! */
+    private void animIdleButterflyPerch(float t, float env, float age) {
+        float hover = MathHelper.sin(age * 0.14f);
+        if (t < 0.25f) {
+            float a = easeOutCubic(t / 0.25f);
+            blendRightArm(MathHelper.lerp(a, -14f, -84f) * DEG, MathHelper.lerp(a, 0f, 18f) * DEG, MathHelper.lerp(a, 8f, 16f) * DEG, env);
+            blendLeftArm(-22f * a * DEG, -14f * a * DEG, -12f * a * DEG, env);
+            this.head.pitch += 6f * a * DEG * env;
+            this.head.roll  += 10f * a * DEG * env;
+        } else if (t < 0.78f) {
+            float watch = MathHelper.sin(((t - 0.25f) / 0.53f) * (float) Math.PI * 2.0f);
+            blendRightArm((-84f + hover * 3.5f) * DEG, (18f + watch * 8f) * DEG, (16f + hover * 2f) * DEG, env);
+            blendLeftArm((-24f - hover * 2f) * DEG, -16f * DEG, -14f * DEG, env);
+            this.body.roll  += watch * 2.8f * DEG * env;
+            this.head.yaw   += (-8f + watch * 10f) * DEG * env;
+            this.head.pitch += (5f - Math.abs(watch) * 4f) * DEG * env;
+            this.head.roll  += (11f + watch * 4f) * DEG * env;
+        } else {
+            // Soft upward gaze & farewell wave as butterfly ascends into the sky!
+            float bye = easeOutCubic((t - 0.78f) / 0.22f);
+            blendRightArm(MathHelper.lerp(bye, -84f, -112f) * DEG, MathHelper.lerp(bye, 18f, -10f) * DEG, 20f * DEG, env);
+            blendLeftArm(-18f * DEG, -12f * DEG, -12f * DEG, env);
+            this.head.pitch += MathHelper.lerp(bye, 5f, -14f) * DEG * env;
+            this.head.roll  += MathHelper.lerp(bye, 11f, 4f) * DEG * env;
+        }
+    }
+
+    /** Idle 2 (掌心星轨 — Shorekeeper/Phoebe): Cups palms together -> slowly unfurls a rotating miniature Astrolabe! */
+    private void animIdleAstrolabeWeave(float t, float env, float age) {
+        float breath = MathHelper.sin(age * 0.11f);
+        if (t < 0.34f) {
+            float open = easeInOutSine(t / 0.34f);
+            blendRightArm(MathHelper.lerp(open, -44f, -72f) * DEG, MathHelper.lerp(open, 28f, -14f) * DEG, MathHelper.lerp(open, 4f, 28f) * DEG, env);
+            blendLeftArm(MathHelper.lerp(open, -44f, -72f) * DEG, MathHelper.lerp(open, -28f, 14f) * DEG, MathHelper.lerp(open, -4f, -28f) * DEG, env);
+            this.head.pitch += 10f * open * DEG * env;
+        } else {
+            float spin = MathHelper.sin(((t - 0.34f) / 0.66f) * (float) Math.PI * 2.0f);
+            blendRightArm((-72f + spin * 10f) * DEG, (-14f + spin * 16f) * DEG, (28f + breath * 3f) * DEG, env);
+            blendLeftArm((-72f - spin * 8f) * DEG, (14f - spin * 12f) * DEG, (-28f - breath * 3f) * DEG, env);
+            this.body.yaw   += spin * 7f * DEG * env;
+            this.head.pitch += (10f + breath * 2f) * DEG * env;
+            this.head.roll  += (6f + spin * 5f) * DEG * env;
+        }
+    }
+
+    /** Idle 3 (星键轻奏 — Shorekeeper): Gracefully plays invisible floating starlight piano keys in mid-air! */
+    private void animIdlePianoAir(float t, float env, float age) {
+        float rTap = MathHelper.sin(age * 0.42f);
+        float lTap = MathHelper.sin(age * 0.42f + 1.9f);
+        float sway = MathHelper.sin(age * 0.11f);
+        blendRightArm((-64f + rTap * 8f) * DEG, (10f + sway * 12f) * DEG, (10f + rTap * 5f) * DEG, env);
+        blendLeftArm((-64f + lTap * 8f) * DEG, (-10f + sway * 12f) * DEG, (-10f - lTap * 5f) * DEG, env);
+        this.body.roll  += sway * 4.5f * DEG * env;
+        this.body.pitch += (4f + Math.abs(sway) * 2f) * DEG * env;
+        this.head.roll  += (-sway * 8f) * DEG * env;
+        this.head.pitch += (10f + MathHelper.sin(age * 0.21f) * 3f) * DEG * env;
+    }
+
+    /** Idle 4 (折光戏法 — Phoebe): Playfully frames &amp; rotates a tiny light prism between both palms! */
+    private void animIdlePrismPlay(float t, float env, float age) {
+        float tilt = MathHelper.sin(t * (float) Math.PI * 2.0f);
+        blendRightArm((-82f + tilt * 12f) * DEG, (20f - tilt * 10f) * DEG, (14f + tilt * 8f) * DEG, env);
+        blendLeftArm((-82f - tilt * 12f) * DEG, (-20f - tilt * 10f) * DEG, (-14f + tilt * 8f) * DEG, env);
+        this.body.roll  += tilt * 4.5f * DEG * env;
+        this.head.roll  += (10f + tilt * 10f) * DEG * env;
+        this.head.pitch += 8f * DEG * env;
+    }
+
+    /** Idle 5 (轻踏星辉 — Jinhsi/Carlotta): One hand poised behind back, right palm gently catches falling starlight -> brings to heart! */
+    private void animIdleStarCatch(float t, float env, float age) {
+        if (t < 0.56f) {
+            float reach = easeInOutSine(t / 0.56f);
+            blendRightArm(MathHelper.lerp(reach, -24f, -132f) * DEG, MathHelper.lerp(reach, 0f, -10f) * DEG, 18f * reach * DEG, env);
+            blendLeftArm(18f * reach * DEG, -18f * reach * DEG, -14f * reach * DEG, env);
+            this.body.pitch -= 5f * reach * DEG * env;
+            this.head.pitch -= 16f * reach * DEG * env;
+            this.head.roll  += 8f * reach * DEG * env;
+        } else {
+            float hold = easeInOutSine((t - 0.56f) / 0.44f);
+            blendRightArm(MathHelper.lerp(hold, -132f, -66f) * DEG, MathHelper.lerp(hold, -10f, 34f) * DEG, MathHelper.lerp(hold, 18f, 8f) * DEG, env);
+            blendLeftArm(16f * DEG, -16f * DEG, -12f * DEG, env);
+            this.body.pitch += MathHelper.lerp(hold, -5f, 3f) * DEG * env;
+            this.head.pitch += MathHelper.lerp(hold, -16f, 6f) * DEG * env;
+            this.head.roll  += MathHelper.lerp(hold, 8f, -6f) * DEG * env;
+        }
+    }
+
+    /** Idle 6 (拂发听风 — Wuthering Waves maiden idle): Raises hand gracefully to tuck stray hair behind her ear in the breeze! */
+    private void animIdleHairBreeze(float t, float env) {
+        if (t < 0.35f) {
+            float lift = easeOutCubic(t / 0.35f);
+            blendRightArm(MathHelper.lerp(lift, -18f, -118f) * DEG, MathHelper.lerp(lift, 0f, 22f) * DEG, MathHelper.lerp(lift, 6f, 20f) * DEG, env);
+            blendLeftArm(-14f * lift * DEG, -8f * DEG, -10f * DEG, env * 0.8f);
+            this.head.roll  += 11f * lift * DEG * env;
+            this.head.yaw   -= 8f * lift * DEG * env;
+        } else if (t < 0.72f) {
+            float brush = MathHelper.sin(((t - 0.35f) / 0.37f) * (float) Math.PI);
+            blendRightArm((-118f - brush * 8f) * DEG, (22f - brush * 14f) * DEG, (20f + brush * 10f) * DEG, env);
+            blendLeftArm(-14f * DEG, -8f * DEG, -10f * DEG, env * 0.8f);
+            this.head.roll  += (11f + brush * 5f) * DEG * env;
+            this.head.yaw   -= (8f - brush * 6f) * DEG * env;
+        } else {
+            float rel = easeOutCubic((t - 0.72f) / 0.28f);
+            blendRightArm(MathHelper.lerp(rel, -118f, -18f) * DEG, MathHelper.lerp(rel, 22f, 0f) * DEG, MathHelper.lerp(rel, 20f, 6f) * DEG, env);
+            this.head.roll  += MathHelper.lerp(rel, 11f, 0f) * DEG * env;
+        }
+    }
+
+    /** Idle 7 (轻哼摇曳): Soft rhythmic swaying melody idle with gentle head-bobs &amp; relaxed clasped wrists! */
+    private void animIdleHumSway(float env, float age) {
+        float sway = MathHelper.sin(age * 0.13f);
+        float bob = Math.abs(MathHelper.sin(age * 0.26f));
+        blendRightArm((-34f - bob * 4f) * DEG, 22f * DEG, (10f + sway * 5f) * DEG, env);
+        blendLeftArm((-34f - bob * 4f) * DEG, -22f * DEG, (-10f + sway * 5f) * DEG, env);
+        this.body.roll  += sway * 5.0f * DEG * env;
+        this.head.roll  -= sway * 9.0f * DEG * env;
+        this.head.pitch += (bob * 4.5f - 2f) * DEG * env;
+    }
+
+    /** Idle 8 (二形态·星穹静浮 — Form 2 Floating Sovereign Meditation): Weightless asymmetric hover with poised open palms! */
+    private void animIdleF2Meditate(float env, float age) {
+        float breath = MathHelper.sin(age * 0.09f);
+        float sway = MathHelper.sin(age * 0.06f);
+        blendRightArm((-36f + breath * 5f) * DEG, -14f * DEG, (44f + sway * 5f) * DEG, env);
+        blendLeftArm((-36f - breath * 5f) * DEG, 14f * DEG, (-44f + sway * 5f) * DEG, env);
+        this.body.pitch -= (4f + breath * 1.5f) * DEG * env;
+        this.body.roll  += sway * 3.2f * DEG * env;
+        this.head.pitch += (-6f + breath * 2f) * DEG * env;
+        this.head.roll  += sway * 5f * DEG * env;
+        blendLegs((-22f + breath * 3f) * DEG, (24f - breath * 3f) * DEG, env * 0.85f);
     }
 
     private void blendRightArm(float pitch, float yaw, float roll, float alpha) {

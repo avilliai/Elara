@@ -14,9 +14,11 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
+import net.minecraft.util.math.Vec3d;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import xyz.apollodorus.elara.ElaraMod;
+import xyz.apollodorus.elara.client.vfx.ElaraVfxEngine;
 import xyz.apollodorus.elara.entity.ArcaneGrimoireEntity;
 
 /**
@@ -70,6 +72,16 @@ public class ArcaneGrimoireEntityRenderer extends EntityRenderer<ArcaneGrimoireE
         state.bankRollDeg = MathHelper.lerp(tickDelta, entity.prevBankRollDeg, entity.bankRollDeg);
         state.scaleAnim = MathHelper.lerp(tickDelta, entity.prevScaleAnim, entity.scaleAnim);
         state.flurry = MathHelper.lerp(tickDelta, entity.prevFlurryVisual, entity.flurryVisual);
+        // Feed live swooping grimoire position into Elara's Photon-style AraTrail ribbon renderer!
+        int ownerId = entity.getOwnerEntityId();
+        if (ownerId > 0 && state.scaleAnim > 0.25f && (state.formTwo || state.flurry > 0.22f)) {
+            Vec3d gp = entity.getLerpedPos(tickDelta);
+            int col = state.formTwo
+                ? ((state.slotIndex & 1) == 0 ? ElaraVfxEngine.STAR_GOLD : ElaraVfxEngine.CYAN_GLOW)
+                : ElaraVfxEngine.ICE_BLUE;
+            ElaraVfxEngine.recordTrailPoint(ownerId, 100 + state.slotIndex, gp.x, gp.y + 0.24, gp.z,
+                col, state.formTwo ? 0.24f : 0.18f, state.formTwo ? 0.34f : 0.26f);
+        }
     }
 
     @Override

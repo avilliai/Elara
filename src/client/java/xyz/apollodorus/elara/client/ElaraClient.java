@@ -21,10 +21,12 @@ import xyz.apollodorus.elara.client.tts.TtsClient;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ElaraEntities;
 import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.client.vfx.ClientVfxDispatcher;
 import xyz.apollodorus.elara.net.CinematicPayload;
 import xyz.apollodorus.elara.net.InteractPromptPayload;
 import xyz.apollodorus.elara.net.SpeechPayload;
 import xyz.apollodorus.elara.net.TaskQueueSyncPayload;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 
 /** Client entrypoint: entity &amp; custom skin rendering, speech bubbles, and Breeze TTS playback. */
 public class ElaraClient implements ClientModInitializer {
@@ -79,6 +81,9 @@ public class ElaraClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(InteractPromptPayload.ID, (payload, context) ->
             context.client().execute(() -> ClientCinematicController.handlePrompt(payload)));
+
+        ClientPlayNetworking.registerGlobalReceiver(VfxEventPayload.ID, (payload, context) ->
+            context.client().execute(() -> ClientVfxDispatcher.handle(payload)));
 
         // Hands-free hand-holding autopilot tick (smooth walking + auto-step/jump while Elara leads you!)
         ClientTickEvents.END_CLIENT_TICK.register(ClientCinematicController::tickHandHoldAutopilot);

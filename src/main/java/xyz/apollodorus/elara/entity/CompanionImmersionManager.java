@@ -39,12 +39,15 @@ import xyz.apollodorus.elara.ai.DynamicCompanionLines;
 import xyz.apollodorus.elara.ai.MemoryStore;
 import xyz.apollodorus.elara.ai.OfflineLineBank;
 import xyz.apollodorus.elara.ai.SpeechBus;
+import xyz.apollodorus.elara.combat.AstralAbilities;
 import xyz.apollodorus.elara.combat.ElaraCombatEngine;
+import xyz.apollodorus.elara.combat.StarlightAbilities;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.work.PathAssist;
 import xyz.apollodorus.elara.entity.work.WorkUtil;
 import xyz.apollodorus.elara.net.CinematicPayload;
 import xyz.apollodorus.elara.net.InteractPromptPayload;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 import xyz.apollodorus.elara.platform.ElaraPlatform;
 
 import java.util.ArrayList;
@@ -117,6 +120,8 @@ public final class CompanionImmersionManager {
     private static final long BEHIND_TEASE_COOLDOWN_TICKS = 320L;
     /** Built-in cooldown after finishing a cozy home/idle living scene (12s). */
     private static final long COZY_IDLE_COOLDOWN_TICKS = 240L;
+    /** Dedicated cooldown between book-reading sessions so she varies idles naturally instead of reading constantly (80s). */
+    private static final long BOOK_READ_COOLDOWN_TICKS = 1600L;
     /** Built-in cooldown between reunion catch-up waves so sprinting around never spams greetings (90s). */
     private static final long REUNION_WAVE_COOLDOWN_TICKS = 1800L;
     /** Temporary smooth 1-block auto-step modifier while Elara leads the player hand-in-hand (hands-free walking!). */
@@ -180,6 +185,10 @@ public final class CompanionImmersionManager {
         boolean wasThundering = false;
         boolean wasInRain = false;
         int idleCycleIndex = 0;
+        int lastIdleShowpiece = -1;
+        long lastBookReadTick = Long.MIN_VALUE / 2;
+        long lastForm2IdleTick = Long.MIN_VALUE / 2;
+        final List<Integer> idleShowpieceDeck = new ArrayList<>();
         // Cozy Home / Idle Living Scene state
         boolean cozySettled = false;
         boolean cozyReadingOnBed = false;
@@ -660,6 +669,22 @@ public final class CompanionImmersionManager {
         // 7. Daily Interactive Moments (Mutual Gaze, Behind-Tease Prompt, Rain Shelter, Stargaze, Hunger Feed!)
         if (!inDanger && !sleepingNow && !hasWorkJob && !elara.isSleeping()) {
             tickDailyGalgameMoments(sw, elara, owner, s, now);
+        }
+
+        // 8. Form 2 Serene Floating Sovereign Idle (星穹静浮 — Wuthering Waves aerial meditation idle with 3D Astrolabe Halo!)
+        if (elara.isFormTwo() && elara.getTarget() == null && !hasWorkJob && elara.getAnimId() == ElaraEntity.ANIM_NONE
+                && elara.getNavigation().isIdle() && now - s.lastForm2IdleTick >= 220L
+                && elara.squaredDistanceTo(owner) <= 16.0 * 16.0) {
+            if (elara.getRandom().nextInt(38) == 0) {
+                s.lastForm2IdleTick = now;
+                elara.playAnim(ElaraEntity.ANIM_IDLE_F2_MEDITATE, 96);
+                Vec3d p = elara.getEntityPos();
+                VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                    elara.getId(), VfxEventPayload.VFX_MINI_RING,
+                    p.x, p.y - 0.12, p.z, p.x, p.y, p.z,
+                    0.95f, elara.getYaw(), AstralAbilities.STAR_GOLD, AstralAbilities.SAPPHIRE,
+                    VfxEventPayload.FLAG_FORM_TWO));
+            }
         }
     }
 
@@ -1518,11 +1543,13 @@ public final class CompanionImmersionManager {
         double rollChance = veryCloseToBed ? 0.16 : (atOwnHome ? 0.08 : 0.045);
         if (rng.nextDouble() > rollChance) return false;
 
+        boolean canReadBook = (now - s.lastBookReadTick) >= BOOK_READ_COOLDOWN_TICKS;
+
         if (atOwnHome) {
             int pick = rng.nextInt(100);
-            int duckCut = veryCloseToBed ? 44 : 32;
-            int napCut  = veryCloseToBed ? 74 : 54;
-            int bookCut = veryCloseToBed ? 86 : 72;
+            int duckCut = veryCloseToBed ? 46 : 36;
+            int napCut  = veryCloseToBed ? 76 : 60;
+            int bookCut = veryCloseToBed ? 84 : 70;
 
             if (pick < duckCut && nearBed != null) {
                 return beginHomeBedDuckSit(sw, elara, s, nearBed, now);
@@ -1530,20 +1557,21 @@ public final class CompanionImmersionManager {
             if (pick < napCut && nearBed != null) {
                 return beginHomeDayNap(sw, elara, s, nearBed, now);
             }
-            if (pick < bookCut) {
+            if (pick < bookCut && canReadBook) {
                 return beginIdleReadBook(sw, elara, s, now);
             }
             // Otherwise pick one of the cozy home furniture / garden living activities nearby!
             if (tryStartNearestCozySpot(sw, elara, s, elaraPos, true, now)) return true;
-            return beginIdleReadBook(sw, elara, s, now);
+            // Fallback to rich Wuthering Waves showpiece idle instead of always pulling out the book!
+            return triggerShowpieceIdle(sw, elara, s, now, false);
         }
 
-        // Outdoors / away from home (including villages!): casual Grimoire reading (65%) or smelling nearby flowers / campfire!
-        if (rng.nextInt(100) < 65) {
+        // Outdoors / away from home: prioritize nearby flowers/campfires & rich showpiece idles; book reading only ~14%!
+        if (tryStartNearestCozySpot(sw, elara, s, elaraPos, false, now)) return true;
+        if (canReadBook && rng.nextInt(100) < 14) {
             return beginIdleReadBook(sw, elara, s, now);
         }
-        if (tryStartNearestCozySpot(sw, elara, s, elaraPos, false, now)) return true;
-        return beginIdleReadBook(sw, elara, s, now);
+        return triggerShowpieceIdle(sw, elara, s, now, false);
     }
 
     private static boolean beginHomeBedDuckSit(ServerWorld sw, ElaraEntity elara, State s, BlockPos bedPos, long now) {
@@ -1554,7 +1582,8 @@ public final class CompanionImmersionManager {
         s.sceneDuration = 520 + elara.getRandom().nextInt(360); // 26~44s
         s.targetPos = headPos.toImmutable();
         s.cozySettled = false;
-        s.cozyReadingOnBed = elara.getRandom().nextBoolean(); // 50% cute 鸭子坐, 50% 鸭子坐看她的魔导书!
+        s.cozyReadingOnBed = (now - s.lastBookReadTick >= BOOK_READ_COOLDOWN_TICKS) && elara.getRandom().nextInt(4) == 0; // 25% duck-sit reading, 75% relaxed 鸭子坐!
+        if (s.cozyReadingOnBed) s.lastBookReadTick = now;
         s.cozyWalkTicks = 0;
         s.cozyExitSpot = null;
         s.cozySeatPos = null;
@@ -1578,6 +1607,7 @@ public final class CompanionImmersionManager {
     }
 
     private static boolean beginIdleReadBook(ServerWorld sw, ElaraEntity elara, State s, long now) {
+        s.lastBookReadTick = now;
         s.scene = Scene.IDLE_READ_BOOK;
         s.sceneStartTick = now;
         s.sceneDuration = 340 + elara.getRandom().nextInt(260); // 17~30s calm reading!
@@ -2215,18 +2245,109 @@ public final class CompanionImmersionManager {
             DynamicCompanionLines.speak(elara, "stargaze_moment", "晴朗的深夜满天繁星，你抬头指着星星和身旁的玩家轻声聊天");
         }
 
-        // E. Clean Natural Idle Cycle (enters full guarded IDLE_READ_BOOK scene or lazy stretch — never plays unguarded reading anim!)
+        // E. Rich Wuthering Waves-Inspired Standing Idle Showcase Rotation (anti-repeat shuffled deck, book reading strictly rate-limited!)
         if (elara.getAnimId() == ElaraEntity.ANIM_NONE && elara.getNavigation().isIdle()
-                && !elara.isTouchingWater() && distSq <= 12.0 * 12.0 && now - s.lastIdleMicroTick >= 220L) {
-            if (elara.getRandom().nextInt(65) == 0) {
-                s.lastIdleMicroTick = now;
-                if ((s.idleCycleIndex++ & 1) == 0) {
-                    beginIdleReadBook(sw, elara, s, now);
-                } else {
-                    elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 42);
-                }
+                && !elara.isTouchingWater() && distSq <= 12.0 * 12.0 && now - s.lastIdleMicroTick >= 150L) {
+            if (elara.getRandom().nextInt(42) == 0) {
+                triggerShowpieceIdle(sw, elara, s, now, true);
             }
         }
+    }
+
+    /**
+     * Triggers one of 9 varied Wuthering Waves-inspired idle animations (shuffled anti-repeat deck with live 3D VFX
+     * — Shorekeeper fingertip butterflies &amp; air starlight piano, Phoebe prism mirror play, palm astrolabe weave,
+     * starlight catch, breeze hair-tuck, gentle hum sway, lazy stretch, and rare rate-limited Grimoire reading!).
+     */
+    private static boolean triggerShowpieceIdle(ServerWorld sw, ElaraEntity elara, State s, long now, boolean allowRareBook) {
+        s.lastIdleMicroTick = now;
+        // Rare book-reading roll (~10%, strictly respecting 80s BOOK_READ_COOLDOWN_TICKS)
+        if (allowRareBook && (now - s.lastBookReadTick) >= BOOK_READ_COOLDOWN_TICKS
+                && elara.getRandom().nextInt(10) == 0) {
+            return beginIdleReadBook(sw, elara, s, now);
+        }
+        if (s.idleShowpieceDeck.isEmpty()) {
+            Collections.addAll(s.idleShowpieceDeck,
+                ElaraEntity.ANIM_IDLE_BUTTERFLY_PERCH,
+                ElaraEntity.ANIM_IDLE_ASTROLABE_WEAVE,
+                ElaraEntity.ANIM_IDLE_PIANO_AIR,
+                ElaraEntity.ANIM_IDLE_PRISM_PLAY,
+                ElaraEntity.ANIM_IDLE_STAR_CATCH,
+                ElaraEntity.ANIM_IDLE_HAIR_BREEZE,
+                ElaraEntity.ANIM_IDLE_HUM_SWAY,
+                ElaraEntity.ANIM_MORNING_STRETCH
+            );
+            Collections.shuffle(s.idleShowpieceDeck);
+            if (s.idleShowpieceDeck.get(0) == s.lastIdleShowpiece && s.idleShowpieceDeck.size() > 1) {
+                Collections.swap(s.idleShowpieceDeck, 0, s.idleShowpieceDeck.size() - 1);
+            }
+        }
+        int chosen = s.idleShowpieceDeck.remove(0);
+        s.lastIdleShowpiece = chosen;
+        Vec3d pos = elara.getEntityPos();
+        Vec3d fwd = elara.getRotationVector().multiply(1.0, 0.0, 1.0);
+        if (fwd.lengthSquared() < 1e-4) fwd = new Vec3d(0, 0, 1);
+        fwd = fwd.normalize();
+        Vec3d handFront = pos.add(fwd.multiply(0.68)).add(0, 1.28, 0);
+
+        switch (chosen) {
+            case ElaraEntity.ANIM_IDLE_BUTTERFLY_PERCH -> {
+                elara.playAnim(ElaraEntity.ANIM_IDLE_BUTTERFLY_PERCH, 86);
+                VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                    elara.getId(), VfxEventPayload.VFX_STAR_BUTTERFLIES,
+                    pos.x, pos.y + 1.15, pos.z,
+                    handFront.x, handFront.y + 0.25, handFront.z,
+                    0.55f, elara.getYaw(), StarlightAbilities.ICE_BLUE, StarlightAbilities.STAR_GOLD, 0));
+                ElaraCombatEngine.playSfx(sw, handFront.x, handFront.y, handFront.z,
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.45f, 1.85f);
+            }
+            case ElaraEntity.ANIM_IDLE_ASTROLABE_WEAVE -> {
+                elara.playAnim(ElaraEntity.ANIM_IDLE_ASTROLABE_WEAVE, 84);
+                VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                    elara.getId(), VfxEventPayload.VFX_MINI_RING,
+                    handFront.x, handFront.y - 0.10, handFront.z,
+                    handFront.x, handFront.y, handFront.z,
+                    0.46f, elara.getYaw(), StarlightAbilities.ICE_BLUE, StarlightAbilities.STAR_GOLD, 0));
+                ElaraCombatEngine.playSfx(sw, handFront.x, handFront.y, handFront.z,
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.40f, 1.65f);
+            }
+            case ElaraEntity.ANIM_IDLE_PIANO_AIR -> {
+                elara.playAnim(ElaraEntity.ANIM_IDLE_PIANO_AIR, 92);
+                // Delicate musical chime triad matching her floating fingertips!
+                float[] pitches = { 1.18f, 1.48f, 1.76f, 1.98f };
+                for (int i = 0; i < pitches.length; i++) {
+                    final float pitch = pitches[i];
+                    final int idx = i;
+                    xyz.apollodorus.elara.combat.AbilityManager.delay(sw, now + 8L + i * 14L, () -> {
+                        if (!elara.isAlive() || elara.getAnimId() != ElaraEntity.ANIM_IDLE_PIANO_AIR) return;
+                        Vec3d p = elara.getEntityPos().add(0, 1.25, 0);
+                        sw.spawnParticles(ParticleTypes.NOTE, p.x, p.y + 0.3, p.z, 1, 0.35, 0.15, 0.35, (idx * 0.18));
+                        sw.spawnParticles(ParticleTypes.END_ROD, p.x, p.y, p.z, 2, 0.35, 0.12, 0.35, 0.01);
+                        ElaraCombatEngine.playSfx(sw, p.x, p.y, p.z,
+                            SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.42f, pitch);
+                    });
+                }
+            }
+            case ElaraEntity.ANIM_IDLE_PRISM_PLAY -> {
+                elara.playAnim(ElaraEntity.ANIM_IDLE_PRISM_PLAY, 78);
+                sw.spawnParticles(ParticleTypes.END_ROD, handFront.x, handFront.y, handFront.z, 5, 0.22, 0.18, 0.22, 0.02);
+                ElaraCombatEngine.playSfx(sw, handFront.x, handFront.y, handFront.z,
+                    SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.42f, 1.72f);
+            }
+            case ElaraEntity.ANIM_IDLE_STAR_CATCH -> {
+                elara.playAnim(ElaraEntity.ANIM_IDLE_STAR_CATCH, 76);
+                sw.spawnParticles(new DustParticleEffect(StarlightAbilities.STAR_GOLD, 0.9f),
+                    handFront.x, handFront.y + 0.65, handFront.z, 8, 0.32, 0.35, 0.32, 0.01);
+                sw.spawnParticles(ParticleTypes.END_ROD, handFront.x, handFront.y + 0.55, handFront.z, 4, 0.25, 0.25, 0.25, 0.01);
+            }
+            case ElaraEntity.ANIM_IDLE_HAIR_BREEZE -> elara.playAnim(ElaraEntity.ANIM_IDLE_HAIR_BREEZE, 62);
+            case ElaraEntity.ANIM_IDLE_HUM_SWAY -> {
+                elara.playAnim(ElaraEntity.ANIM_IDLE_HUM_SWAY, 74);
+                sw.spawnParticles(ParticleTypes.NOTE, pos.x, pos.y + 1.9, pos.z, 2, 0.28, 0.12, 0.28, 0.3);
+            }
+            default -> elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 46);
+        }
+        return true;
     }
 
     private static ItemStack takeBestFoodFromBackpack(ElaraEntity elara) {

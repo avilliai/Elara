@@ -82,6 +82,9 @@ public class ElaraAttackGoal extends Goal {
         this.standFightUntil = 0;
         this.lastFormTwo = elara.isFormTwo();
         equipForForm(lastFormTwo);
+        if (elara.getEntityWorld() instanceof ServerWorld sw && target != null && target.isAlive()) {
+            ElaraCombatEngine.tryIntroStarfall(sw, elara, target);
+        }
     }
 
     @Override

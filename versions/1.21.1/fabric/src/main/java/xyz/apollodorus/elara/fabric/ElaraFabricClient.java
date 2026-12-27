@@ -22,6 +22,7 @@ import xyz.apollodorus.elara.net.CinematicPayload;
 import xyz.apollodorus.elara.net.InteractPromptPayload;
 import xyz.apollodorus.elara.net.SpeechPayload;
 import xyz.apollodorus.elara.net.TaskQueueSyncPayload;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 import xyz.apollodorus.elara.platform.ElaraPlatform;
 import xyz.apollodorus.elara.screen.ModScreens;
 
@@ -55,6 +56,8 @@ public final class ElaraFabricClient implements ClientModInitializer {
             ctx.client().execute(() -> ElaraClient.onCinematicPayload(payload)));
         ClientPlayNetworking.registerGlobalReceiver(InteractPromptPayload.ID, (payload, ctx) ->
             ctx.client().execute(() -> ElaraClient.onInteractPromptPayload(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(VfxEventPayload.ID, (payload, ctx) ->
+            ctx.client().execute(() -> ElaraClient.onVfxEventPayload(payload)));
 
         ClientTickEvents.END_CLIENT_TICK.register(ClientCinematicController::tickHandHoldAutopilot);
     }

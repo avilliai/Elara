@@ -25,6 +25,7 @@ import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.work.ItemAppraiser;
 import xyz.apollodorus.elara.item.ModItems;
 import xyz.apollodorus.elara.modpack.AccessoryBridge;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +48,7 @@ public final class ElaraCombatEngine {
     private static final Map<UUID, Long> LAST_SKILL = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> LAST_DASH  = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> LAST_INTERCEPT = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_INTRO_SKILL = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SKILL_ROTATION = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> ASCENSION_GRACE_UNTIL = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> TELEPORT_WINDUP_UNTIL = new ConcurrentHashMap<>();
@@ -145,6 +147,17 @@ public final class ElaraCombatEngine {
         elara.playAnim(formTwo ? ElaraEntity.ANIM_F2_COUNTER : ElaraEntity.ANIM_DODGE_DASH, formTwo ? 13 : 10);
 
         spawnStarAfterimage(sw, origin, formTwo);
+        // Wuthering Waves Perfect Dodge: 3D Frozen Skeletal Ghost Afterimage + Time-Dilation Halo + Cyan Rim Flash!
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_PERFECT_DODGE,
+            origin.x, origin.y, origin.z,
+            dest.x, dest.y, dest.z,
+            formTwo ? 1.15f : 0.95f, elara.getYaw(),
+            formTwo ? AstralAbilities.STAR_GOLD : StarlightAbilities.ICE_BLUE,
+            formTwo ? AstralAbilities.CYAN_GLOW : StarlightAbilities.CLOUD_WHT,
+            (formTwo ? VfxEventPayload.FLAG_FORM_TWO : 0)
+                | VfxEventPayload.FLAG_AFTERIMAGE | VfxEventPayload.FLAG_HITSTOP
+                | VfxEventPayload.FLAG_DODGE_FLASH | VfxEventPayload.FLAG_FOV_PUNCH));
         elara.getNavigation().stop();
         elara.requestTeleport(dest.x, dest.y, dest.z);
         StarlightAbilities.drawStarBeam(sw, origin.add(0, 1.0, 0), dest.add(0, 1.0, 0),
@@ -260,6 +273,12 @@ public final class ElaraCombatEngine {
 
             Vec3d depart = elara.getEntityPos();
             spawnStarAfterimage(sw, depart, true);
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_PERFECT_DODGE,
+                depart.x, depart.y, depart.z,
+                finalDest.x, finalDest.y, finalDest.z,
+                0.85f, elara.getYaw(), AstralAbilities.STAR_GOLD, AstralAbilities.CYAN_GLOW,
+                VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_AFTERIMAGE));
             elara.requestTeleport(finalDest.x, finalDest.y, finalDest.z);
             elara.setVelocity(0.0, 0.0, 0.0);
             StarlightAbilities.drawStarBeam(sw, depart.add(0, 1.0, 0), finalDest.add(0, 1.0, 0), AstralAbilities.STAR_GOLD);
@@ -348,40 +367,84 @@ public final class ElaraCombatEngine {
             e -> e instanceof HostileEntity && e.isAlive()).size();
 
         if (!elara.isFormTwo()) {
-            // Form 1: Elegant Mage 3-skill tactical selection
-            if (closeAroundSelf >= 2 || elara.getHealth() <= elara.getMaxHealth() * 0.6f) {
-                StarlightAbilities.castStarveilRepulse(sw, elara, target);
+            // Form 1: Elegant Mage 6-skill Wuthering Waves tactical selection
+            if (elara.getStarSigils() >= 2 && target != null && target.isAlive()) {
+                StarlightAbilities.castDawnstarForteBeam(sw, elara, target);
+            } else if (closeAroundSelf >= 2 || elara.getHealth() <= elara.getMaxHealth() * 0.55f) {
+                if ((rot & 1) == 0 && target != null && target.isAlive()) {
+                    StarlightAbilities.castStarlightButterflies(sw, elara, target);
+                } else {
+                    StarlightAbilities.castStarveilRepulse(sw, elara, target);
+                }
             } else if (aroundTarget >= 3 && (rot % 2 == 0)) {
                 StarlightAbilities.castStarlightVortexPull(sw, elara, target);
             } else {
-                switch (rot % 3) {
-                    case 0 -> StarlightAbilities.castZeroGStarbind(sw, elara, target);
-                    case 1 -> StarlightAbilities.castStarlightVortexPull(sw, elara, target);
+                switch (rot % 5) {
+                    case 0 -> StarlightAbilities.castPrismMirrorStasis(sw, elara, target);
+                    case 1 -> StarlightAbilities.castStarlightButterflies(sw, elara, target);
+                    case 2 -> StarlightAbilities.castZeroGStarbind(sw, elara, target);
+                    case 3 -> StarlightAbilities.castStarlightVortexPull(sw, elara, target);
                     default -> StarlightAbilities.castStarveilRepulse(sw, elara, target);
                 }
             }
             return true;
         }
 
-        // Form 2: Violent Sovereign 5-skill tactical arsenal!
+        // Form 2: Violent Sovereign 7-skill Wuthering Waves tactical arsenal!
         if (elara.getStarSigils() >= 2) {
             AstralAbilities.castAstralJudgment(sw, elara, target);
             return true;
         }
+        if (target != null && target.isAlive() && elara.getY() - target.getY() >= 2.2 && (rot % 3 == 0)) {
+            AstralAbilities.castPlungeBreaker(sw, elara, target);
+            return true;
+        }
         if (closeAroundSelf >= 2 || aroundTarget >= 3) {
-            switch (rot % 3) {
-                case 0 -> AstralAbilities.castAstralWaltz(sw, elara, target);         // Form 2 Exclusive wide AoE Waltz!
-                case 1 -> AstralAbilities.castAstralPullCrush(sw, elara, target);     // Pull + 3 Meteor Block Crush!
+            switch (rot % 4) {
+                case 0 -> AstralAbilities.castDimensionRiftSlash(sw, elara, target);  // Triple-blink Dimension Rift!
+                case 1 -> AstralAbilities.castAstralWaltz(sw, elara, target);         // Form 2 Exclusive wide AoE Waltz!
+                case 2 -> AstralAbilities.castAstralPullCrush(sw, elara, target);     // Pull + 3 Meteor Block Crush!
                 default -> AstralAbilities.castMeteorBombardment(sw, elara, target);  // 5-Block Meteor Bombardment!
             }
         } else {
-            switch (rot % 4) {
-                case 0 -> AstralAbilities.castMeteorBombardment(sw, elara, target);
-                case 1 -> AstralAbilities.castAstralZeroGExecution(sw, elara, target);
-                case 2 -> AstralAbilities.castAstralWaltz(sw, elara, target);
-                default -> AstralAbilities.castAstralPullCrush(sw, elara, target);
+            switch (rot % 5) {
+                case 0 -> AstralAbilities.castDimensionRiftSlash(sw, elara, target);
+                case 1 -> AstralAbilities.castPlungeBreaker(sw, elara, target);
+                case 2 -> AstralAbilities.castMeteorBombardment(sw, elara, target);
+                case 3 -> AstralAbilities.castAstralZeroGExecution(sw, elara, target);
+                default -> AstralAbilities.castAstralWaltz(sw, elara, target);
             }
         }
+        return true;
+    }
+
+    /**
+     * Wuthering Waves Intro Skill (变奏登场 ·「晨星变奏」):
+     * Fires cleanly when Elara engages combat after at least 12s of calm — unleashing an arrival prism ring,
+     * homing Starlight Butterflies, opening chip damage, and +1 星辉印记!
+     */
+    public static boolean tryIntroStarfall(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (sw == null || elara == null || target == null || !target.isAlive()) return false;
+        long now = sw.getTime();
+        if (now - LAST_INTRO_SKILL.getOrDefault(elara.getUuid(), 0L) < 240L) return false;
+        if (elara.squaredDistanceTo(target) > 18.0 * 18.0) return false;
+        LAST_INTRO_SKILL.put(elara.getUuid(), now);
+
+        boolean formTwo = elara.isFormTwo();
+        elara.playAnim(ElaraEntity.ANIM_INTRO_STARFALL, 18);
+        facePoint(elara, target.getEntityPos());
+        Vec3d pos = elara.getEntityPos();
+        Vec3d tgt = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_INTRO_ARRIVAL,
+            pos.x, pos.y, pos.z, tgt.x, tgt.y, tgt.z,
+            formTwo ? 1.15f : 0.95f, elara.getYaw(),
+            formTwo ? AstralAbilities.STAR_GOLD : StarlightAbilities.ICE_BLUE,
+            formTwo ? AstralAbilities.CYAN_GLOW : StarlightAbilities.STAR_GOLD,
+            (formTwo ? VfxEventPayload.FLAG_FORM_TWO : 0) | VfxEventPayload.FLAG_SHAKE_LIGHT));
+        playSfx(sw, pos.x, pos.y, pos.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 0.95f, 1.65f);
+        dealAbilityDamage(sw, elara, target, formTwo ? 1.45f : 1.15f, null);
+        elara.addStarSigil(1);
         return true;
     }
 
@@ -398,8 +461,19 @@ public final class ElaraCombatEngine {
             Vec3d s1 = to.add(right.multiply(-2.1)).add(0, 0.9, 0);
             Vec3d s2 = to.add(right.multiply(2.1)).add(0, -0.7, 0);
             StarlightAbilities.drawStarBeam(sw, s1, s2, AstralAbilities.CYAN_GLOW);
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_X_SLASH,
+                to.x, to.y, to.z, to.x, to.y, to.z,
+                1.25f, elara.getYaw(), AstralAbilities.STAR_GOLD, AstralAbilities.CYAN_GLOW,
+                VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT));
             sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, to.x, to.y, to.z, 3, 0.35, 0.25, 0.35, 0);
             sw.spawnParticles(new DustParticleEffect(AstralAbilities.COSMIC_BLACK, 1.55f), to.x, to.y, to.z, 12, 0.35, 0.35, 0.35, 0.02);
+        } else {
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_SLASH_ARC,
+                to.x, to.y, to.z, to.x, to.y, to.z,
+                1.05f, elara.getYaw(), StarlightAbilities.ICE_BLUE, StarlightAbilities.STAR_GOLD,
+                VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT));
         }
         sw.spawnParticles(ParticleTypes.FIREWORK, to.x, to.y, to.z, 12, 0.25, 0.25, 0.25, 0.08);
         playSfx(sw, to.x, to.y, to.z, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.0f, 1.5f);

@@ -17,6 +17,7 @@ import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ArcaneGrimoireEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity;
 import xyz.apollodorus.elara.entity.projectile.StarBoltEntity;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 
 import java.util.List;
 
@@ -61,6 +62,12 @@ public final class StarlightAbilities {
         ArcaneGrimoireEntity.commandPrimary(elara, forwardFlank(elara, 1.35, 0.85, 0.05), target, 14, 0.78f);
         float dmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.72);
         spawnGrimoireSigilRing(sw, elara, 1.0);
+        Vec3d slashOrigin = elara.getEntityPos().add(0, 1.15, 0);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_SLASH_ARC,
+            slashOrigin.x, slashOrigin.y, slashOrigin.z,
+            target.getX(), target.getY() + target.getHeight() * 0.5, target.getZ(),
+            0.82f, elara.getYaw(), ICE_BLUE, CLOUD_WHT, 0));
         fireBolt(sw, elara, target, dmg, false, false, 1.85f, 1.1f);
         AbilityManager.delay(sw, sw.getTime() + 3, () -> {
             if (elara.isAlive() && target.isAlive()) {
@@ -77,6 +84,11 @@ public final class StarlightAbilities {
         Vec3d start = grimoireOrigin(elara);
         spawnGrimoireSigilRing(sw, elara, 1.15);
         Vec3d end = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_SLASH_ARC,
+            elara.getX(), elara.getY() + 1.1, elara.getZ(),
+            end.x, end.y, end.z,
+            1.05f, elara.getYaw(), STAR_GOLD, ICE_BLUE, VfxEventPayload.FLAG_REVERSE_ARC));
         Vec3d dir = end.subtract(start);
         Vec3d fwd = dir.lengthSquared() < 1e-4 ? elara.getRotationVector() : dir.normalize();
         Vec3d side = new Vec3d(-fwd.z, 0, fwd.x);
@@ -211,6 +223,13 @@ public final class StarlightAbilities {
                 double oz = (idx == 1 ? 1.1 : -0.9);
                 Vec3d skyStart = impact.add(ox, 7.0, oz);
                 drawStarBeam(sw, skyStart, impact, idx == 1 ? STAR_GOLD : ICE_BLUE);
+                VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                    elara.getId(), VfxEventPayload.VFX_VOLUMETRIC_BEAM,
+                    skyStart.x, skyStart.y, skyStart.z,
+                    impact.x, impact.y, impact.z,
+                    idx == 1 ? 0.78f : 0.58f, elara.getYaw(),
+                    idx == 1 ? STAR_GOLD : ICE_BLUE, CLOUD_WHT,
+                    idx == 1 ? (VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT) : 0));
                 if (target.isAlive()) {
                     ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.05f, null);
                 }
@@ -245,6 +264,12 @@ public final class StarlightAbilities {
         }
 
         ElaraCombatEngine.playSfx(sw, origin.x, origin.y, origin.z, SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 0.95f, 1.45f);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_SHOCKWAVE_BURST,
+            origin.x, origin.y - 0.5, origin.z,
+            origin.x, origin.y, origin.z,
+            1.45f, elara.getYaw(), ICE_BLUE, STAR_GOLD,
+            VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT));
 
         long t0 = sw.getTime();
         for (int wave = 1; wave <= 3; wave++) {
@@ -381,6 +406,128 @@ public final class StarlightAbilities {
             ElaraCombatEngine.playSfx(sw, center.x, center.y, center.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.05f, 1.5f);
         });
         elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 1 Skill 4 (折光星镜 · Prism Mirror Stasis — Phoebe-inspired):
+     * Manifests an octagonal rotating 3D Prismatic Mirror Ring around the target, locking nearby hostiles
+     * in 1.6s Temporal Stasis while refracting 4 consecutive Ice-Blue &amp; Star-Gold beams through the prism facets!
+     */
+    public static void castPrismMirrorStasis(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (target == null || !target.isAlive()) return;
+        elara.playAnim(ElaraEntity.ANIM_F1_PRISM_MIRROR, 26);
+        Vec3d src = grimoireOrigin(elara);
+        Vec3d anchor = target.getEntityPos();
+        ArcaneGrimoireEntity.commandPrimary(elara, anchor.add(0.0, 2.8, 0.0), target, 34, 1.0f);
+
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_PRISM_MIRROR,
+            src.x, src.y, src.z,
+            anchor.x, anchor.y, anchor.z,
+            1.15f, elara.getYaw(), ICE_BLUE, STAR_GOLD, VfxEventPayload.FLAG_SHAKE_LIGHT));
+        ElaraCombatEngine.playSfx(sw, anchor.x, anchor.y, anchor.z, SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.PLAYERS, 1.05f, 1.75f);
+
+        // Impose 1.6s Temporal Prism Stasis on hostiles inside the Mirror Ring
+        List<Entity> trapped = sw.getOtherEntities(elara, Box.of(anchor.add(0, 1.0, 0), 7.4, 4.5, 7.4),
+            e -> e instanceof HostileEntity && e.isAlive());
+        for (Entity e : trapped) {
+            if (e instanceof LivingEntity le) {
+                le.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 36, 4, false, false));
+                le.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 60, 0, false, false));
+                le.setVelocity(0.0, Math.min(0.0, le.getVelocity().y * 0.1), 0.0);
+                le.velocityDirty = true;
+            }
+        }
+
+        long t0 = sw.getTime();
+        // 3 staggered refracted prism hits culminating in a bright crystalline burst
+        for (int b = 0; b < 3; b++) {
+            final int beat = b;
+            AbilityManager.delay(sw, t0 + 5L + beat * 4L, () -> {
+                if (!elara.isAlive()) return;
+                Vec3d c = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.5, 0) : anchor.add(0, 0.8, 0);
+                if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, beat == 2 ? 1.35f : 0.72f, null);
+                damageNearbyHostiles(sw, elara, c, 3.6, beat == 2 ? 1.05f : 0.52f, target);
+                sw.spawnParticles(ParticleTypes.END_ROD, c.x, c.y, c.z, 8, 0.45, 0.35, 0.45, 0.05);
+                ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z,
+                    beat == 2 ? SoundEvents.BLOCK_AMETHYST_CLUSTER_BREAK : SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME,
+                    SoundCategory.PLAYERS, 0.95f, 1.45f + beat * 0.18f);
+            });
+        }
+        elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 1 Skill 5 (星蝶徊光 · Starlight Butterflies — Shorekeeper-inspired):
+     * Graceful double-hand conductor sweep releasing a flock of real 3D flapping Starlight Butterflies along
+     * curved Bezier ribbons that weave into hostiles (AoE damage) while restoring health to Elara &amp; her owner!
+     */
+    public static void castStarlightButterflies(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (target == null || !target.isAlive()) return;
+        elara.playAnim(ElaraEntity.ANIM_F1_BUTTERFLY_WALTZ, 24);
+        Vec3d src = elara.getEntityPos().add(0, 1.15, 0);
+        Vec3d dst = target.getEntityPos().add(0, target.getHeight() * 0.45, 0);
+        ArcaneGrimoireEntity.commandPrimary(elara, forwardFlank(elara, 1.4, 0.0, 0.35), target, 28, 1.0f);
+
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_STAR_BUTTERFLIES,
+            src.x, src.y, src.z,
+            dst.x, dst.y, dst.z,
+            1.15f, elara.getYaw(), ICE_BLUE, STAR_GOLD, 0));
+        ElaraCombatEngine.playSfx(sw, src.x, src.y, src.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.65f);
+
+        // Gentle Shorekeeper healing resonance for Elara and nearby owner
+        elara.heal(3.0f);
+        PlayerEntity owner = elara.getOwner();
+        if (owner != null && owner.isAlive() && owner.squaredDistanceTo(elara) <= 256.0) {
+            owner.heal(3.0f);
+            owner.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 60, 0, false, false, true));
+        }
+
+        long t0 = sw.getTime();
+        AbilityManager.delay(sw, t0 + 11L, () -> {
+            if (!elara.isAlive()) return;
+            Vec3d c = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.5, 0) : dst;
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.65f, null);
+            damageNearbyHostiles(sw, elara, c, 4.2, 1.25f, target);
+            sw.spawnParticles(ParticleTypes.FIREWORK, c.x, c.y, c.z, 16, 0.65, 0.5, 0.65, 0.08);
+            ElaraCombatEngine.playSfx(sw, c.x, c.y, c.z, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, SoundCategory.PLAYERS, 0.95f, 1.55f);
+        });
+        elara.addStarSigil(1);
+    }
+
+    /**
+     * Form 1 Full-Forte Finisher (满回路·星枢裁决 · Dawnstar Forte Beam):
+     * Consumes held 星辉印记 (&ge;2) in an elegant conductor release firing a blazing 3D Volumetric Prismatic
+     * Beam straight through the battlefield with Hitstop &amp; impact pulse!
+     */
+    public static void castDawnstarForteBeam(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (target == null || !target.isAlive()) return;
+        int sigils = Math.max(1, elara.consumeAllStarSigils());
+        elara.playAnim(ElaraEntity.ANIM_F1_HEAVY_FORTE, 26);
+        Vec3d src = grimoireOrigin(elara);
+        Vec3d dst = target.getEntityPos().add(0, target.getHeight() * 0.5, 0);
+        ArcaneGrimoireEntity.commandPrimary(elara, forwardFlank(elara, 1.5, 0.0, 0.5), target, 30, 1.0f);
+
+        ElaraCombatEngine.playSfx(sw, src.x, src.y, src.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.05f, 1.65f);
+        long t0 = sw.getTime();
+        AbilityManager.delay(sw, t0 + 6L, () -> {
+            if (!elara.isAlive()) return;
+            Vec3d from = grimoireOrigin(elara);
+            Vec3d hit = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.5, 0) : dst;
+            float mult = 1.85f + sigils * 0.42f;
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_VOLUMETRIC_BEAM,
+                from.x, from.y, from.z,
+                hit.x, hit.y, hit.z,
+                1.25f + sigils * 0.14f, elara.getYaw(), ICE_BLUE, STAR_GOLD,
+                VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT | VfxEventPayload.FLAG_FOV_PUNCH));
+            drawStarBeam(sw, from, hit, STAR_GOLD);
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, mult, null);
+            damageNearbyHostiles(sw, elara, hit, 4.4, mult * 0.72f, target);
+            sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y, hit.z, 22, 0.75, 0.55, 0.75, 0.11);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.05f, 1.35f);
+        });
     }
 
     // ---- Shared Starlight Helpers ----

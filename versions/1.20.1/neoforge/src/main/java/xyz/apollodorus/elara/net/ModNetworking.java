@@ -34,6 +34,9 @@ public final class ModNetworking {
         CHANNEL.messageBuilder(InteractPromptPayload.class, id++, NetworkDirection.PLAY_TO_CLIENT)
             .encoder(InteractPromptPayload::write).decoder(InteractPromptPayload::read)
             .consumerMainThread((p, ctx) -> ClientBridge.handleInteractPrompt(p)).add();
+        CHANNEL.messageBuilder(VfxEventPayload.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder(VfxEventPayload::write).decoder(VfxEventPayload::read)
+            .consumerMainThread((p, ctx) -> ClientBridge.handleVfxEvent(p)).add();
 
         CHANNEL.messageBuilder(ConfigUpdatePayload.class, id++, NetworkDirection.PLAY_TO_SERVER)
             .encoder(ConfigUpdatePayload::write).decoder(ConfigUpdatePayload::read)
@@ -76,6 +79,9 @@ public final class ModNetworking {
         }
         static void handleInteractPrompt(InteractPromptPayload p) {
             xyz.apollodorus.elara.client.ElaraClient.onInteractPromptPayload(p);
+        }
+        static void handleVfxEvent(VfxEventPayload p) {
+            xyz.apollodorus.elara.client.ElaraClient.onVfxEventPayload(p);
         }
     }
 }

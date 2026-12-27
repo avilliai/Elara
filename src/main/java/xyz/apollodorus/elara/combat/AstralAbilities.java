@@ -22,6 +22,7 @@ import xyz.apollodorus.elara.block.ModBlocks;
 import xyz.apollodorus.elara.config.ConfigManager;
 import xyz.apollodorus.elara.entity.ArcaneGrimoireEntity;
 import xyz.apollodorus.elara.entity.ElaraEntity;
+import xyz.apollodorus.elara.net.VfxEventPayload;
 
 import java.util.List;
 import java.util.Map;
@@ -68,6 +69,11 @@ public final class AstralAbilities {
         elara.playAnim(ElaraEntity.ANIM_F2_1A, 12);
         float perDmg = (float) (ConfigManager.get().behavior.rangedDamage * 0.62);
         Vec3d hand = elara.getEyePos().add(elara.getRotationVector().multiply(0.6));
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_SLASH_ARC,
+            elara.getX(), elara.getY() + 1.15, elara.getZ(),
+            target.getX(), target.getY() + target.getHeight() * 0.5, target.getZ(),
+            0.95f, elara.getYaw(), STAR_GOLD, CYAN_GLOW, VfxEventPayload.FLAG_FORM_TWO));
         sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.2f), hand.x, hand.y, hand.z, 6, 0.22, 0.18, 0.22, 0.02);
         sw.spawnParticles(new DustParticleEffect(STAR_GOLD, 1.15f), hand.x, hand.y, hand.z, 6, 0.24, 0.2, 0.24, 0.03);
         for (int i = 0; i < 4; i++) {
@@ -98,6 +104,11 @@ public final class AstralAbilities {
 
         StarlightAbilities.drawStarBeam(sw, a1, b1, STAR_GOLD);
         StarlightAbilities.drawStarBeam(sw, a2, b2, CYAN_GLOW);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_X_SLASH,
+            c.x, c.y, c.z, c.x, c.y, c.z,
+            1.15f, elara.getYaw(), STAR_GOLD, CYAN_GLOW,
+            VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT));
         sw.spawnParticles(ParticleTypes.SWEEP_ATTACK, c.x, c.y, c.z, 3, 0.4, 0.3, 0.4, 0);
         sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.65f), c.x, c.y, c.z, 16, 0.6, 0.45, 0.6, 0.02);
 
@@ -132,6 +143,11 @@ public final class AstralAbilities {
         };
 
         DustParticleEffect blackEdge = new DustParticleEffect(COSMIC_BLACK, 1.15f);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_ORBITAL_BLADES,
+            eye.x, eye.y, eye.z,
+            lockedPos.x, lockedPos.y, lockedPos.z,
+            0.95f, elara.getYaw(), CYAN_GLOW, STAR_GOLD, VfxEventPayload.FLAG_FORM_TWO));
         for (int i = 0; i < 3; i++) {
             Vec3d lp = launchPts[i];
             sw.spawnParticles(ParticleTypes.END_ROD, lp.x, lp.y, lp.z, 4, 0.08, 0.08, 0.08, 0.01);
@@ -213,6 +229,12 @@ public final class AstralAbilities {
             Vec3d hit = target.isAlive() ? target.getEntityPos().add(0, 0.35, 0) : fallbackPos;
             Vec3d skyOrigin = hit.add(towardElara.multiply(3.8)).add(0, 7.2, 0);
             Vec3d overshot = hit.subtract(towardElara.multiply(0.45));
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_VOLUMETRIC_BEAM,
+                skyOrigin.x, skyOrigin.y, skyOrigin.z,
+                overshot.x, overshot.y, overshot.z,
+                1.45f, elara.getYaw(), SAPPHIRE, STAR_GOLD,
+                VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT));
 
             int steps = 34;
             for (int i = 0; i <= steps; i++) {
@@ -290,6 +312,12 @@ public final class AstralAbilities {
 
         AbilityManager.delay(sw, t0 + orbitDur, () -> {
             Vec3d c = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.55, 0) : locked;
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_ORBITAL_BLADES,
+                elara.getX(), elara.getY() + 1.2, elara.getZ(),
+                c.x, c.y, c.z,
+                1.25f, elara.getYaw(), STAR_GOLD, CYAN_GLOW,
+                VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_LIGHT));
             for (int k = 0; k < 6; k++) {
                 double a = k * (Math.PI * 2.0 / 6.0) + 0.3;
                 Vec3d edge = c.add(Math.cos(a) * 3.6, (k % 2 == 0 ? 0.5 : -0.35), Math.sin(a) * 3.6);
@@ -347,6 +375,12 @@ public final class AstralAbilities {
         long t0 = sw.getTime();
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(),
             SoundEvents.BLOCK_BEACON_POWER_SELECT, SoundCategory.PLAYERS, 1.2f, 1.4f);
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_WALTZ_STORM,
+            elara.getX(), elara.getY(), elara.getZ(),
+            elara.getX(), elara.getY(), elara.getZ(),
+            1.35f, elara.getYaw(), CYAN_GLOW, STAR_GOLD,
+            VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_SHAKE_LIGHT));
 
         double[] radii = { 4.2, 6.4, 8.5 };
         float[] mults  = { 1.45f, 1.85f, 2.35f };
@@ -554,19 +588,26 @@ public final class AstralAbilities {
     }
 
     /**
-     * Form 2 Skill E (奥义·星河审判 · Astral Judgment):
-     * Consumes all held 星辉印记 (0..3) for 5/7/9/11 orbital White-Gold/Sapphire/Obsidian spears + a
-     * colossal 2.1× Giant {@link ModBlocks#ASTRAL_METEOR_BLOCK} Sky-Crash Supernova!
+     * Form 2 Resonance Liberation (奥义·星海终末域 · Stellarealm Judgment — Shorekeeper × Jinhsi):
+     * Consumes all held 星辉印记 (0..3) to unfold a colossal 3D Volumetric Stellarealm Event Horizon,
+     * rain 5/7/9/11 orbital White-Gold/Sapphire/Obsidian spears + Helical Liberation Beam + a 2.1× Giant Meteor Supernova!
      */
     public static void castAstralJudgment(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
-        elara.playAnim(ElaraEntity.ANIM_F2_SKILL, 26);
-        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 40);
+        elara.playAnim(ElaraEntity.ANIM_F2_STAR_DOMAIN, 32);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 44);
         int sigils = elara.consumeAllStarSigils();
         int beamCount = 5 + sigils * 2; // 5 / 7 / 9 / 11 orbital spears!
-        float scaleMult = 1.60f * (1.0f + sigils * 0.40f);
+        float scaleMult = 1.65f * (1.0f + sigils * 0.40f);
         Vec3d locked = target.getEntityPos();
         long now = sw.getTime();
 
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_STAR_DOMAIN,
+            elara.getX(), elara.getY(), elara.getZ(),
+            locked.x, locked.y, locked.z,
+            1.05f + sigils * 0.12f, elara.getYaw(), SAPPHIRE, STAR_GOLD,
+            VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_HEAVY
+                | VfxEventPayload.FLAG_DODGE_FLASH | VfxEventPayload.FLAG_FOV_PUNCH));
         ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY(), elara.getZ(), SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1.25f, 1.3f);
 
         for (int i = 0; i < beamCount; i++) {
@@ -592,6 +633,141 @@ public final class AstralAbilities {
             Vec3d c = target.isAlive() ? target.getEntityPos() : locked;
             dropAstralMeteorBlock(sw, elara, c.add(0.0, 13.5, 0.0), c, target, 2.10f, scaleMult * 1.35f, scaleMult * 1.0f, 6.2);
         });
+    }
+
+    /**
+     * Form 2 Skill F (共鸣回路·裂穹星斩 · Dimension Rift Slash — Jinhsi × Cartethyia):
+     * Motion-warped triple-blink assault! Leaves frozen skeletal afterimages at each slash vertex, carves
+     * 3 intersecting 3D space-tearing slash ribbons &amp; suspended cosmic void rifts, then snaps to detonate all 3!
+     */
+    public static void castDimensionRiftSlash(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (target == null || !target.isAlive()) return;
+        elara.playAnim(ElaraEntity.ANIM_F2_DIMENSION_RIFT, 26);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 34);
+        long t0 = sw.getTime();
+        Vec3d center = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
+        Vec3d origin = elara.getEntityPos();
+
+        // Broadcast full 3-stage 3D Dimension Rift choreography + initial departure ghost!
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_DIMENSION_RIFT,
+            origin.x, origin.y, origin.z,
+            center.x, center.y, center.z,
+            1.22f, elara.getYaw(), STAR_GOLD, CYAN_GLOW,
+            VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_AFTERIMAGE | VfxEventPayload.FLAG_SHAKE_LIGHT));
+
+        Vec3d toTgt = center.subtract(origin).multiply(1.0, 0.0, 1.0);
+        Vec3d fwd = toTgt.lengthSquared() > 1e-4 ? toTgt.normalize() : new Vec3d(1, 0, 0);
+        Vec3d right = new Vec3d(-fwd.z, 0, fwd.x).normalize();
+
+        // Motion-warped double flank blink leaving luminous frozen skeletal afterimages!
+        Vec3d[] warpPoints = {
+            target.getEntityPos().add(right.multiply(3.1)).add(0, 1.2, 0),
+            target.getEntityPos().add(right.multiply(-3.1)).add(fwd.multiply(1.8)).add(0, 1.4, 0)
+        };
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            final Vec3d dest = warpPoints[i];
+            AbilityManager.delay(sw, t0 + 3L + idx * 4L, () -> {
+                if (!elara.isAlive() || !elara.isFormTwo()) return;
+                Vec3d depart = elara.getEntityPos();
+                VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                    elara.getId(), VfxEventPayload.VFX_AFTERIMAGE_ONLY,
+                    depart.x, depart.y, depart.z,
+                    depart.x, depart.y, depart.z,
+                    1.0f, elara.getYaw(), CYAN_GLOW, STAR_GOLD,
+                    VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_AFTERIMAGE));
+                if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(dest))) {
+                    elara.requestTeleport(dest.x, dest.y, dest.z);
+                    elara.setVelocity(Vec3d.ZERO);
+                }
+                if (target.isAlive()) {
+                    ElaraCombatEngine.facePoint(elara, target.getEntityPos());
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 1.15f, null);
+                }
+                ElaraCombatEngine.playSfx(sw, center.x, center.y, center.z,
+                    SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.15f, 1.45f + idx * 0.2f);
+            });
+        }
+
+        // Simultaneous snap-detonation of all 3 suspended dimensional rifts at tick +11 (Hitstop + Heavy Shake, no extra circle clutter!)
+        AbilityManager.delay(sw, t0 + 11L, () -> {
+            if (!elara.isAlive()) return;
+            Vec3d hit = target.isAlive() ? target.getEntityPos().add(0, target.getHeight() * 0.5, 0) : center;
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_AFTERIMAGE_ONLY,
+                hit.x, hit.y, hit.z, hit.x, hit.y, hit.z,
+                1.0f, elara.getYaw(), STAR_GOLD, CYAN_GLOW,
+                VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_HEAVY | VfxEventPayload.FLAG_FOV_PUNCH));
+            sw.spawnParticles(ParticleTypes.EXPLOSION, hit.x, hit.y, hit.z, 2, 0.5, 0.4, 0.5, 0);
+            sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y, hit.z, 28, 1.0, 0.7, 1.0, 0.12);
+            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.75f), hit.x, hit.y, hit.z, 22, 0.9, 0.5, 0.9, 0.04);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.BLOCK_GLASS_BREAK, SoundCategory.PLAYERS, 1.2f, 1.35f);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, SoundCategory.PLAYERS, 1.25f, 1.0f);
+            if (target.isAlive()) ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.55f, null);
+            StarlightAbilities.damageNearbyHostiles(sw, elara, hit, 5.0, 1.95f, target);
+        });
+        elara.addStarSigil(2);
+    }
+
+    /**
+     * Form 2 Skill G (空中下劈·陨星裂地斩 · Aerial Plunge Breaker):
+     * Rockets briefly skyward then warps straight down onto the target pack with a blazing vertical spiral
+     * ribbon + double ground shockwave dome, launching nearby hostiles skyward!
+     */
+    public static void castPlungeBreaker(ServerWorld sw, ElaraEntity elara, LivingEntity target) {
+        if (target == null || !target.isAlive()) return;
+        elara.playAnim(ElaraEntity.ANIM_F2_PLUNGE_BREAKER, 22);
+        ArcaneGrimoireEntity.surgeFleetFlurry(elara, 28);
+        long t0 = sw.getTime();
+        Vec3d tgtGround = target.getEntityPos();
+        Vec3d apex = tgtGround.add(0, 5.2, 0);
+
+        Vec3d start = elara.getEntityPos();
+        VfxEventPayload.broadcast(sw, new VfxEventPayload(
+            elara.getId(), VfxEventPayload.VFX_AFTERIMAGE_ONLY,
+            start.x, start.y, start.z, apex.x, apex.y, apex.z,
+            1.0f, elara.getYaw(), STAR_GOLD, CYAN_GLOW,
+            VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_AFTERIMAGE));
+        if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(apex))) {
+            elara.requestTeleport(apex.x, apex.y, apex.z);
+            elara.setVelocity(Vec3d.ZERO);
+        }
+        ElaraCombatEngine.playSfx(sw, apex.x, apex.y, apex.z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 1.0f, 1.85f);
+
+        AbilityManager.delay(sw, t0 + 6L, () -> {
+            if (!elara.isAlive() || !elara.isFormTwo()) return;
+            Vec3d hit = target.isAlive() ? target.getEntityPos() : tgtGround;
+            Vec3d land = hit.add(0, 1.15, 0);
+            if (sw.isSpaceEmpty(elara, elara.getDimensions(elara.getPose()).getBoxAt(land))) {
+                elara.requestTeleport(land.x, land.y, land.z);
+                elara.setVelocity(Vec3d.ZERO);
+            }
+            VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                elara.getId(), VfxEventPayload.VFX_PLUNGE_BREAKER,
+                apex.x, apex.y, apex.z, hit.x, hit.y, hit.z,
+                1.25f, elara.getYaw(), STAR_GOLD, CYAN_GLOW,
+                VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_HEAVY | VfxEventPayload.FLAG_FOV_PUNCH));
+            sw.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, hit.x, hit.y + 0.3, hit.z, 1, 0, 0, 0, 0);
+            sw.spawnParticles(new DustParticleEffect(COSMIC_BLACK, 1.7f), hit.x, hit.y + 0.3, hit.z, 20, 1.1, 0.3, 1.1, 0.04);
+            ElaraCombatEngine.playSfx(sw, hit.x, hit.y, hit.z, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), SoundCategory.PLAYERS, 1.0f, 1.15f);
+
+            if (target.isAlive()) {
+                ElaraCombatEngine.dealAbilityDamage(sw, elara, target, 2.35f, null);
+                target.setVelocity(target.getVelocity().x * 0.3, 0.62, target.getVelocity().z * 0.3);
+                target.velocityDirty = true;
+            }
+            List<Entity> mobs = sw.getOtherEntities(elara, Box.of(hit, 11.0, 5.0, 11.0),
+                e -> e instanceof HostileEntity && e.isAlive() && e != target);
+            for (Entity e : mobs) {
+                if (e.squaredDistanceTo(hit) <= 5.2 * 5.2 && e instanceof LivingEntity le) {
+                    ElaraCombatEngine.dealAbilityDamage(sw, elara, le, 1.75f, null);
+                    le.setVelocity(le.getVelocity().x * 0.4, 0.56, le.getVelocity().z * 0.4);
+                    le.velocityDirty = true;
+                }
+            }
+        });
+        elara.addStarSigil(1);
     }
 
     // ==================== REAL 3D FALLING ASTRAL METEOR BLOCK ENGINE ====================
@@ -667,7 +843,14 @@ public final class AstralAbilities {
             Vec3d hit = (trackTarget != null && trackTarget.isAlive()) ? trackTarget.getEntityPos().add(0, 0.4, 0) : fallbackImpact;
             if (!blockDisp.isRemoved()) blockDisp.discard();
 
-            // Explosive shockwave visuals (zero terrain damage!)
+            // Subtle single ripple only on giant centerpiece meteors (zero ring spam during 5-meteor barrages!)
+            if (cubeScale >= 1.5f) {
+                VfxEventPayload.broadcast(sw, new VfxEventPayload(
+                    elara.getId(), VfxEventPayload.VFX_SHOCKWAVE_BURST,
+                    hit.x, hit.y + 0.15, hit.z, hit.x, hit.y + 0.15, hit.z,
+                    1.15f, elara.getYaw(), STAR_GOLD, SAPPHIRE,
+                    VfxEventPayload.FLAG_FORM_TWO | VfxEventPayload.FLAG_HITSTOP | VfxEventPayload.FLAG_SHAKE_HEAVY));
+            }
             sw.spawnParticles(cubeScale >= 1.5f ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION,
                 hit.x, hit.y + 0.4, hit.z, cubeScale >= 1.5f ? 1 : 3, 0.5, 0.3, 0.5, 0.0);
             sw.spawnParticles(ParticleTypes.FIREWORK, hit.x, hit.y + 0.7, hit.z, (int) (22 * cubeScale),

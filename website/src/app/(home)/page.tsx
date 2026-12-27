@@ -15,40 +15,42 @@ import { appVersion, gitConfig } from '@/lib/shared';
 
 const RELEASE_BASE = `https://github.com/${gitConfig.user}/${gitConfig.repo}/releases/download/${appVersion}`;
 
+const VER = appVersion.replace(/^v/, '');
+
 const DOWNLOADS = [
   {
     mc: '1.21.11',
     loader: 'Fabric',
     java: 'Java 21',
-    file: `elara-fabric-1.21.11-0.5.0.jar`,
+    file: `elara-fabric-1.21.11-${VER}.jar`,
     note: '主线版本 · 需 Fabric API',
   },
   {
     mc: '1.21.1',
     loader: 'Fabric',
     java: 'Java 21',
-    file: `elara-fabric-1.21.1-0.5.0.jar`,
+    file: `elara-fabric-1.21.1-${VER}.jar`,
     note: '需 Fabric API',
   },
   {
     mc: '1.21.1',
     loader: 'NeoForge',
     java: 'Java 21',
-    file: `elara-neoforge-1.21.1-0.5.0.jar`,
-    note: '已实测兼容灾变 / Relics / Curios',
+    file: `elara-neoforge-1.21.1-${VER}.jar`,
+    note: '已实测兼容灾变 / Relics / Curios · 支持可选 Photon2',
   },
   {
     mc: '1.20.1',
     loader: 'Fabric',
     java: 'Java 17',
-    file: `elara-fabric-1.20.1-0.5.0.jar`,
+    file: `elara-fabric-1.20.1-${VER}.jar`,
     note: '需 Fabric API',
   },
   {
     mc: '1.20.1',
     loader: 'NeoForge',
     java: 'Java 17',
-    file: `elara-neoforge-1.20.1-0.5.0.jar`,
+    file: `elara-neoforge-1.20.1-${VER}.jar`,
     note: '适配 1.20.1 NeoForge 整合包',
   },
 ];
