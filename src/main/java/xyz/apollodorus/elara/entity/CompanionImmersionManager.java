@@ -33,6 +33,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import xyz.apollodorus.elara.ElaraMod;
 import xyz.apollodorus.elara.ai.DynamicCompanionLines;
@@ -104,8 +105,8 @@ public final class CompanionImmersionManager {
         BEHIND_BACK_HUG,
         // Caring Meal Handoff
         HUNGER_FEED,
-        // Cozy Home & Girlfriend Idle Living Scenes (Bed Duck-Sit, Daytime Nap, Book Reading, Hearth, Window, Flower, Bench!)
-        HOME_BED_DUCK_SIT,
+        // Cozy Home & Girlfriend Idle Living Scenes (Bed-Edge Sit, Daytime Nap, Book Reading, Hearth, Window, Flower, Bench!)
+        HOME_BED_EDGE_SIT,
         HOME_DAY_NAP,
         IDLE_READ_BOOK,
         HOME_WARM_HANDS,
@@ -120,6 +121,8 @@ public final class CompanionImmersionManager {
     private static final long BEHIND_TEASE_COOLDOWN_TICKS = 320L;
     /** Built-in cooldown after finishing a cozy home/idle living scene (12s). */
     private static final long COZY_IDLE_COOLDOWN_TICKS = 240L;
+    /** Dedicated cooldown after any bed scene (sleep, nap, bed-edge sit, wake-up) so she NEVER bounces on/off a bed (35s). */
+    private static final long BED_SCENE_COOLDOWN_TICKS = 700L;
     /** Dedicated cooldown between book-reading sessions so she varies idles naturally instead of reading constantly (80s). */
     private static final long BOOK_READ_COOLDOWN_TICKS = 1600L;
     /** Built-in cooldown between reunion catch-up waves so sprinting around never spams greetings (90s). */
@@ -154,6 +157,7 @@ public final class CompanionImmersionManager {
         Vec3d kissDir = null;
         Vec3d lapAnchorOwnerPos = null;
         float cuddleYaw = 0.0f;
+        boolean bedCuddleSitting = false;
         boolean kissDelivered = false;
         boolean sleptTogether = false;
         boolean ownerWasSleeping = false;
@@ -192,11 +196,13 @@ public final class CompanionImmersionManager {
         // Cozy Home / Idle Living Scene state
         boolean cozySettled = false;
         boolean cozyReadingOnBed = false;
+        boolean cozyRequireHome = true;
         boolean showingCozyPrompt = false;
         Vec3d cozyExitSpot = null;
         Vec3d cozySeatPos = null;
         float cozyFacingYaw = 0.0f;
         long lastCozyIdleEndTick = Long.MIN_VALUE / 2;
+        long lastBedSceneEndTick = Long.MIN_VALUE / 2;
         long lastCozyScanTick = 0L;
         long lastCozyPromptTick = 0L;
         long lastCozyInteractTick = Long.MIN_VALUE / 2;
@@ -204,7 +210,7 @@ public final class CompanionImmersionManager {
     }
 
     private static boolean isCozyIdleScene(Scene sc) {
-        return sc == Scene.HOME_BED_DUCK_SIT
+        return sc == Scene.HOME_BED_EDGE_SIT
             || sc == Scene.HOME_DAY_NAP
             || sc == Scene.IDLE_READ_BOOK
             || sc == Scene.HOME_WARM_HANDS
@@ -268,20 +274,20 @@ public final class CompanionImmersionManager {
         }
 
         // 1b. Playful Zero-Damage Tease during Cozy Home / Bed / Nap / Book Reading scenes!
-        if (s.scene == Scene.HOME_BED_DUCK_SIT && s.cozySettled) {
+        if (s.scene == Scene.HOME_BED_EDGE_SIT && s.cozySettled) {
             if (now - s.lastCozyInteractTick < 28L) return true;
             s.lastCozyInteractTick = now;
             s.sceneStartTick = now;
             owner.swingHand(Hand.MAIN_HAND, true);
-            facePoint(elara, owner.getEyePos());
-            elara.playAnim(ElaraEntity.ANIM_BED_DUCK_SIT_POKE, 40);
+            lookHeadClamped(elara, s.cozyFacingYaw, owner.getEyePos(), 55.0f, 1.0f);
+            elara.playAnim(ElaraEntity.ANIM_BED_EDGE_SIT_POKE, 40);
             elara.addAffection(1);
             ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_TEASE_REACTION, 38, 0.98f, -6.5f, -2.0f, true));
-            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.25, elara.getZ(), 3, 0.25, 0.15, 0.25, 0.02);
+                elara.getId(), CinematicPayload.SCENE_TEASE_REACTION, 38, 0.94f, -6.5f, -2.0f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.18, elara.getZ(), 3, 0.25, 0.15, 0.25, 0.02);
             ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.0, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.65f, 1.82f);
-            DynamicCompanionLines.speak(elara, "bed_duck_sit_poke", "你正乖乖在床上鸭子坐发呆，玩家凑过来坏心眼戳你脸蛋，你捂着脸鼓起腮帮子抱怨");
+            DynamicCompanionLines.speak(elara, "bed_duck_sit_poke", "你正乖乖坐在床边晃腿发呆，玩家凑过来坏心眼戳你脸蛋，你捂着脸鼓起腮帮子抱怨");
             return true;
         }
         if (s.scene == Scene.HOME_DAY_NAP && s.cozySettled) {
@@ -448,22 +454,22 @@ public final class CompanionImmersionManager {
             return true;
         }
 
-        // Interactive Cozy Home / Bed Duck-Sit / Daytime Nap / Book Reading Right-Click! (Shift+Right-Click still opens backpack!)
-        if (s.scene == Scene.HOME_BED_DUCK_SIT && s.cozySettled) {
+        // Interactive Cozy Home / Bed-Edge Sit / Daytime Nap / Book Reading Right-Click! (Shift+Right-Click still opens backpack!)
+        if (s.scene == Scene.HOME_BED_EDGE_SIT && s.cozySettled) {
             if (now - s.lastCozyInteractTick < 26L) return true;
             s.lastCozyInteractTick = now;
             s.sceneStartTick = now;
             owner.swingHand(Hand.MAIN_HAND, true);
-            facePoint(elara, owner.getEyePos());
+            lookHeadClamped(elara, s.cozyFacingYaw, owner.getEyePos(), 55.0f, 1.0f);
             elara.playAnim(ElaraEntity.ANIM_LAP_HEADPAT, 44);
             elara.addAffection(2);
             ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_GAZE_HEADPAT, 44, 0.96f, -7.8f, 2.2f, true));
-            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.32, elara.getZ(), 6, 0.28, 0.15, 0.28, 0.03);
-            sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.95f), elara.getX(), elara.getY() + 1.18, elara.getZ(), 8, 0.28, 0.15, 0.28, 0.02);
+                elara.getId(), CinematicPayload.SCENE_GAZE_HEADPAT, 44, 0.92f, -7.8f, 2.2f, true));
+            sw.spawnParticles(ParticleTypes.HEART, elara.getX(), elara.getY() + 1.24, elara.getZ(), 6, 0.28, 0.15, 0.28, 0.03);
+            sw.spawnParticles(new DustParticleEffect(0xFFE082, 0.95f), elara.getX(), elara.getY() + 1.12, elara.getZ(), 8, 0.28, 0.15, 0.28, 0.02);
             ElaraCombatEngine.playSfx(sw, elara.getX(), elara.getY() + 1.0, elara.getZ(),
                 SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.PLAYERS, 0.70f, 1.66f);
-            DynamicCompanionLines.speak(elara, "bed_duck_sit_pat", "你正乖乖在床上鸭子坐，玩家走到床边温柔摸你的头陪你，你开心地眯眼蹭他手心");
+            DynamicCompanionLines.speak(elara, "bed_duck_sit_pat", "你正乖乖坐在床边歇脚，玩家走到床边温柔摸你的头陪你，你开心地眯眼蹭他手心");
             return true;
         }
         if (s.scene == Scene.HOME_DAY_NAP && s.cozySettled) {
@@ -620,7 +626,7 @@ public final class CompanionImmersionManager {
         // 2. Owner Sleep Detection -> Goodnight Kiss + Side-by-Side Bed Cuddle + Morning Wake & Breakfast!
         boolean sleepingNow = owner.isSleeping();
         if (sleepingNow && !s.ownerWasSleeping && !inDanger && elara.squaredDistanceTo(owner) <= 28.0 * 28.0) {
-            if (isCozyIdleScene(s.scene)) endScene(elara, owner, s);
+            if (s.scene != Scene.NONE) endScene(elara, owner, s);
             startGoodnightKiss(sw, elara, owner, s, now);
         } else if (!sleepingNow && s.ownerWasSleeping) {
             if (s.sleptTogether || s.scene == Scene.GOODNIGHT_KISS || s.scene == Scene.BED_CUDDLE) {
@@ -804,7 +810,9 @@ public final class CompanionImmersionManager {
         s.targetPos = bedPos.toImmutable();
 
         Vec3d sidePos = findBestBedsideSpot(sw, bedPos, owner);
-        elara.requestTeleport(sidePos.x, sidePos.y, sidePos.z);
+        if (elara.squaredDistanceTo(sidePos) > 2.6 * 2.6) {
+            elara.requestTeleport(sidePos.x, sidePos.y, sidePos.z);
+        }
         elara.setVelocity(Vec3d.ZERO);
         facePoint(elara, owner.getEyePos());
         elara.playAnim(ElaraEntity.ANIM_GOODNIGHT_KISS, 46);
@@ -838,22 +846,61 @@ public final class CompanionImmersionManager {
             s.scene = Scene.BED_CUDDLE;
             s.sceneStartTick = now;
             s.sceneDuration = 600;
-            BlockPos bedPos = s.targetPos != null ? s.targetPos : owner.getBlockPos();
-            CuddlePlacement placement = findBestCuddlePlacement(sw, bedPos, owner);
+            BlockPos rawBedPos = s.targetPos != null ? s.targetPos : owner.getBlockPos();
+            BlockPos bedHeadPos = resolveBedHead(sw, rawBedPos);
+            if (bedHeadPos == null) bedHeadPos = rawBedPos;
+            CuddlePlacement placement = findBestCuddlePlacement(sw, bedHeadPos, owner);
             s.cuddleYaw = placement.yaw();
-            elara.requestTeleport(placement.pos().x, placement.pos().y, placement.pos().z);
+            s.bedCuddleSitting = placement.bedEdgeSit();
+            s.cozySeatPos = placement.pos();
+            s.cozyExitSpot = placement.exitSpot();
+
+            elara.getNavigation().stop();
             elara.setVelocity(Vec3d.ZERO);
-            elara.setNoGravity(true);
+            elara.velocityDirty = true;
+            elara.setAnchorYaw(placement.yaw());
             elara.setYaw(placement.yaw());
             elara.setBodyYaw(placement.yaw());
             elara.setHeadYaw(placement.yaw());
-            elara.setCuddleSide(placement.sideSign());
-            elara.setCuddleSleeping(true);
-            elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, 240);
-            elara.setActivity("靠在你身边睡着了");
+            elara.setPitch(0.0f);
 
-            ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
-                elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 240, 0.36f, -4.5f, placement.sideSign() * 3.5f, true));
+            if (placement.lyingOnAdjBed()) {
+                // Double bed: lie cleanly centered on the adjacent real mattress beside the player!
+                elara.setNoGravity(true);
+                elara.noClip = true;
+                elara.setIdlePosture(ElaraEntity.POSTURE_NONE);
+                elara.setCuddleSide(placement.sideSign());
+                elara.setCuddleSleeping(true);
+                elara.requestTeleport(placement.pos().x, placement.pos().y, placement.pos().z);
+                elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, 240);
+                elara.setActivity("靠在你身边睡着了");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 240, 0.42f, -4.5f, placement.sideSign() * 3.0f, true));
+            } else if (placement.bedEdgeSit()) {
+                // Single bed: sit tenderly on the open bed edge beside you (ZERO floating in mid-air, ZERO clipping!)
+                elara.setNoGravity(true);
+                elara.noClip = true;
+                elara.setCuddleSleeping(false);
+                elara.setIdlePosture(ElaraEntity.POSTURE_BED_EDGE_SIT);
+                elara.requestTeleport(placement.pos().x, placement.pos().y, placement.pos().z);
+                lookHeadClamped(elara, placement.yaw(), owner.getEyePos(), 55.0f, 1.0f);
+                elara.playAnim(ElaraEntity.ANIM_BED_EDGE_SIT, 240);
+                elara.setActivity("坐在床边陪你入睡");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 240, 1.08f, -4.5f, placement.sideSign() * 2.2f, true));
+            } else {
+                // Walled-in single bed fallback: stand quietly right beside the pillow keeping watch!
+                elara.setNoGravity(false);
+                elara.noClip = false;
+                elara.setCuddleSleeping(false);
+                elara.setIdlePosture(ElaraEntity.POSTURE_NONE);
+                elara.requestTeleport(placement.pos().x, placement.pos().y, placement.pos().z);
+                facePoint(elara, owner.getEyePos());
+                elara.playAnim(ElaraEntity.ANIM_IDLE_HUM_SWAY, 240);
+                elara.setActivity("守在床边陪你睡觉");
+                ElaraPlatform.sendToPlayer(owner, new CinematicPayload(
+                    elara.getId(), CinematicPayload.SCENE_BED_CUDDLE, 240, 1.44f, -4.0f, 0.0f, true));
+            }
         }
     }
 
@@ -864,23 +911,48 @@ public final class CompanionImmersionManager {
         }
         elara.getNavigation().stop();
         elara.setVelocity(Vec3d.ZERO);
-        elara.setYaw(s.cuddleYaw);
-        elara.setBodyYaw(s.cuddleYaw);
-        elara.setHeadYaw(s.cuddleYaw);
-        if (elara.getAnimId() != ElaraEntity.ANIM_SLEEP_CUDDLE) {
-            elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, 240);
+        if (elara.isCuddleSleeping()) {
+            elara.setNoGravity(true);
+            elara.noClip = true;
+            if (s.cozySeatPos != null && elara.squaredDistanceTo(s.cozySeatPos) > 1e-4) {
+                elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
+            }
+            elara.setYaw(s.cuddleYaw);
+            elara.setBodyYaw(s.cuddleYaw);
+            elara.setHeadYaw(s.cuddleYaw);
+            elara.setPitch(0.0f);
+            if (elara.getAnimId() != ElaraEntity.ANIM_SLEEP_CUDDLE) {
+                elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, 240);
+            }
+        } else if (s.bedCuddleSitting) {
+            elara.setNoGravity(true);
+            elara.noClip = true;
+            elara.setIdlePosture(ElaraEntity.POSTURE_BED_EDGE_SIT);
+            if (s.cozySeatPos != null && elara.squaredDistanceTo(s.cozySeatPos) > 1e-4) {
+                elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
+            }
+            elara.setYaw(s.cuddleYaw);
+            elara.setBodyYaw(s.cuddleYaw);
+            lookHeadClamped(elara, s.cuddleYaw, owner.getEyePos(), 55.0f, 0.25f);
+            if (elara.getAnimId() != ElaraEntity.ANIM_BED_EDGE_SIT) {
+                elara.playAnim(ElaraEntity.ANIM_BED_EDGE_SIT, 240);
+            }
+        } else {
+            facePoint(elara, owner.getEyePos());
         }
     }
 
     private static void onOwnerWakeUpWithElara(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s) {
         boolean giveBreakfast = s.sleptTogether;
         s.sleptTogether = false;
-        elara.setCuddleSleeping(false);
-        elara.setNoGravity(false);
         endScene(elara, owner, s);
+        s.lastBedSceneEndTick = sw.getTime();
 
-        Vec3d standSpot = findBestBedsideSpot(sw, owner.getBlockPos(), owner);
-        elara.requestTeleport(standSpot.x, standSpot.y, standSpot.z);
+        if (sw.getBlockState(elara.getBlockPos()).isIn(BlockTags.BEDS) || elara.squaredDistanceTo(owner) > 5.0 * 5.0) {
+            Vec3d standSpot = findBestBedsideSpot(sw, owner.getBlockPos(), owner);
+            elara.requestTeleport(standSpot.x, standSpot.y, standSpot.z);
+        }
+        elara.setVelocity(Vec3d.ZERO);
         facePoint(elara, owner.getEyePos());
         elara.playAnim(ElaraEntity.ANIM_MORNING_STRETCH, 38);
 
@@ -1145,7 +1217,7 @@ public final class CompanionImmersionManager {
             case GAZE_DUST_BRUSH, GAZE_WHISPER_EAR -> tickGazeCloseStep(sw, elara, owner, s, now);
             case BEHIND_BACK_HUG -> tickBehindBackHug(sw, elara, owner, s, now);
             case GAZE_POUT_SCOLD, GAZE_SHY_PEEK, BEHIND_POKE_STARTLE, HUNGER_FEED -> tickGazeStandingReaction(sw, elara, owner, s, now);
-            case HOME_BED_DUCK_SIT -> tickHomeBedDuckSit(sw, elara, owner, s, now);
+            case HOME_BED_EDGE_SIT -> tickHomeBedEdgeSit(sw, elara, owner, s, now);
             case HOME_DAY_NAP -> tickHomeDayNap(sw, elara, owner, s, now);
             case IDLE_READ_BOOK -> tickIdleReadBook(sw, elara, owner, s, now);
             case HOME_WARM_HANDS, HOME_WINDOW_GAZE, IDLE_SMELL_FLOWER, HOME_BENCH_SIT -> tickCozyFurnitureScene(sw, elara, owner, s, now);
@@ -1474,22 +1546,32 @@ public final class CompanionImmersionManager {
     }
 
     private static void endScene(ElaraEntity elara, ServerPlayerEntity owner, State s) {
-        boolean wasCozy = isCozyIdleScene(s.scene);
+        Scene prevScene = s.scene;
+        boolean wasCozy = isCozyIdleScene(prevScene);
+        boolean wasBedScene = prevScene == Scene.HOME_BED_EDGE_SIT
+            || prevScene == Scene.HOME_DAY_NAP
+            || prevScene == Scene.GOODNIGHT_KISS
+            || prevScene == Scene.BED_CUDDLE;
         Vec3d exitSpot = s.cozyExitSpot;
-        boolean wasElevatedSit = s.cozySettled && (s.scene == Scene.HOME_BED_DUCK_SIT
-            || s.scene == Scene.HOME_DAY_NAP || s.scene == Scene.HOME_BENCH_SIT);
+        boolean wasElevatedSit = (s.cozySettled && (prevScene == Scene.HOME_BED_EDGE_SIT
+            || prevScene == Scene.HOME_DAY_NAP || prevScene == Scene.HOME_BENCH_SIT))
+            || prevScene == Scene.BED_CUDDLE;
         s.scene = Scene.NONE;
         s.targetPos = null;
         s.kissDir = null;
         s.lapAnchorOwnerPos = null;
+        s.bedCuddleSitting = false;
         s.cozySettled = false;
         s.cozyReadingOnBed = false;
+        s.cozyRequireHome = true;
         s.showingCozyPrompt = false;
         s.cozyExitSpot = null;
         s.cozySeatPos = null;
         s.cozyWalkTicks = 0;
-        if (wasCozy && elara.getEntityWorld() != null) {
-            s.lastCozyIdleEndTick = elara.getEntityWorld().getTime();
+        if (elara.getEntityWorld() != null) {
+            long nowTick = elara.getEntityWorld().getTime();
+            if (wasCozy) s.lastCozyIdleEndTick = nowTick;
+            if (wasBedScene) s.lastBedSceneEndTick = nowTick;
         }
         s.holdHandAssist.reset();
         s.holdHandStuckTicks = 0;
@@ -1499,9 +1581,15 @@ public final class CompanionImmersionManager {
         elara.setCuddleSleeping(false);
         elara.setLapSitting(false);
         elara.setIdlePosture(ElaraEntity.POSTURE_NONE);
+        elara.clearAnim(); // CRITICAL: immediately clear long-duration sleep/sit animations so she NEVER freezes stiff on wake-up!
+        elara.setPitch(0.0f);
+        if (elara.getPose() == net.minecraft.entity.EntityPose.SLEEPING) {
+            elara.setPose(net.minecraft.entity.EntityPose.STANDING);
+            elara.clearSleepingPosition();
+        }
         if (!elara.isFormTwo() && !elara.isFreeSwimming()) elara.setNoGravity(false);
         if (wasElevatedSit && exitSpot != null) {
-            elara.setPosition(exitSpot.x, exitSpot.y, exitSpot.z);
+            elara.requestTeleport(exitSpot.x, exitSpot.y, exitSpot.z);
             elara.setVelocity(Vec3d.ZERO);
             elara.velocityDirty = true;
         }
@@ -1544,6 +1632,7 @@ public final class CompanionImmersionManager {
         if (rng.nextDouble() > rollChance) return false;
 
         boolean canReadBook = (now - s.lastBookReadTick) >= BOOK_READ_COOLDOWN_TICKS;
+        boolean canUseBed = nearBed != null && (now - s.lastBedSceneEndTick) >= BED_SCENE_COOLDOWN_TICKS;
 
         if (atOwnHome) {
             int pick = rng.nextInt(100);
@@ -1551,10 +1640,10 @@ public final class CompanionImmersionManager {
             int napCut  = veryCloseToBed ? 76 : 60;
             int bookCut = veryCloseToBed ? 84 : 70;
 
-            if (pick < duckCut && nearBed != null) {
-                return beginHomeBedDuckSit(sw, elara, s, nearBed, now);
+            if (pick < duckCut && canUseBed) {
+                return beginHomeBedEdgeSit(sw, elara, owner, s, nearBed, now);
             }
-            if (pick < napCut && nearBed != null) {
+            if (pick < napCut && canUseBed) {
                 return beginHomeDayNap(sw, elara, s, nearBed, now);
             }
             if (pick < bookCut && canReadBook) {
@@ -1574,20 +1663,50 @@ public final class CompanionImmersionManager {
         return triggerShowpieceIdle(sw, elara, s, now, false);
     }
 
-    private static boolean beginHomeBedDuckSit(ServerWorld sw, ElaraEntity elara, State s, BlockPos bedPos, long now) {
+    /**
+     * Unified entry point used by explicit chat commands ({@code sleep_now}) so Elara walks smoothly to the bed
+     * (NEVER surprise-teleports across the room!) and uses the exact same zero-clip, zero-twitch mattress sleep.
+     */
+    public static boolean startExternalBedNap(ServerWorld sw, ElaraEntity elara, BlockPos anyBedPos) {
+        if (sw == null || elara == null || anyBedPos == null) return false;
+        BlockPos headPos = resolveBedHead(sw, anyBedPos);
+        if (headPos == null || !isBedFreeForElara(sw, headPos, elara, false, false)) return false;
+
+        State s = STATES.computeIfAbsent(elara.getUuid(), k -> new State());
+        long now = sw.getTime();
+        if (s.scene != Scene.NONE) {
+            PlayerEntity ownerObj = elara.getOwner();
+            endScene(elara, ownerObj instanceof ServerPlayerEntity sp ? sp : null, s);
+        }
+        s.scene = Scene.HOME_DAY_NAP;
+        s.sceneStartTick = now;
+        s.sceneDuration = 520 + elara.getRandom().nextInt(380);
+        s.targetPos = headPos.toImmutable();
+        s.cozySettled = false; // Walk naturally to bedside first — ZERO surprise teleportation!
+        s.cozyRequireHome = false;
+        s.cozyWalkTicks = 0;
+        s.cozyExitSpot = null;
+        s.cozySeatPos = null;
+        elara.setActivity("准备去床上眯一会儿");
+        return true;
+    }
+
+    private static boolean beginHomeBedEdgeSit(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, BlockPos bedPos, long now) {
         BlockPos headPos = resolveBedHead(sw, bedPos);
         if (headPos == null || !isHomeBedFreeForElara(sw, headPos, elara)) return false;
-        s.scene = Scene.HOME_BED_DUCK_SIT;
+        if (findBestBedEdgeSeat(sw, headPos, owner, false) == null) return false;
+        s.scene = Scene.HOME_BED_EDGE_SIT;
         s.sceneStartTick = now;
         s.sceneDuration = 520 + elara.getRandom().nextInt(360); // 26~44s
         s.targetPos = headPos.toImmutable();
         s.cozySettled = false;
-        s.cozyReadingOnBed = (now - s.lastBookReadTick >= BOOK_READ_COOLDOWN_TICKS) && elara.getRandom().nextInt(4) == 0; // 25% duck-sit reading, 75% relaxed 鸭子坐!
+        s.cozyRequireHome = true;
+        s.cozyReadingOnBed = (now - s.lastBookReadTick >= BOOK_READ_COOLDOWN_TICKS) && elara.getRandom().nextInt(4) == 0;
         if (s.cozyReadingOnBed) s.lastBookReadTick = now;
         s.cozyWalkTicks = 0;
         s.cozyExitSpot = null;
         s.cozySeatPos = null;
-        elara.setActivity(s.cozyReadingOnBed ? "准备去床上看会儿书" : "准备去床上坐会儿");
+        elara.setActivity(s.cozyReadingOnBed ? "准备去床边坐着看会儿书" : "准备去床边坐会儿");
         return true;
     }
 
@@ -1599,6 +1718,7 @@ public final class CompanionImmersionManager {
         s.sceneDuration = 640 + elara.getRandom().nextInt(460); // 32~55s cozy daytime nap!
         s.targetPos = headPos.toImmutable();
         s.cozySettled = false;
+        s.cozyRequireHome = true;
         s.cozyWalkTicks = 0;
         s.cozyExitSpot = null;
         s.cozySeatPos = null;
@@ -1668,12 +1788,12 @@ public final class CompanionImmersionManager {
         return true;
     }
 
-    private static void tickHomeBedDuckSit(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
+    private static void tickHomeBedEdgeSit(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
         if (s.targetPos == null || !sw.getBlockState(s.targetPos).isIn(BlockTags.BEDS)) {
             endScene(elara, owner, s);
             return;
         }
-        if ((now % 10L == 0L || !s.cozySettled) && !isHomeBedFreeForElara(sw, s.targetPos, elara)) {
+        if ((now % 10L == 0L || !s.cozySettled) && !isBedFreeForElara(sw, s.targetPos, elara, s.cozyRequireHome, s.cozySettled)) {
             endScene(elara, owner, s);
             return;
         }
@@ -1684,52 +1804,51 @@ public final class CompanionImmersionManager {
         }
 
         if (!s.cozySettled) {
-            Vec3d bedCenter = Vec3d.ofCenter(s.targetPos);
+            BedEdgeSeat seat = findBestBedEdgeSeat(sw, s.targetPos, owner, false);
+            if (seat == null) {
+                endScene(elara, owner, s);
+                return;
+            }
+            Vec3d walkGoal = seat.exitSpot();
             if (++s.cozyWalkTicks > 95) {
                 endScene(elara, owner, s);
                 return;
             }
-            if (elara.squaredDistanceTo(bedCenter) > 2.3 * 2.3) {
+            if (elara.squaredDistanceTo(walkGoal) > 1.85 * 1.85) {
                 if (s.cozyWalkTicks % 8 == 1) {
-                    elara.getNavigation().startMovingTo(bedCenter.x, bedCenter.y, bedCenter.z, ConfigManager.get().behavior.moveSpeed * 0.92);
+                    elara.getNavigation().startMovingTo(walkGoal.x, walkGoal.y, walkGoal.z, ConfigManager.get().behavior.moveSpeed * 0.92);
                 }
-                elara.getLookControl().lookAt(bedCenter);
+                elara.getLookControl().lookAt(walkGoal);
                 return;
             }
-            // Hop adorably onto the exact top surface (0.5625) of the bed center in 鸭子坐 (W-sit)!
+            // Sit cleanly right on the open edge of the bed with legs extending naturally into clear bedroom air!
             s.cozySettled = true;
             s.sceneStartTick = now;
-            s.cozyExitSpot = findBestBedsideSpot(sw, s.targetPos, owner);
-            BlockState bedSt = sw.getBlockState(s.targetPos);
-            Direction bedFacing = bedSt.contains(BedBlock.FACING) ? bedSt.get(BedBlock.FACING) : Direction.NORTH;
-            double midX = s.targetPos.getX() + 0.5 - bedFacing.getOffsetX() * 0.50;
-            double midY = s.targetPos.getY() + 0.5625;
-            double midZ = s.targetPos.getZ() + 0.5 - bedFacing.getOffsetZ() * 0.50;
-            s.cozySeatPos = new Vec3d(midX, midY, midZ);
+            s.cozyExitSpot = seat.exitSpot();
+            s.cozySeatPos = seat.seatPos();
+            s.cozyFacingYaw = seat.facingYaw();
+
             elara.getNavigation().stop();
             elara.setNoGravity(true);
-            elara.setPosition(midX, midY, midZ);
+            elara.noClip = true;
             elara.setVelocity(Vec3d.ZERO);
             elara.velocityDirty = true;
-            elara.setIdlePosture(ElaraEntity.POSTURE_BED_DUCK_SIT);
+            elara.setAnchorYaw(s.cozyFacingYaw);
+            elara.setIdlePosture(ElaraEntity.POSTURE_BED_EDGE_SIT);
+            elara.setYaw(s.cozyFacingYaw);
+            elara.setBodyYaw(s.cozyFacingYaw);
+            elara.setHeadYaw(s.cozyFacingYaw);
+            elara.setPitch(s.cozyReadingOnBed ? 26.0f : 4.0f);
+            elara.requestTeleport(seat.seatPos().x, seat.seatPos().y, seat.seatPos().z);
 
-            if (elara.squaredDistanceTo(owner) <= 10.0 * 10.0) {
-                facePoint(elara, owner.getEyePos());
-                s.cozyFacingYaw = elara.getYaw();
-            } else {
-                s.cozyFacingYaw = bedFacing.getOpposite().getPositiveHorizontalDegrees();
-                elara.setYaw(s.cozyFacingYaw);
-                elara.setBodyYaw(s.cozyFacingYaw);
-                elara.setHeadYaw(s.cozyFacingYaw);
-            }
-            int anim = s.cozyReadingOnBed ? ElaraEntity.ANIM_BED_DUCK_SIT_READ : ElaraEntity.ANIM_BED_DUCK_SIT;
+            int anim = s.cozyReadingOnBed ? ElaraEntity.ANIM_BED_EDGE_SIT_READ : ElaraEntity.ANIM_BED_EDGE_SIT;
             elara.playAnim(anim, s.sceneDuration);
-            elara.setActivity(s.cozyReadingOnBed ? "在床上鸭子坐看魔导书" : "在床上鸭子坐发呆");
-            sw.spawnParticles(ParticleTypes.HEART, midX, midY + 1.15, midZ, 2, 0.25, 0.12, 0.25, 0.01);
+            elara.setActivity(s.cozyReadingOnBed ? "坐在床边翻看魔导书" : "坐在床边歇脚发呆");
+            sw.spawnParticles(ParticleTypes.HEART, seat.seatPos().x, seat.seatPos().y + 1.15, seat.seatPos().z, 2, 0.25, 0.12, 0.25, 0.01);
             if (s.cozyReadingOnBed) {
-                DynamicCompanionLines.speak(elara, "bed_duck_sit_read_start", "你在家跳到床上乖乖鸭子坐，把魔导书浮在膝盖前悠闲翻看");
+                DynamicCompanionLines.speak(elara, "bed_duck_sit_read_start", "你在家坐在床边晃着腿，把魔导书浮在面前悠闲翻看");
             } else {
-                DynamicCompanionLines.speak(elara, "bed_duck_sit_start", "你在家跳到软绵绵的床上鸭子坐着晃晃肩膀发呆放松");
+                DynamicCompanionLines.speak(elara, "bed_duck_sit_start", "你在家坐在软绵绵的床边轻轻晃着双腿歇脚放松");
             }
             return;
         }
@@ -1743,29 +1862,67 @@ public final class CompanionImmersionManager {
 
         elara.getNavigation().stop();
         elara.setNoGravity(true);
-        if (s.cozySeatPos != null) {
+        elara.noClip = true;
+        if (s.cozySeatPos != null && elara.squaredDistanceTo(s.cozySeatPos) > 1e-4) {
             elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
         }
         elara.setVelocity(Vec3d.ZERO);
-        elara.setIdlePosture(ElaraEntity.POSTURE_BED_DUCK_SIT);
+        elara.setIdlePosture(ElaraEntity.POSTURE_BED_EDGE_SIT);
+        // Keep torso/hips strictly locked outward off the bed edge so legs NEVER spin into walls or mattress!
+        elara.setYaw(s.cozyFacingYaw);
+        elara.setBodyYaw(s.cozyFacingYaw);
 
-        int baseAnim = s.cozyReadingOnBed ? ElaraEntity.ANIM_BED_DUCK_SIT_READ : ElaraEntity.ANIM_BED_DUCK_SIT;
+        int baseAnim = s.cozyReadingOnBed ? ElaraEntity.ANIM_BED_EDGE_SIT_READ : ElaraEntity.ANIM_BED_EDGE_SIT;
         if (elara.getAnimId() == ElaraEntity.ANIM_NONE) {
             elara.playAnim(baseAnim, (int) Math.max(40, s.sceneDuration - age));
         }
 
         double distSq = elara.squaredDistanceTo(owner);
         if (s.cozyReadingOnBed) {
-            // Lock orientation squarely onto the floating book over her knees (never fight LookControl -> ZERO twitch!)
-            elara.setYaw(s.cozyFacingYaw);
-            elara.setBodyYaw(s.cozyFacingYaw);
             elara.setHeadYaw(s.cozyFacingYaw);
-            elara.setPitch(30.0f);
-        } else if (distSq <= 5.5 * 5.5) {
-            elara.getLookControl().lookAt(owner, 24f, 24f);
+            elara.setPitch(26.0f);
+        } else if (distSq <= 6.0 * 6.0) {
+            // Smooth clamped head tracking ONLY (ZERO LookControl/BodyControl fighting -> ZERO twitching!)
+            lookHeadClamped(elara, s.cozyFacingYaw, owner.getEyePos(), 52.0f, 0.22f);
+        } else {
+            float curHead = elara.getHeadYaw();
+            elara.setHeadYaw(curHead + MathHelper.wrapDegrees(s.cozyFacingYaw - curHead) * 0.14f);
+            elara.setPitch(MathHelper.lerp(0.14f, elara.getPitch(), 4.0f));
         }
         updateCozyPrompt(owner, elara, s, now, distSq <= 3.1 * 3.1,
             "右键：摸摸头陪她  ·  左键轻点：戳戳脸蛋捉弄她");
+    }
+
+    private static void settleIntoBedNap(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now, boolean speakLine) {
+        s.cozySettled = true;
+        s.sceneStartTick = now;
+        s.cozyExitSpot = findBestBedsideSpot(sw, s.targetPos, owner);
+        BlockState bedSt = sw.getBlockState(s.targetPos);
+        Direction bedFacing = bedSt.contains(BedBlock.FACING) ? bedSt.get(BedBlock.FACING) : Direction.NORTH;
+        float napYaw = bedFacing.getOpposite().getPositiveHorizontalDegrees();
+        s.cozyFacingYaw = napYaw;
+        // Exact mattress top surface (0.5625) anchored cleanly with zero gravity & noClip -> ZERO sinking, ZERO twitching!
+        s.cozySeatPos = new Vec3d(s.targetPos.getX() + 0.5, s.targetPos.getY() + 0.5625, s.targetPos.getZ() + 0.5);
+
+        elara.getNavigation().stop();
+        elara.setNoGravity(true);
+        elara.noClip = true;
+        elara.setVelocity(Vec3d.ZERO);
+        elara.velocityDirty = true;
+        elara.setAnchorYaw(napYaw);
+        elara.setIdlePosture(ElaraEntity.POSTURE_NONE);
+        elara.setYaw(napYaw);
+        elara.setBodyYaw(napYaw);
+        elara.setHeadYaw(napYaw);
+        elara.setPitch(0.0f);
+        elara.setCuddleSide(1);
+        elara.setCuddleSleeping(true);
+        elara.requestTeleport(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
+        elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, s.sceneDuration);
+        elara.setActivity("在床上睡午觉打盹");
+        if (speakLine) {
+            DynamicCompanionLines.speak(elara, "day_nap_start", "在家里犯困了，躺到床上盖好被子舒舒服服眯一会儿");
+        }
     }
 
     private static void tickHomeDayNap(ServerWorld sw, ElaraEntity elara, ServerPlayerEntity owner, State s, long now) {
@@ -1773,7 +1930,7 @@ public final class CompanionImmersionManager {
             endScene(elara, owner, s);
             return;
         }
-        if ((now % 10L == 0L || !s.cozySettled) && !isHomeBedFreeForElara(sw, s.targetPos, elara)) {
+        if ((now % 10L == 0L || !s.cozySettled) && !isBedFreeForElara(sw, s.targetPos, elara, s.cozyRequireHome, s.cozySettled)) {
             endScene(elara, owner, s);
             return;
         }
@@ -1784,41 +1941,19 @@ public final class CompanionImmersionManager {
         }
 
         if (!s.cozySettled) {
-            Vec3d bedCenter = Vec3d.ofCenter(s.targetPos);
+            Vec3d walkTarget = findBestBedsideSpot(sw, s.targetPos, owner);
             if (++s.cozyWalkTicks > 95) {
                 endScene(elara, owner, s);
                 return;
             }
-            if (elara.squaredDistanceTo(bedCenter) > 2.3 * 2.3) {
+            if (elara.squaredDistanceTo(walkTarget) > 1.85 * 1.85) {
                 if (s.cozyWalkTicks % 8 == 1) {
-                    elara.getNavigation().startMovingTo(bedCenter.x, bedCenter.y, bedCenter.z, ConfigManager.get().behavior.moveSpeed * 0.88);
+                    elara.getNavigation().startMovingTo(walkTarget.x, walkTarget.y, walkTarget.z, ConfigManager.get().behavior.moveSpeed * 0.88);
                 }
-                elara.getLookControl().lookAt(bedCenter);
+                elara.getLookControl().lookAt(walkTarget);
                 return;
             }
-            s.cozySettled = true;
-            s.sceneStartTick = now;
-            s.cozyExitSpot = findBestBedsideSpot(sw, s.targetPos, owner);
-            BlockState bedSt = sw.getBlockState(s.targetPos);
-            Direction bedFacing = bedSt.contains(BedBlock.FACING) ? bedSt.get(BedBlock.FACING) : Direction.NORTH;
-            float napYaw = bedFacing.getOpposite().getPositiveHorizontalDegrees();
-            s.cozyFacingYaw = napYaw;
-            // Exact mattress top surface (0.5625) so renderer lies cleanly ON TOP of the quilt with ZERO clipping!
-            s.cozySeatPos = new Vec3d(s.targetPos.getX() + 0.5, s.targetPos.getY() + 0.5625, s.targetPos.getZ() + 0.5);
-
-            elara.getNavigation().stop();
-            elara.setNoGravity(true);
-            elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
-            elara.setVelocity(Vec3d.ZERO);
-            elara.velocityDirty = true;
-            elara.setYaw(napYaw);
-            elara.setBodyYaw(napYaw);
-            elara.setHeadYaw(napYaw);
-            elara.setCuddleSide(1);
-            elara.setCuddleSleeping(true);
-            elara.playAnim(ElaraEntity.ANIM_SLEEP_CUDDLE, s.sceneDuration);
-            elara.setActivity("在床上睡午觉打盹");
-            DynamicCompanionLines.speak(elara, "day_nap_start", "大白天在家里犯困了，爬上床蜷起被子偷偷睡个懒洋洋的午觉");
+            settleIntoBedNap(sw, elara, owner, s, now, true);
             return;
         }
 
@@ -1831,7 +1966,8 @@ public final class CompanionImmersionManager {
 
         elara.getNavigation().stop();
         elara.setNoGravity(true);
-        if (s.cozySeatPos != null) {
+        elara.noClip = true;
+        if (s.cozySeatPos != null && elara.squaredDistanceTo(s.cozySeatPos) > 1e-4) {
             elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
         }
         elara.setVelocity(Vec3d.ZERO);
@@ -1839,6 +1975,7 @@ public final class CompanionImmersionManager {
         elara.setYaw(s.cozyFacingYaw);
         elara.setBodyYaw(s.cozyFacingYaw);
         elara.setHeadYaw(s.cozyFacingYaw);
+        elara.setPitch(0.0f);
         if (age % 28 == 0) {
             sw.spawnParticles(new DustParticleEffect(0xFFE0B2, 0.72f),
                 elara.getX(), elara.getY() + 0.55, elara.getZ(), 2, 0.25, 0.14, 0.25, 0.01);
@@ -1930,15 +2067,18 @@ public final class CompanionImmersionManager {
                         ? st.get(Properties.HORIZONTAL_FACING).getOpposite()
                         : Direction.fromHorizontalDegrees(elara.getYaw());
                     s.cozyFacingYaw = seatOut.getPositiveHorizontalDegrees();
-                    s.cozySeatPos = new Vec3d(s.targetPos.getX() + 0.5, s.targetPos.getY() + 0.50, s.targetPos.getZ() + 0.5);
+                    s.cozySeatPos = new Vec3d(s.targetPos.getX() + 0.5 + seatOut.getOffsetX() * 0.14, s.targetPos.getY() + 0.50, s.targetPos.getZ() + 0.5 + seatOut.getOffsetZ() * 0.14);
                     elara.setNoGravity(true);
-                    elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
+                    elara.noClip = true;
                     elara.setVelocity(Vec3d.ZERO);
                     elara.velocityDirty = true;
+                    elara.setAnchorYaw(s.cozyFacingYaw);
                     elara.setYaw(s.cozyFacingYaw);
                     elara.setBodyYaw(s.cozyFacingYaw);
                     elara.setHeadYaw(s.cozyFacingYaw);
+                    elara.setPitch(0.0f);
                     elara.setIdlePosture(ElaraEntity.POSTURE_BENCH_SIT);
+                    elara.requestTeleport(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
                     elara.playAnim(ElaraEntity.ANIM_BENCH_SWING, s.sceneDuration);
                     elara.setActivity("坐在台阶上晃腿发呆");
                     DynamicCompanionLines.speak(elara, "home_bench_sit", "你在家找了个木台阶当沙发坐上去轻轻晃着双腿哼歌放松");
@@ -1957,11 +2097,14 @@ public final class CompanionImmersionManager {
         elara.getNavigation().stop();
         if (s.scene == Scene.HOME_BENCH_SIT) {
             elara.setNoGravity(true);
-            if (s.cozySeatPos != null) {
+            elara.noClip = true;
+            if (s.cozySeatPos != null && elara.squaredDistanceTo(s.cozySeatPos) > 1e-4) {
                 elara.setPosition(s.cozySeatPos.x, s.cozySeatPos.y, s.cozySeatPos.z);
             }
             elara.setVelocity(Vec3d.ZERO);
             elara.setIdlePosture(ElaraEntity.POSTURE_BENCH_SIT);
+            elara.setYaw(s.cozyFacingYaw);
+            elara.setBodyYaw(s.cozyFacingYaw);
         } else if (s.scene == Scene.HOME_WARM_HANDS || s.scene == Scene.IDLE_SMELL_FLOWER) {
             elara.setIdlePosture(ElaraEntity.POSTURE_CROUCH_COZY);
         }
@@ -1997,9 +2140,26 @@ public final class CompanionImmersionManager {
      * </ul>
      */
     public static boolean isHomeBedFreeForElara(ServerWorld sw, BlockPos anyBedPos, ElaraEntity elara) {
+        return isBedFreeForElara(sw, anyBedPos, elara, true, false);
+    }
+
+    /**
+     * Bed availability check:
+     * <ul>
+     *   <li>When {@code requireHome} is true, enforces home-radius ownership (&le;18 blocks);</li>
+     *   <li>Always rejects beds where HEAD or FOOT has {@code BedBlock.OCCUPIED == true} or blocked headroom;</li>
+     *   <li>Always rejects if another entity (Villager/Player/mob) is {@code isSleeping()} on this bed;</li>
+     *   <li>Before settling ({@code alreadySettled == false}), only checks entities standing ON TOP of the mattress itself
+     *       (strictly inset inside the bed footprint, NEVER expanding into the bedside walking aisle where the player stands!).</li>
+     * </ul>
+     */
+    private static boolean isBedFreeForElara(ServerWorld sw, BlockPos anyBedPos, ElaraEntity elara,
+                                             boolean requireHome, boolean alreadySettled) {
         if (sw == null || anyBedPos == null || elara == null) return false;
-        BlockPos home = elara.getHomePos();
-        if (home == null || home.getSquaredDistance(anyBedPos) > 18.0 * 18.0) return false;
+        if (requireHome) {
+            BlockPos home = elara.getHomePos();
+            if (home == null || home.getSquaredDistance(anyBedPos) > 18.0 * 18.0) return false;
+        }
         BlockPos headPos = resolveBedHead(sw, anyBedPos);
         if (headPos == null) return false;
         BlockState headSt = sw.getBlockState(headPos);
@@ -2019,18 +2179,34 @@ public final class CompanionImmersionManager {
             return false;
         }
 
-        // Verify NO villager, player, or other living mob is sleeping on or occupying this bed!
-        Box bedArea = new Box(
-            Math.min(headPos.getX(), footPos.getX()) - 0.35,
+        // Check for any sleeping occupant on this bed (villager/player)
+        Box sleepCheckBox = new Box(
+            Math.min(headPos.getX(), footPos.getX()),
             headPos.getY(),
-            Math.min(headPos.getZ(), footPos.getZ()) - 0.35,
-            Math.max(headPos.getX(), footPos.getX()) + 1.35,
-            headPos.getY() + 1.85,
-            Math.max(headPos.getZ(), footPos.getZ()) + 1.35
+            Math.min(headPos.getZ(), footPos.getZ()),
+            Math.max(headPos.getX(), footPos.getX()) + 1.0,
+            headPos.getY() + 1.5,
+            Math.max(headPos.getZ(), footPos.getZ()) + 1.0
         );
-        List<LivingEntity> occupants = sw.getEntitiesByClass(LivingEntity.class, bedArea,
-            e -> e != elara && e.isAlive() && (e.isSleeping() || e.getBoundingBox().intersects(bedArea)));
-        return occupants.isEmpty();
+        if (!sw.getEntitiesByClass(LivingEntity.class, sleepCheckBox,
+                e -> e != elara && e.isAlive() && e.isSleeping()).isEmpty()) {
+            return false;
+        }
+
+        // Once Elara is already settled on the bed, the player standing beside the bed to watch or pat her head MUST NEVER kick her off!
+        if (alreadySettled) return true;
+
+        // Before settling, reject only if another mob/player is literally standing ON TOP of the mattress (strictly inset inside bed!)
+        Box mattressTop = new Box(
+            Math.min(headPos.getX(), footPos.getX()) + 0.15,
+            headPos.getY() + 0.45,
+            Math.min(headPos.getZ(), footPos.getZ()) + 0.15,
+            Math.max(headPos.getX(), footPos.getX()) + 0.85,
+            headPos.getY() + 1.50,
+            Math.max(headPos.getZ(), footPos.getZ()) + 0.85
+        );
+        return sw.getEntitiesByClass(LivingEntity.class, mattressTop,
+            e -> e != elara && e.isAlive() && e.getBoundingBox().intersects(mattressTop)).isEmpty();
     }
 
     /** Finds the nearest UNOCCUPIED bed strictly inside Elara's own home radius! */
@@ -2367,59 +2543,173 @@ public final class CompanionImmersionManager {
 
     // ==================== SPATIAL HELPERS ====================
 
+    private record BedEdgeSeat(Vec3d seatPos, float facingYaw, Vec3d exitSpot, int sideSign) {}
+
+    /**
+     * Finds a verified open edge on the bed (left long side, right long side, or foot edge) with completely clear air
+     * in front of her legs and clear headroom above so sitting on the bed edge NEVER clips walls, nightstands, or beds!
+     */
+    private static BedEdgeSeat findBestBedEdgeSeat(ServerWorld sw, BlockPos anyBedPos, ServerPlayerEntity owner, boolean preferFootHalf) {
+        BlockPos headPos = resolveBedHead(sw, anyBedPos);
+        if (headPos == null) return null;
+        BlockState st = sw.getBlockState(headPos);
+        if (!st.isIn(BlockTags.BEDS) || !st.contains(BedBlock.FACING)) return null;
+        Direction bedFacing = st.get(BedBlock.FACING); // FOOT -> HEAD
+        BlockPos footPos = headPos.offset(bedFacing.getOpposite());
+        Direction cw = bedFacing.rotateYClockwise();
+        Direction ccw = bedFacing.rotateYCounterclockwise();
+
+        List<BedEdgeSeat> candidates = new ArrayList<>(3);
+        Direction[] longSides = { cw, ccw };
+        for (int i = 0; i < longSides.length; i++) {
+            Direction out = longSides[i];
+            int sideSign = (i == 0) ? -1 : 1;
+            boolean headClear = isAirClear(sw, headPos.up()) && isAirClear(sw, headPos.offset(out)) && isAirClear(sw, headPos.offset(out).up());
+            boolean footClear = isAirClear(sw, footPos.up()) && isAirClear(sw, footPos.offset(out)) && isAirClear(sw, footPos.offset(out).up());
+            if (!headClear && !footClear) continue;
+
+            double bx, bz;
+            BlockPos exitBlock;
+            if (preferFootHalf && footClear) {
+                // Sitting beside a sleeping player on a single bed -> sit near the foot half so we never clip their head/camera!
+                bx = footPos.getX() + 0.5 + out.getOffsetX() * 0.36;
+                bz = footPos.getZ() + 0.5 + out.getOffsetZ() * 0.36;
+                exitBlock = footPos.offset(out);
+            } else if (headClear && footClear) {
+                bx = (headPos.getX() + footPos.getX()) * 0.5 + 0.5 + out.getOffsetX() * 0.36;
+                bz = (headPos.getZ() + footPos.getZ()) * 0.5 + 0.5 + out.getOffsetZ() * 0.36;
+                exitBlock = footPos.offset(out);
+            } else if (footClear) {
+                bx = footPos.getX() + 0.5 + out.getOffsetX() * 0.36;
+                bz = footPos.getZ() + 0.5 + out.getOffsetZ() * 0.36;
+                exitBlock = footPos.offset(out);
+            } else {
+                bx = headPos.getX() + 0.5 + out.getOffsetX() * 0.36;
+                bz = headPos.getZ() + 0.5 + out.getOffsetZ() * 0.36;
+                exitBlock = headPos.offset(out);
+            }
+            Vec3d seatPos = new Vec3d(bx, headPos.getY() + 0.5625, bz);
+            Vec3d exitSpot = new Vec3d(exitBlock.getX() + 0.5, exitBlock.getY(), exitBlock.getZ() + 0.5);
+            candidates.add(new BedEdgeSeat(seatPos, out.getPositiveHorizontalDegrees(), exitSpot, sideSign));
+        }
+
+        // Fallback for alcove beds walled on both long sides: sit on the foot edge facing outward!
+        if (candidates.isEmpty()) {
+            Direction footOut = bedFacing.getOpposite();
+            BlockPos outBlock = footPos.offset(footOut);
+            if (isAirClear(sw, footPos.up()) && isAirClear(sw, outBlock) && isAirClear(sw, outBlock.up())) {
+                Vec3d seatPos = new Vec3d(
+                    footPos.getX() + 0.5 + footOut.getOffsetX() * 0.36,
+                    footPos.getY() + 0.5625,
+                    footPos.getZ() + 0.5 + footOut.getOffsetZ() * 0.36
+                );
+                Vec3d exitSpot = new Vec3d(outBlock.getX() + 0.5, outBlock.getY(), outBlock.getZ() + 0.5);
+                candidates.add(new BedEdgeSeat(seatPos, footOut.getPositiveHorizontalDegrees(), exitSpot, 1));
+            }
+        }
+
+        if (candidates.isEmpty()) return null;
+        if (candidates.size() == 1 || owner == null) return candidates.get(0);
+        // Prefer the open bed edge closest to the owner so she sits facing you!
+        BedEdgeSeat best = candidates.get(0);
+        double bestDist = best.exitSpot().squaredDistanceTo(owner.getEntityPos());
+        for (int i = 1; i < candidates.size(); i++) {
+            double d = candidates.get(i).exitSpot().squaredDistanceTo(owner.getEntityPos());
+            if (d < bestDist) { bestDist = d; best = candidates.get(i); }
+        }
+        return best;
+    }
+
+    private static boolean isAirClear(ServerWorld sw, BlockPos p) {
+        return sw.getBlockState(p).getCollisionShape(sw, p).isEmpty();
+    }
+
     private static Vec3d findBestBedsideSpot(ServerWorld sw, BlockPos bedPos, ServerPlayerEntity owner) {
-        BlockState st = sw.getBlockState(bedPos);
+        BlockPos headPos = resolveBedHead(sw, bedPos);
+        if (headPos == null) headPos = bedPos;
+        BlockState st = sw.getBlockState(headPos);
         Direction bedFacing = (st.isIn(BlockTags.BEDS) && st.contains(BedBlock.FACING)) ? st.get(BedBlock.FACING) : Direction.NORTH;
-        Direction[] sides = { bedFacing.rotateYClockwise(), bedFacing.rotateYCounterclockwise(), bedFacing.getOpposite(), bedFacing };
-        for (Direction d : sides) {
-            BlockPos cand = bedPos.offset(d);
-            if (sw.getBlockState(cand).getCollisionShape(sw, cand).isEmpty()
-                    && sw.getBlockState(cand.up()).getCollisionShape(sw, cand.up()).isEmpty()) {
+        BlockPos footPos = headPos.offset(bedFacing.getOpposite());
+        Direction cw = bedFacing.rotateYClockwise();
+        Direction ccw = bedFacing.rotateYCounterclockwise();
+        BlockPos[] checks = {
+            headPos.offset(cw), headPos.offset(ccw),
+            footPos.offset(cw), footPos.offset(ccw),
+            footPos.offset(bedFacing.getOpposite()),
+            headPos.offset(bedFacing)
+        };
+        for (BlockPos cand : checks) {
+            if (isAirClear(sw, cand) && isAirClear(sw, cand.up())) {
                 return new Vec3d(cand.getX() + 0.5, cand.getY(), cand.getZ() + 0.5);
             }
         }
-        return owner.getEntityPos().add(0.8, 0.0, 0.0);
+        return owner != null ? owner.getEntityPos().add(0.8, 0.0, 0.0) : Vec3d.ofBottomCenter(headPos.up());
     }
 
-    private record CuddlePlacement(Vec3d pos, float yaw, int sideSign) {}
+    private record CuddlePlacement(Vec3d pos, float yaw, int sideSign, boolean lyingOnAdjBed, boolean bedEdgeSit, Vec3d exitSpot) {}
 
     private static CuddlePlacement findBestCuddlePlacement(ServerWorld sw, BlockPos bedPos, ServerPlayerEntity owner) {
-        BlockState st = sw.getBlockState(bedPos);
+        BlockPos headPos = resolveBedHead(sw, bedPos);
+        if (headPos == null) headPos = bedPos;
+        BlockState st = sw.getBlockState(headPos);
         Direction bedFacing = (st.isIn(BlockTags.BEDS) && st.contains(BedBlock.FACING)) ? st.get(BedBlock.FACING) : Direction.NORTH;
         float parallelYaw = bedFacing.getOpposite().getPositiveHorizontalDegrees();
         Direction cw = bedFacing.rotateYClockwise();
         Direction ccw = bedFacing.rotateYCounterclockwise();
 
-        if (sw.getBlockState(bedPos.offset(cw)).isIn(BlockTags.BEDS)) {
-            BlockPos adj = bedPos.offset(cw);
-            return new CuddlePlacement(new Vec3d(adj.getX() + 0.5, adj.getY() + 0.5625, adj.getZ() + 0.5), parallelYaw, -1);
-        }
-        if (sw.getBlockState(bedPos.offset(ccw)).isIn(BlockTags.BEDS)) {
-            BlockPos adj = bedPos.offset(ccw);
-            return new CuddlePlacement(new Vec3d(adj.getX() + 0.5, adj.getY() + 0.5625, adj.getZ() + 0.5), parallelYaw, 1);
+        // 1. Double Bed (real adjacent unoccupied bed next to player): lie cleanly centered on the adjacent mattress!
+        Direction[] sides = { cw, ccw };
+        int[] signs = { -1, 1 };
+        for (int i = 0; i < sides.length; i++) {
+            BlockPos adj = headPos.offset(sides[i]);
+            BlockState adjSt = sw.getBlockState(adj);
+            if (adjSt.isIn(BlockTags.BEDS) && (!adjSt.contains(BedBlock.OCCUPIED) || !adjSt.get(BedBlock.OCCUPIED))) {
+                BlockPos adjHead = resolveBedHead(sw, adj);
+                if (adjHead != null && isAirClear(sw, adjHead.up())) {
+                    Vec3d liePos = new Vec3d(adjHead.getX() + 0.5, adjHead.getY() + 0.5625, adjHead.getZ() + 0.5);
+                    Vec3d exit = findBestBedsideSpot(sw, adjHead, owner);
+                    return new CuddlePlacement(liePos, parallelYaw, signs[i], true, false, exit);
+                }
+            }
         }
 
-        if (sw.getBlockState(bedPos.offset(cw)).getCollisionShape(sw, bedPos.offset(cw)).isEmpty()) {
-            return new CuddlePlacement(
-                new Vec3d(bedPos.getX() + 0.5 + cw.getOffsetX() * 0.82, bedPos.getY() + 0.5625, bedPos.getZ() + 0.5 + cw.getOffsetZ() * 0.82),
-                parallelYaw, -1);
+        // 2. Single Bed: NEVER levitate horizontally in empty air! Sit tenderly on the open bed edge beside the player!
+        BedEdgeSeat edgeSeat = findBestBedEdgeSeat(sw, headPos, owner, true);
+        if (edgeSeat != null) {
+            return new CuddlePlacement(edgeSeat.seatPos(), edgeSeat.facingYaw(), edgeSeat.sideSign(), false, true, edgeSeat.exitSpot());
         }
-        if (sw.getBlockState(bedPos.offset(ccw)).getCollisionShape(sw, bedPos.offset(ccw)).isEmpty()) {
-            return new CuddlePlacement(
-                new Vec3d(bedPos.getX() + 0.5 + ccw.getOffsetX() * 0.82, bedPos.getY() + 0.5625, bedPos.getZ() + 0.5 + ccw.getOffsetZ() * 0.82),
-                parallelYaw, 1);
-        }
-        return new CuddlePlacement(new Vec3d(bedPos.getX() + 0.5, bedPos.getY() + 0.5625, bedPos.getZ() + 0.5), parallelYaw, 1);
+
+        // 3. Enclosed single bed fallback: stand peacefully right beside the pillow keeping watch!
+        Vec3d bedside = findBestBedsideSpot(sw, headPos, owner);
+        return new CuddlePlacement(bedside, parallelYaw, 1, false, false, bedside);
+    }
+
+    /** Smoothly turns ONLY Elara's head toward {@code target} within ±maxDeltaDeg of {@code bodyYaw} (ZERO body-twist twitch!). */
+    private static void lookHeadClamped(ElaraEntity elara, float bodyYaw, Vec3d target, float maxDeltaDeg, float lerpFactor) {
+        double dx = target.x - elara.getX();
+        double dz = target.z - elara.getZ();
+        double horiz = Math.hypot(dx, dz);
+        if (horiz < 1e-4) return;
+        float rawYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float clampedDelta = MathHelper.clamp(MathHelper.wrapDegrees(rawYaw - bodyYaw), -maxDeltaDeg, maxDeltaDeg);
+        float goalHeadYaw = bodyYaw + clampedDelta;
+        double eyeY = elara.getY() + (elara.getIdlePosture() == ElaraEntity.POSTURE_BED_EDGE_SIT ? 1.04 : elara.getStandingEyeHeight());
+        float goalPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(target.y - eyeY, horiz)), -24.0f, 28.0f);
+        float curHead = elara.getHeadYaw();
+        elara.setHeadYaw(curHead + MathHelper.wrapDegrees(goalHeadYaw - curHead) * lerpFactor);
+        elara.setPitch(MathHelper.lerp(lerpFactor, elara.getPitch(), goalPitch));
     }
 
     private static void facePoint(ElaraEntity elara, Vec3d target) {
         double dx = target.x - elara.getX();
         double dz = target.z - elara.getZ();
-        if (dx * dx + dz * dz < 1e-5) return;
+        double horiz = Math.hypot(dx, dz);
+        if (horiz < 1e-4) return;
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(target.y - elara.getEyeY(), horiz)), -45.0f, 45.0f);
         elara.setYaw(yaw);
         elara.setBodyYaw(yaw);
         elara.setHeadYaw(yaw);
-        elara.getLookControl().lookAt(target.x, target.y, target.z, 45f, 45f);
+        elara.setPitch(pitch);
     }
 }

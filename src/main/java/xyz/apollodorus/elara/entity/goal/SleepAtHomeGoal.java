@@ -42,24 +42,9 @@ public class SleepAtHomeGoal extends Goal {
 
     @Override
     public boolean canStart() {
-        if (!(elara.getEntityWorld() instanceof ServerWorld sw)) return false;
-        if (elara.getTarget() != null || elara.getTask() != null || elara.isGuiding() || elara.isLeadingChest()) return false;
-        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return false;
-        BlockPos home = elara.getHomePos();
-        if (home == null) return false;
-        // 跟随中只有玩家停下时才考虑（别丢下走动的玩家去睡）。
-        if (elara.isFollowing() && !elara.isOwnerStationary()) return false;
-        if (home.getSquaredDistance(elara.getBlockPos()) > NEAR_HOME_SQ) return false;
-
-        if (--scanCd > 0) return false;
-        scanCd = 20;                                     // 限制扫描频率（更勤一点，更容易触发）
-        // 夜里很想睡，白天也常犯困（慵懒）。
-        boolean night = isNight(sw);
-        int chanceDenom = night ? 3 : 12;
-        if (elara.getRandom().nextInt(chanceDenom) != 0) return false;
-
-        this.bed = findBed(sw, home);
-        return bed != null;
+        // Unified under CompanionImmersionManager (single source of truth with bed-edge sit, nap cooldown,
+        // and smooth bedside walk-in) so duplicate goals never create mount/unmount loops.
+        return false;
     }
 
     @Override
@@ -107,14 +92,9 @@ public class SleepAtHomeGoal extends Goal {
                 bed = null;
                 return;
             }
-            bed = headPos;
-            elara.sleep(headPos);
-            // Snap cleanly onto the bed head top surface so she lies down instead of standing offset.
-            elara.setPosition(headPos.getX() + 0.5, headPos.getY() + 0.6875, headPos.getZ() + 0.5);
-            asleep = true;
-            long extra = isNight(elara.getEntityWorld()) ? 200 + elara.getRandom().nextInt(400) : 100 + elara.getRandom().nextInt(200);
-            wakeTime = elara.getEntityWorld().getTime() + extra;   // 睡 5~30s（夜里更久）
-            elara.setActivity("在家里打个盹");
+            // Delegate cleanly to the unified zero-clip, zero-twitch bed nap director!
+            xyz.apollodorus.elara.entity.CompanionImmersionManager.startExternalBedNap(sw, elara, headPos);
+            bed = null;
             return;
         }
         if (--repathCd <= 0) {

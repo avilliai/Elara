@@ -1,0 +1,135 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.6.1; leave empty to use v<mod_version> from gradle.properties)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build 5 Targets & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle & cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve release version & tag
+        id: meta
+        shell: bash
+        run: |
+          MOD_VER=$(grep -E '^mod_version=' gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${MOD_VER}"
+          fi
+          TAG_VER="${TAG#v}"
+          if [[ "${TAG_VER}" != "${MOD_VER}" ]]; then
+            echo "::warning::Tag version (${TAG_VER}) differs from gradle.properties mod_version (${MOD_VER}); syncing mod_version to ${TAG_VER} for this build."
+            sed -i "s/^mod_version=.*/mod_version=${TAG_VER}/" gradle.properties
+            MOD_VER="${TAG_VER}"
+          fi
+          echo "version=${MOD_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag=${TAG}, mod_version=${MOD_VER}"
+
+      - name: Sync & build all 5 Minecraft targets
+        shell: bash
+        run: |
+          chmod +x gradlew
+          python3 tools/sync_versions.py --build
+
+      - name: Verify all 5 JAR artifacts & generate SHA256SUMS
+        shell: bash
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          EXPECTED=(
+            "dist/elara-fabric-1.21.11-${VER}.jar"
+            "dist/elara-fabric-1.21.1-${VER}.jar"
+            "dist/elara-neoforge-1.21.1-${VER}.jar"
+            "dist/elara-fabric-1.20.1-${VER}.jar"
+            "dist/elara-neoforge-1.20.1-${VER}.jar"
+          )
+          for f in "${EXPECTED[@]}"; do
+            if [[ ! -s "$f" ]]; then
+              echo "::error::Missing or empty artifact: $f"
+              exit 1
+            fi
+          done
+          (cd dist && sha256sum elara-*-"${VER}".jar > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Compose Release notes
+        id: notes
+        shell: bash
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          {
+            echo "## Elara ${TAG}"
+            echo ""
+            echo "### 支持版本与下载矩阵"
+            echo ""
+            echo "| Minecraft 版本 | 加载器 | 文件名 |"
+            echo "| --- | --- | --- |"
+            echo "| **1.21.11** | Fabric | \`elara-fabric-1.21.11-${VER}.jar\` |"
+            echo "| **1.21.1** | Fabric | \`elara-fabric-1.21.1-${VER}.jar\` |"
+            echo "| **1.21.1** | NeoForge | \`elara-neoforge-1.21.1-${VER}.jar\` |"
+            echo "| **1.20.1** | Fabric | \`elara-fabric-1.20.1-${VER}.jar\` |"
+            echo "| **1.20.1** | NeoForge / Forge 47.1+ | \`elara-neoforge-1.20.1-${VER}.jar\` |"
+            echo ""
+            echo "- 在线中文文档：https://elara-docs.vercel.app"
+            echo "- 附件包含全部 5 个目标平台 JAR 与 \`SHA256SUMS.txt\` 校验文件。"
+          } > release_body.md
+          cat release_body.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Elara ${{ steps.meta.outputs.tag }}
+          body_path: release_body.md
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease == true }}
+          make_latest: ${{ inputs.prerelease != true }}
+          files: |
+            dist/elara-*-${{ steps.meta.outputs.version }}.jar
+            dist/SHA256SUMS.txt

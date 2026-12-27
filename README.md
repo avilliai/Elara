@@ -1,6 +1,6 @@
 # Elara — Standalone AI Minecraft Companion (1.21.11 / 1.21.1 / 1.20.1 · Fabric & NeoForge)
 
-一个独立、原创主题的 AI Minecraft 联机同伴模组：**Elara**（当前版本：`v0.6.0` · 同步支持 Minecraft `1.21.11 Fabric`、`1.21.1 Fabric / NeoForge`、`1.20.1 Fabric / NeoForge` · 单包自适应单人/多人服务器）。
+一个独立、原创主题的 AI Minecraft 联机同伴模组：**Elara**（当前版本：`v0.6.1` · 同步支持 Minecraft `1.21.11 Fabric`、`1.21.1 Fabric / NeoForge`、`1.20.1 Fabric / NeoForge` · 单包自适应单人/多人服务器）。
 
 > **在线文档站**：[https://elara-docs.vercel.app](https://elara-docs.vercel.app) ｜ **下载地址**：[GitHub Releases](https://github.com/avilliai/Elara/releases)
 
@@ -72,8 +72,8 @@ python tools/sync_versions.py --build
 ```
 
 全部 5 个发布包将自动输出至 `dist/`：
-- `dist/elara-fabric-1.21.11-0.6.0.jar`（Minecraft 1.21.11 Fabric）
-- `dist/elara-fabric-1.21.1-0.6.0.jar`（Minecraft 1.21.1 Fabric）
-- `dist/elara-neoforge-1.21.1-0.6.0.jar`（Minecraft 1.21.1 NeoForge）
-- `dist/elara-fabric-1.20.1-0.6.0.jar`（Minecraft 1.20.1 Fabric）
-- `dist/elara-neoforge-1.20.1-0.6.0.jar`（Minecraft 1.20.1 NeoForge）
+- `dist/elara-fabric-1.21.11-0.6.1.jar`（Minecraft 1.21.11 Fabric）
+- `dist/elara-fabric-1.21.1-0.6.1.jar`（Minecraft 1.21.1 Fabric）
+- `dist/elara-neoforge-1.21.1-0.6.1.jar`（Minecraft 1.21.1 NeoForge）
+- `dist/elara-fabric-1.20.1-0.6.1.jar`（Minecraft 1.20.1 Fabric）
+- `dist/elara-neoforge-1.20.1-0.6.1.jar`（Minecraft 1.20.1 NeoForge）

@@ -455,9 +455,8 @@ public final class Tools {
             bed = bed.offset(st.get(BedBlock.FACING));
         }
         elara.clearTask();
-        elara.setFollowing(false);
-        elara.sleep(bed);
-        elara.setActivity("在床上打盹");
+        boolean started = xyz.apollodorus.elara.entity.CompanionImmersionManager.startExternalBedNap(sw, elara, bed);
+        if (!started) return "{\"ok\":false,\"reason\":\"那张床现在不方便睡\"}";
         return "{\"ok\":true,\"sleeping\":true}";
     }
 

@@ -12,6 +12,7 @@ import net.minecraft.entity.EntityPose;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.ai.control.BodyControl;
 import net.minecraft.entity.ai.goal.LookAroundGoal;
 import net.minecraft.entity.ai.goal.LookAtEntityGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
@@ -119,9 +120,11 @@ public class ElaraEntity extends PathAwareEntity {
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
     private static final TrackedData<Integer> IDLE_POSTURE =
         DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Float> ANCHOR_YAW =
+        DataTracker.registerData(ElaraEntity.class, TrackedDataHandlerRegistry.FLOAT);
 
     public static final int POSTURE_NONE         = 0;
-    public static final int POSTURE_BED_DUCK_SIT = 1;
+    public static final int POSTURE_BED_EDGE_SIT = 1;
     public static final int POSTURE_BENCH_SIT    = 2;
     public static final int POSTURE_CROUCH_COZY  = 3;
 
@@ -184,10 +187,10 @@ public class ElaraEntity extends PathAwareEntity {
     public static final int ANIM_RAIN_SHAKE            = 53;
     public static final int ANIM_STARGAZE_POINT        = 54;
     public static final int ANIM_FEED_CARE             = 55;
-    // Cozy Home & Girlfriend Idle Living Animations (Bed Duck-Sit, Daytime Nap, Book Reading, Hearth, Window, Flower, Bench!)
-    public static final int ANIM_BED_DUCK_SIT          = 56;
-    public static final int ANIM_BED_DUCK_SIT_READ     = 57;
-    public static final int ANIM_BED_DUCK_SIT_POKE     = 58;
+    // Cozy Home & Girlfriend Idle Living Animations (Bed-Edge Sit, Daytime Nap, Book Reading, Hearth, Window, Flower, Bench!)
+    public static final int ANIM_BED_EDGE_SIT          = 56;
+    public static final int ANIM_BED_EDGE_SIT_READ     = 57;
+    public static final int ANIM_BED_EDGE_SIT_POKE     = 58;
     public static final int ANIM_DAY_NAP_TUCK          = 59;
     public static final int ANIM_IDLE_READ_TURN        = 60;
     public static final int ANIM_WARM_HANDS            = 61;
@@ -341,6 +344,7 @@ public class ElaraEntity extends PathAwareEntity {
         builder.add(CUDDLE_SIDE, 1);
         builder.add(LAP_SITTING, false);
         builder.add(IDLE_POSTURE, POSTURE_NONE);
+        builder.add(ANCHOR_YAW, 0.0f);
     }
 
     @Override
@@ -412,6 +416,12 @@ public class ElaraEntity extends PathAwareEntity {
 
     @Override
     public void tick() {
+        if (isAnchoredPose()) {
+            float ay = getAnchorYaw();
+            this.setYaw(ay);
+            this.setBodyYaw(ay);
+            this.lastBodyYaw = ay;
+        }
         super.tick();
         this.tickHandSwing();
         if (!(this.getEntityWorld() instanceof ServerWorld sw)) {
@@ -420,6 +430,13 @@ public class ElaraEntity extends PathAwareEntity {
             this.prevClientSwimSpeed = this.clientSwimSpeed;
             this.clientSwimPitch += (getSwimPitch() - this.clientSwimPitch) * 0.25f;
             this.clientSwimSpeed += (getSwimSpeed() - this.clientSwimSpeed) * 0.22f;
+            if (isAnchoredPose()) {
+                float ay = getAnchorYaw();
+                this.setYaw(ay);
+                this.setBodyYaw(ay);
+                this.lastBodyYaw = ay;
+                this.setVelocity(Vec3d.ZERO);
+            }
             return;
         }
         ACTIVE.add(this);
@@ -493,6 +510,11 @@ public class ElaraEntity extends PathAwareEntity {
         this.getDataTracker().set(ANIM_ID, animId);
         this.getDataTracker().set(ANIM_START_AGE, this.age);
         this.getDataTracker().set(ANIM_DURATION, Math.max(4, durationTicks));
+    }
+
+    public void clearAnim() {
+        this.getDataTracker().set(ANIM_ID, ANIM_NONE);
+        this.getDataTracker().set(ANIM_DURATION, 0);
     }
 
     public int getAnimId()       { return this.getDataTracker().get(ANIM_ID); }
@@ -810,6 +832,64 @@ public class ElaraEntity extends PathAwareEntity {
     public void setLapSitting(boolean v) { this.getDataTracker().set(LAP_SITTING, v); }
     public int getIdlePosture() { return this.getDataTracker().get(IDLE_POSTURE); }
     public void setIdlePosture(int p) { this.getDataTracker().set(IDLE_POSTURE, p); }
+    public float getAnchorYaw() { return this.getDataTracker().get(ANCHOR_YAW); }
+    public void setAnchorYaw(float yaw) { this.getDataTracker().set(ANCHOR_YAW, yaw); }
+
+    /**
+     * True while Elara is cleanly anchored on a verified bed edge, bench, or mattress sleeping spot.
+     * Suppresses entity cramming pushes, gravity/collision drift, and BodyControl yaw-twisting so she NEVER jitters or clips!
+     */
+    public boolean isAnchoredPose() {
+        return isCuddleSleeping()
+            || getIdlePosture() == POSTURE_BED_EDGE_SIT
+            || getIdlePosture() == POSTURE_BENCH_SIT;
+    }
+
+    @Override
+    public boolean isPushable() {
+        return !isAnchoredPose() && !isSleeping() && super.isPushable();
+    }
+
+    @Override
+    protected void pushAway(Entity entity) {
+        if (isAnchoredPose() || isSleeping()) return;
+        super.pushAway(entity);
+    }
+
+    @Override
+    protected void tickCramming() {
+        if (isAnchoredPose() || isSleeping()) return;
+        super.tickCramming();
+    }
+
+    @Override
+    public void travel(Vec3d movementInput) {
+        if (isAnchoredPose()) {
+            this.setVelocity(Vec3d.ZERO);
+            this.fallDistance = 0.0f;
+            return;
+        }
+        super.travel(movementInput);
+    }
+
+    @Override
+    protected BodyControl createBodyControl() {
+        return new BodyControl(this) {
+            @Override
+            public void tick() {
+                if (ElaraEntity.this.isAnchoredPose()) {
+                    float ay = ElaraEntity.this.getAnchorYaw();
+                    ElaraEntity.this.setBodyYaw(ay);
+                    ElaraEntity.this.lastBodyYaw = ay;
+                    return;
+                }
+                if (ElaraEntity.this.isSleeping()) {
+                    return;
+                }
+                super.tick();
+            }
+        };
+    }
 
     /**
      * Genuine Free 3D Underwater Swimming &amp; Diving Controller:
@@ -1709,19 +1789,20 @@ public class ElaraEntity extends PathAwareEntity {
     public void clearGarrison() { this.garrisonPos = null; }
 
     public void sleep(BlockPos bedPos) {
+        if (this.getEntityWorld() instanceof ServerWorld sw
+                && CompanionImmersionManager.startExternalBedNap(sw, this, bedPos)) {
+            return;
+        }
         this.setSleepingPosition(bedPos);
         this.setPose(EntityPose.SLEEPING);
+        this.setNoGravity(true);
+        this.noClip = true;
         World w = this.getEntityWorld();
         BlockState bs = w.getBlockState(bedPos);
         double cx = bedPos.getX() + 0.5, cz = bedPos.getZ() + 0.5;
         if (bs.contains(Properties.HORIZONTAL_FACING)) {
             Direction face = bs.get(Properties.HORIZONTAL_FACING);
-            BedPart part = bs.contains(BedBlock.PART) ? bs.get(BedBlock.PART) : BedPart.FOOT;
-            BlockPos foot = part == BedPart.HEAD ? bedPos.offset(face.getOpposite()) : bedPos;
-            BlockPos head = part == BedPart.HEAD ? bedPos : bedPos.offset(face);
-            cx = (foot.getX() + head.getX()) / 2.0 + 0.5 + face.getOffsetX() * 0.4;
-            cz = (foot.getZ() + head.getZ()) / 2.0 + 0.5 + face.getOffsetZ() * 0.4;
-            float yaw = (float) Math.toDegrees(Math.atan2(-face.getOffsetX(), face.getOffsetZ()));
+            float yaw = face.getOpposite().getPositiveHorizontalDegrees();
             this.setYaw(yaw); this.setBodyYaw(yaw); this.setHeadYaw(yaw);
         }
         this.setPosition(cx, bedPos.getY() + 0.6875, cz);
@@ -1732,6 +1813,11 @@ public class ElaraEntity extends PathAwareEntity {
     public void wakeUp() {
         this.setPose(EntityPose.STANDING);
         this.clearSleepingPosition();
+        this.setCuddleSleeping(false);
+        this.setIdlePosture(POSTURE_NONE);
+        this.clearAnim();
+        this.noClip = false;
+        if (!isFormTwo() && !isFreeSwimming()) this.setNoGravity(false);
         this.setVelocity(Vec3d.ZERO);
     }
 

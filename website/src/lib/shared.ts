@@ -1,7 +1,7 @@
 import { createGetUrl } from 'fumadocs-core/source';
 
 export const appName = 'Elara';
-export const appVersion = 'v0.6.0';
+export const appVersion = 'v0.6.1';
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 

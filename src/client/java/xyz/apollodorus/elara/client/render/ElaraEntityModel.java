@@ -61,22 +61,24 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
             this.leftLeg.yaw    = -12f * DEG;
             this.rightLeg.roll  = 0f;
             this.leftLeg.roll   = 0f;
-        } else if (state.idlePosture == ElaraEntity.POSTURE_BED_DUCK_SIT && !state.formTwo) {
-            // Adorable Anime 鸭子坐 (W-Sit) on the bed: legs folded back & splayed symmetrically outward beside her hips!
-            float toeWiggle = MathHelper.sin(age * 0.11f) * 2.5f * DEG;
-            this.rightLeg.pitch = 78f * DEG + toeWiggle;
-            this.leftLeg.pitch  = 78f * DEG - toeWiggle;
-            this.rightLeg.yaw   = -28f * DEG;
-            this.leftLeg.yaw    = 28f * DEG;
-            this.rightLeg.roll  = 12f * DEG;
-            this.leftLeg.roll   = -12f * DEG;
+        } else if (state.idlePosture == ElaraEntity.POSTURE_BED_EDGE_SIT && !state.formTwo) {
+            // Natural relaxed sitting on the open edge of the bed: thighs flat on mattress, legs extending cleanly out & swaying gently!
+            this.head.yaw = MathHelper.clamp(this.head.yaw, -56f * DEG, 56f * DEG);
+            float legSwing = MathHelper.sin(age * 0.11f) * 5.0f * DEG;
+            this.rightLeg.pitch = -83f * DEG + legSwing;
+            this.leftLeg.pitch  = -83f * DEG - legSwing;
+            this.rightLeg.yaw   = 4f * DEG;
+            this.leftLeg.yaw    = -4f * DEG;
+            this.rightLeg.roll  = 0f;
+            this.leftLeg.roll   = 0f;
         } else if (state.idlePosture == ElaraEntity.POSTURE_BENCH_SIT && !state.formTwo) {
             // Cute sitting pose on wooden stairs / bench swinging both legs playfully back and forth!
-            float swing = MathHelper.sin(age * 0.15f) * 14f * DEG;
-            this.rightLeg.pitch = -84f * DEG + swing;
-            this.leftLeg.pitch  = -84f * DEG - swing;
-            this.rightLeg.yaw   = 6f * DEG;
-            this.leftLeg.yaw    = -6f * DEG;
+            this.head.yaw = MathHelper.clamp(this.head.yaw, -56f * DEG, 56f * DEG);
+            float swing = MathHelper.sin(age * 0.14f) * 7.5f * DEG;
+            this.rightLeg.pitch = -83f * DEG + swing;
+            this.leftLeg.pitch  = -83f * DEG - swing;
+            this.rightLeg.yaw   = 4f * DEG;
+            this.leftLeg.yaw    = -4f * DEG;
             this.rightLeg.roll  = 0f;
             this.leftLeg.roll   = 0f;
         } else if (state.idlePosture == ElaraEntity.POSTURE_CROUCH_COZY && !state.formTwo) {
@@ -170,7 +172,7 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     // ---- Galgame & Intimate Companion Immersion Animations ----
                     case ElaraEntity.ANIM_UNDERWATER_KISS -> animUnderwaterKiss(t, env, age);
                     case ElaraEntity.ANIM_GOODNIGHT_KISS -> animGoodnightKiss(t, env);
-                    case ElaraEntity.ANIM_SLEEP_CUDDLE -> applyCuddleSleepPose(age, state.cuddleSide);
+                    case ElaraEntity.ANIM_SLEEP_CUDDLE -> { /* strictly handled when state.cuddleSleeping == true */ }
                     case ElaraEntity.ANIM_MORNING_STRETCH -> animMorningStretch(t, env);
                     case ElaraEntity.ANIM_OFFER_HAND -> animOfferHand(t, env, age);
                     case ElaraEntity.ANIM_HOLD_HAND_WALK -> animHoldHandWalk(t, env, age);
@@ -194,24 +196,24 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
                     case ElaraEntity.ANIM_GAZE_TWIRL_POSE -> { animGazeTwirlPose(t, env); if (t < 0.48f) fullSpinActive = true; }
                     case ElaraEntity.ANIM_GAZE_DUST_BRUSH -> animGazeDustBrush(t, env);
                     // ---- Interactive Lap Cuddle, Behind Tease & Daily Immersion ----
-                    case ElaraEntity.ANIM_LAP_NESTLE -> animLapNestle(t, env, age);
-                    case ElaraEntity.ANIM_LAP_HEADPAT -> animLapHeadpat(t, env, age);
-                    case ElaraEntity.ANIM_LAP_TICKLE -> animLapTickle(t, env, age);
+                    case ElaraEntity.ANIM_LAP_NESTLE -> { if (state.lapSitting) animLapNestle(t, env, age); }
+                    case ElaraEntity.ANIM_LAP_HEADPAT -> { if (state.lapSitting || state.idlePosture == ElaraEntity.POSTURE_BED_EDGE_SIT) animLapHeadpat(t, env, age); }
+                    case ElaraEntity.ANIM_LAP_TICKLE -> { if (state.lapSitting) animLapTickle(t, env, age); }
                     case ElaraEntity.ANIM_BEHIND_POKE_STARTLE -> animBehindPokeStartle(t, env);
                     case ElaraEntity.ANIM_BEHIND_HUG_SHY -> animBehindHugShy(t, env, age);
                     case ElaraEntity.ANIM_GAZE_WHISPER -> animGazeWhisper(t, env);
                     case ElaraEntity.ANIM_RAIN_SHAKE -> animRainShake(t, env);
                     case ElaraEntity.ANIM_STARGAZE_POINT -> animStargazePoint(t, env, age);
                     case ElaraEntity.ANIM_FEED_CARE -> animFeedCare(t, env);
-                    // ---- Cozy Home & Girlfriend Idle Living Animations ----
-                    case ElaraEntity.ANIM_BED_DUCK_SIT -> animBedDuckSit(env, age);
-                    case ElaraEntity.ANIM_BED_DUCK_SIT_READ -> animBedDuckSitRead(env, age);
-                    case ElaraEntity.ANIM_BED_DUCK_SIT_POKE -> animBedDuckSitPoke(t, env);
+                    // ---- Cozy Home & Girlfriend Idle Living Animations (strictly gated by matching posture!) ----
+                    case ElaraEntity.ANIM_BED_EDGE_SIT -> { if (state.idlePosture == ElaraEntity.POSTURE_BED_EDGE_SIT) animBedEdgeSit(env, age); }
+                    case ElaraEntity.ANIM_BED_EDGE_SIT_READ -> { if (state.idlePosture == ElaraEntity.POSTURE_BED_EDGE_SIT) animBedEdgeSitRead(env, age); }
+                    case ElaraEntity.ANIM_BED_EDGE_SIT_POKE -> { if (state.idlePosture == ElaraEntity.POSTURE_BED_EDGE_SIT) animBedEdgeSitPoke(t, env); }
                     case ElaraEntity.ANIM_IDLE_READ_TURN -> animIdleReadTurn(env, age);
                     case ElaraEntity.ANIM_WARM_HANDS -> animWarmHands(env, age);
                     case ElaraEntity.ANIM_WINDOW_GAZE -> animWindowGaze(env, age);
                     case ElaraEntity.ANIM_SMELL_FLOWER -> animSmellFlower(env, age);
-                    case ElaraEntity.ANIM_BENCH_SWING -> animBenchSwing(env, age);
+                    case ElaraEntity.ANIM_BENCH_SWING -> { if (state.idlePosture == ElaraEntity.POSTURE_BENCH_SIT) animBenchSwing(env, age); }
                     default -> {}
                 }
             }
@@ -659,27 +661,30 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
         this.leftArm.roll   = (-armRollBase - Math.max(0f, -stroke) * armAmp - hoverDrift * 3.5f) * DEG;
     }
 
-    /** Curled peaceful side-lying sleeping pose beside the player's pillow (head &amp; chest gently turned toward you!). */
+    /** Peaceful flat-on-mattress sleeping pose (relaxed limbs resting naturally on the quilt — ZERO vertical sticks or clipping!). */
     private void applyCuddleSleepPose(float age, int cuddleSide) {
         float dir = cuddleSide >= 0 ? 1.0f : -1.0f;
         float breath = MathHelper.sin(age * 0.08f);
-        this.head.pitch = 6f * DEG + breath * 1.5f * DEG;
-        this.head.yaw   = -dir * 18f * DEG;
-        this.head.roll  = dir * 14f * DEG;
-        this.body.pitch = breath * 1.0f * DEG;
-        this.body.roll  = dir * 4f * DEG;
-        // Hands tucked softly near cheek/pillow in cozy curled posture (negative pitch = forward/up above mattress!)
-        this.rightArm.pitch = -78f * DEG + breath * 2.0f * DEG;
-        this.rightArm.yaw   = 26f * DEG;
-        this.rightArm.roll  = 14f * DEG;
-        this.leftArm.pitch  = -48f * DEG - breath * 1.5f * DEG;
-        this.leftArm.yaw    = -22f * DEG;
-        this.leftArm.roll   = -12f * DEG;
-        // Relaxed softly curled legs (negative pitch curls knees gently upward ON TOP of the quilt — ZERO poking through mattress or footboard!)
-        this.rightLeg.pitch = -38f * DEG;
-        this.leftLeg.pitch  = -50f * DEG;
-        this.rightLeg.roll  = 5f * DEG;
-        this.leftLeg.roll   = -3f * DEG;
+        this.head.pitch = 2f * DEG + breath * 1.0f * DEG;
+        this.head.yaw   = -dir * 10f * DEG;
+        this.head.roll  = dir * 5f * DEG;
+        this.body.pitch = breath * 0.6f * DEG;
+        this.body.yaw   = 0.0f;
+        this.body.roll  = 0.0f;
+        // Arms resting peacefully near her stomach/sides right on top of the quilt (ZERO ceiling-pointing!)
+        this.rightArm.pitch = -10f * DEG + breath * 1.2f * DEG;
+        this.rightArm.yaw   = 16f * DEG;
+        this.rightArm.roll  = 6f * DEG;
+        this.leftArm.pitch  = -8f * DEG - breath * 1.0f * DEG;
+        this.leftArm.yaw    = -14f * DEG;
+        this.leftArm.roll   = -6f * DEG;
+        // Relaxed legs resting smoothly along the mattress (ZERO stiff floating V-legs!)
+        this.rightLeg.pitch = -3f * DEG;
+        this.leftLeg.pitch  = -5f * DEG;
+        this.rightLeg.yaw   = 2f * DEG;
+        this.leftLeg.yaw    = -2f * DEG;
+        this.rightLeg.roll  = 2f * DEG;
+        this.leftLeg.roll   = -2f * DEG;
     }
 
     /** Detailed Underwater Oxygen Rescue Embrace &amp; Kiss: approaches, wraps arms warmly around neck, leans in, then pulls back shyly! */
@@ -1143,43 +1148,42 @@ public class ElaraEntityModel extends BipedEntityModel<ElaraRenderState> {
 
     // ==================== COZY HOME & GIRLFRIEND IDLE LIVING ANIMATIONS ====================
 
-    /** Cute W-sit (鸭子坐) idle on the bed: relaxed hands resting near knees/quilt, gentle humming sway &amp; head tilts! */
-    private void animBedDuckSit(float env, float age) {
+    /** Natural relaxed sitting on the bed edge: hands resting lightly on the mattress beside her hips, calm breathing sway! */
+    private void animBedEdgeSit(float env, float age) {
         float sway = MathHelper.sin(age * 0.075f);
-        float breath = MathHelper.sin(age * 0.13f);
-        // Hands resting gently inward on thighs / lightly propping on the quilt
-        blendRightArm((-26f + breath * 2.5f) * DEG, 18f * DEG, (12f + sway * 3f) * DEG, env);
-        blendLeftArm((-26f - breath * 2.5f) * DEG, -18f * DEG, (-12f + sway * 3f) * DEG, env);
-        this.body.pitch += (6f + breath * 1.6f) * DEG * env;
-        this.body.roll  += sway * 3.8f * DEG * env;
-        this.head.roll  += (7f - sway * 6f) * DEG * env;
-        this.head.pitch += (3f + breath * 1.5f) * DEG * env;
+        float breath = MathHelper.sin(age * 0.12f);
+        // Hands resting gently on the mattress edge beside her hips (natural propped-up bedside posture!)
+        blendRightArm((10f + breath * 1.5f) * DEG, -8f * DEG, (15f + sway * 1.8f) * DEG, env);
+        blendLeftArm((10f - breath * 1.5f) * DEG, 8f * DEG, (-15f + sway * 1.8f) * DEG, env);
+        this.body.pitch += (2.5f + breath * 1.0f) * DEG * env;
+        this.body.roll  += sway * 2.4f * DEG * env;
+        this.head.roll  += (4f - sway * 3.5f) * DEG * env;
     }
 
-    /** W-sit (鸭子坐) on bed while reading her floating Grimoire hovered right above her knees! */
-    private void animBedDuckSitRead(float env, float age) {
+    /** Sitting on the bed edge reading her floating Grimoire hovered right in front of her knees! */
+    private void animBedEdgeSitRead(float env, float age) {
         float breath = MathHelper.sin(age * 0.08f);
         // Smooth calm right-hand page turn once every ~4s (zero snappy jerk!)
         float phase = (age % 80f) / 80f;
         float turnWave = (phase > 0.72f) ? MathHelper.sin(((phase - 0.72f) / 0.28f) * (float) Math.PI) : 0f;
         blendLeftArm((-44f + breath * 1.5f) * DEG, 18f * DEG, -8f * DEG, env);
         blendRightArm((-48f - turnWave * 14f) * DEG, (20f - turnWave * 22f) * DEG, (6f + turnWave * 8f) * DEG, env);
-        this.body.pitch += (7f + breath * 1.0f) * DEG * env;
+        this.body.pitch += (4.5f + breath * 0.9f) * DEG * env;
         // Override head yaw/pitch cleanly so eyes lock directly onto the open floating pages!
         this.head.yaw   = MathHelper.lerp(env, this.head.yaw, 0.0f);
-        this.head.pitch = MathHelper.lerp(env, this.head.pitch, (30f + breath * 1.0f) * DEG);
-        this.head.roll  = MathHelper.lerp(env, this.head.roll, (MathHelper.sin(age * 0.05f) * 2.8f - turnWave * 2.0f) * DEG);
+        this.head.pitch = MathHelper.lerp(env, this.head.pitch, (26f + breath * 1.0f) * DEG);
+        this.head.roll  = MathHelper.lerp(env, this.head.roll, (MathHelper.sin(age * 0.05f) * 2.4f - turnWave * 1.8f) * DEG);
     }
 
-    /** Adorable startled cheek-poke reaction while duck-sitting on the bed: clutches cheek &amp; pouts waving hand! */
-    private void animBedDuckSitPoke(float t, float env) {
+    /** Adorable startled cheek-poke reaction while sitting on the bed edge: clutches cheek &amp; pouts waving hand! */
+    private void animBedEdgeSitPoke(float t, float env) {
         float recoil = MathHelper.sin(MathHelper.clamp(t / 0.35f, 0f, 1f) * (float) Math.PI);
         float wave = MathHelper.sin(t * (float) Math.PI * 5.0f);
-        blendRightArm(-98f * DEG, 34f * DEG, 12f * DEG, env);
-        blendLeftArm((-64f + wave * 14f) * DEG, -10f * DEG, (-16f - wave * 12f) * DEG, env);
-        this.body.pitch -= (7f * recoil) * DEG * env;
-        this.head.roll  += (14f - recoil * 6f) * DEG * env;
-        this.head.yaw   += wave * 7f * DEG * env;
+        blendRightArm(-94f * DEG, 32f * DEG, 12f * DEG, env);
+        blendLeftArm((-60f + wave * 12f) * DEG, -10f * DEG, (-16f - wave * 10f) * DEG, env);
+        this.body.pitch -= (5f * recoil) * DEG * env;
+        this.head.roll  += (12f - recoil * 5f) * DEG * env;
+        this.head.yaw   += wave * 6f * DEG * env;
     }
 
     /** Casual standing Grimoire reading anywhere: calm eyes locked straight onto the floating pages with smooth page turns! */

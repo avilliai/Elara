@@ -453,6 +453,8 @@ def transform_common_1_21_1(rel_path: str, code: str) -> str:
 
     # 19. ElaraEntity: writeData(WriteView)/readData(ReadView) -> writeCustomDataToNbt/readCustomDataFromNbt in 1.21.1
     if rel_path.endswith("ElaraEntity.java"):
+        code = code.replace("this.lastBodyYaw", "this.prevBodyYaw")
+        code = code.replace("ElaraEntity.this.lastBodyYaw", "ElaraEntity.this.prevBodyYaw")
         code = code.replace("import net.minecraft.storage.ReadView;\n", "import net.minecraft.nbt.NbtCompound;\n")
         code = code.replace("import net.minecraft.storage.WriteView;\n", "")
         code = re.sub(
@@ -1031,9 +1033,26 @@ def sync_target(mc_version: str, mod_version: str) -> None:
     print(f"[sync] {mc_version}: synced {copied_main} main, {copied_client} client, {copied_res} resources (version {mod_version})")
 
 
+def _resolve_jdk21_env() -> dict[str, str]:
+    env = os.environ.copy()
+    java_home = env.get("JAVA_HOME", "")
+    # On Linux/CI (actions/setup-java) or when JAVA_HOME already points to JDK 21+, respect it directly.
+    if java_home and ("21" in Path(java_home).name or os.name != "nt"):
+        return env
+    if os.name == "nt":
+        for base in (Path("C:/Program Files/Microsoft"), Path("C:/Program Files/Eclipse Adoptium"), Path("C:/Program Files/Java")):
+            if base.is_dir():
+                for cand in sorted(base.glob("jdk-21*"), reverse=True):
+                    if (cand / "bin" / "java.exe").exists():
+                        env["JAVA_HOME"] = str(cand)
+                        env["PATH"] = str(cand / "bin") + os.pathsep + env.get("PATH", "")
+                        return env
+    return env
+
+
 def run_cmd(args: list[str], cwd: Path) -> None:
     print(f"[build] Running: {' '.join(args)} (in {cwd})")
-    res = subprocess.run(args, cwd=str(cwd))
+    res = subprocess.run(args, cwd=str(cwd), env=_resolve_jdk21_env())
     if res.returncode != 0:
         raise SystemExit(f"[build] FAILED ({res.returncode}): {' '.join(args)}")
 

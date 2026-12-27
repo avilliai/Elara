@@ -57,7 +57,6 @@ public final class CompanionPlanner {
         "- leave_boat: 玩家已经下船但你还坐在船上时跟着下船",
         "- hunt_food: 玩家很饿且你们背包都没食物、附近有猪牛羊鸡时帮忙打猎",
         "- harvest_nearby: 附近有成熟庄稼且空闲时顺手收割补种",
-        "- sleep_now: 已经入夜、在家附近且附近有床、没有怪物时去床上眯一会儿",
         "- go_fishing: 玩家在岸边逗留、你有鱼竿且空闲时顺便钓会儿鱼",
         "say 风格：甜俏轻快少女口语，不要句号、不要动作描写、不要说“喵”。非必要留空 \"\"。"
     );
@@ -68,6 +67,7 @@ public final class CompanionPlanner {
         ElaraConfig cfg = ConfigManager.get();
         if (!cfg.llm.fastDecisionEnabled || ElaraMod.BRAIN == null || !ElaraMod.BRAIN.llm().isConfigured()) return;
         if (elara.isRemoved() || !elara.isAlive() || elara.getTarget() != null || elara.isFormTwo() || elara.isSleeping()) return;
+        if (xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)) return;
         if (elara.getTask() != null || !elara.getTasks().isEmpty() || elara.isIdleWorking()
                 || elara.getActiveSmeltJob() != null || elara.getActiveBuildJob() != null
                 || elara.getExpedition() != null || elara.getStationDuty() != null
@@ -156,6 +156,7 @@ public final class CompanionPlanner {
     private static void executeDecision(MinecraftServer server, ElaraEntity elara, ServerPlayerEntity owner, Decision d, long tick) {
         if (elara.isRemoved() || !elara.isAlive() || elara.getTarget() != null
                 || elara.getActiveSmeltJob() != null || elara.isIdleWorking()
+                || xyz.apollodorus.elara.entity.CompanionImmersionManager.isImmersionBusy(elara)
                 || elara.getTask() != null || !elara.getTasks().isEmpty()) return;
         boolean acted = false;
         JsonObject args = new JsonObject();
@@ -221,7 +222,6 @@ public final class CompanionPlanner {
                     if (!acted) elara.clearTask();
                 }
             }
-            case "sleep_now"    -> acted = Tools.execute(server, elara, owner, "sleep_now", args).contains("\"ok\":true");
             case "go_fishing"   -> acted = Tools.execute(server, elara, owner, "go_fishing", args).contains("\"waterNearby\":true");
             default -> {}
         }

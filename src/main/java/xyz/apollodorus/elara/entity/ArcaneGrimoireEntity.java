@@ -498,19 +498,19 @@ public class ArcaneGrimoireEntity extends Entity {
         int ownerAnim = owner.getAnimId();
         boolean isReadingNow = ownerAnim == ElaraEntity.ANIM_IDLE_BOOK_READ
             || ownerAnim == ElaraEntity.ANIM_IDLE_READ_TURN
-            || ownerAnim == ElaraEntity.ANIM_BED_DUCK_SIT_READ;
+            || ownerAnim == ElaraEntity.ANIM_BED_EDGE_SIT_READ;
         if (isReadingNow) {
             setMode(MODE_READING);
             setOpenTarget(1.04f);
             setFlipSpeed(0.20f);
             setFlurryIntensity(0.14f);
             int posture = owner.getIdlePosture();
-            double fwdDist = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.58
+            double fwdDist = (posture == ElaraEntity.POSTURE_BED_EDGE_SIT) ? 0.62
                 : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.62 : 0.66);
-            double yBase = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 0.54
-                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.68 : 1.02);
-            double eyeY = (posture == ElaraEntity.POSTURE_BED_DUCK_SIT) ? 1.12
-                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 1.22 : 1.60);
+            double yBase = (posture == ElaraEntity.POSTURE_BED_EDGE_SIT) ? 0.50
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 0.52 : 1.02);
+            double eyeY = (posture == ElaraEntity.POSTURE_BED_EDGE_SIT) ? 1.04
+                : (posture == ElaraEntity.POSTURE_BENCH_SIT ? 1.06 : 1.60);
             Vec3d fwd = Vec3d.fromPolar(0.0f, owner.bodyYaw).normalize();
             Vec3d readPos = owner.getEntityPos().add(fwd.multiply(fwdDist)).add(0.0, yBase + Math.sin(now * 0.07) * 0.02, 0.0);
             stepSpringPhysics(readPos, 0.24, 0.60, 0.45);
@@ -697,8 +697,8 @@ public class ArcaneGrimoireEntity extends Entity {
             || anim == ElaraEntity.ANIM_BEHIND_POKE_STARTLE
             || anim == ElaraEntity.ANIM_BEHIND_HUG_SHY
             || anim == ElaraEntity.ANIM_FEED_CARE
-            || anim == ElaraEntity.ANIM_BED_DUCK_SIT
-            || anim == ElaraEntity.ANIM_BED_DUCK_SIT_POKE
+            || anim == ElaraEntity.ANIM_BED_EDGE_SIT
+            || anim == ElaraEntity.ANIM_BED_EDGE_SIT_POKE
             || anim == ElaraEntity.ANIM_DAY_NAP_TUCK
             || anim == ElaraEntity.ANIM_WARM_HANDS
             || anim == ElaraEntity.ANIM_WINDOW_GAZE

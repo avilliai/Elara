@@ -49,6 +49,11 @@ public class ElaraEntityRenderer extends BipedEntityRenderer<ElaraEntity, ElaraE
     @Override
     public void render(ElaraEntity entity, float yaw, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider vertexConsumers, int light) {
+        if (entity.isAnchoredPose()) {
+            float ay = entity.getAnchorYaw();
+            entity.setBodyYaw(ay);
+            entity.prevBodyYaw = ay;
+        }
         boolean formTwo = ElaraClient.FORCE_PREVIEW_FORM2 != null ? ElaraClient.FORCE_PREVIEW_FORM2 : entity.isFormTwo();
         boolean handsFree = !formTwo && (entity.isCuddleSleeping() || entity.isLapSitting()
             || entity.getIdlePosture() != ElaraEntity.POSTURE_NONE
@@ -153,9 +158,9 @@ public class ElaraEntityRenderer extends BipedEntityRenderer<ElaraEntity, ElaraE
     private static boolean isHandsFreeImmersionAnim(int anim) {
         return anim == ElaraEntity.ANIM_IDLE_BOOK_READ
             || anim == ElaraEntity.ANIM_IDLE_READ_TURN
-            || anim == ElaraEntity.ANIM_BED_DUCK_SIT
-            || anim == ElaraEntity.ANIM_BED_DUCK_SIT_READ
-            || anim == ElaraEntity.ANIM_BED_DUCK_SIT_POKE
+            || anim == ElaraEntity.ANIM_BED_EDGE_SIT
+            || anim == ElaraEntity.ANIM_BED_EDGE_SIT_READ
+            || anim == ElaraEntity.ANIM_BED_EDGE_SIT_POKE
             || anim == ElaraEntity.ANIM_DAY_NAP_TUCK
             || anim == ElaraEntity.ANIM_WARM_HANDS
             || anim == ElaraEntity.ANIM_WINDOW_GAZE
@@ -181,16 +186,15 @@ public class ElaraEntityRenderer extends BipedEntityRenderer<ElaraEntity, ElaraE
         super.setupTransforms(entity, matrices, animationProgress, bodyYaw, tickDelta, scale);
         boolean formTwo = ElaraClient.FORCE_PREVIEW_FORM2 != null ? ElaraClient.FORCE_PREVIEW_FORM2 : entity.isFormTwo();
         if (entity.isCuddleSleeping()) {
-            matrices.translate(0.0f, 0.43f, -1.59f);
+            matrices.translate(0.0f, 0.21f, -1.53f);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90.0f));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(entity.getCuddleSide() * 32.0f));
         } else if (entity.isLapSitting() && !formTwo) {
             matrices.translate(0.0f, -0.52f, 0.0f);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f));
-        } else if (entity.getIdlePosture() == ElaraEntity.POSTURE_BED_DUCK_SIT && !formTwo) {
-            matrices.translate(0.0f, -0.50f, 0.0f);
+        } else if (entity.getIdlePosture() == ElaraEntity.POSTURE_BED_EDGE_SIT && !formTwo) {
+            matrices.translate(0.0f, -0.62f, 0.0f);
         } else if (entity.getIdlePosture() == ElaraEntity.POSTURE_BENCH_SIT && !formTwo) {
-            matrices.translate(0.0f, -0.38f, 0.0f);
+            matrices.translate(0.0f, -0.60f, 0.0f);
         } else if (entity.getIdlePosture() == ElaraEntity.POSTURE_CROUCH_COZY && !formTwo) {
             matrices.translate(0.0f, -0.22f, 0.0f);
         } else if (entity.isSwimmingDive() && !formTwo && entity.getAnimId() != ElaraEntity.ANIM_UNDERWATER_KISS) {
